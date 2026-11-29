@@ -26,7 +26,7 @@ create function private.is_valid_duplicate_quote_source(
 )
 returns boolean
 language sql stable security definer set search_path = ''
-as $
+as $$
   select p_source_id is not null
     and (select auth.uid()) is not null
     and private.is_org_admin(p_organization_id)
@@ -37,7 +37,7 @@ as $
         and source.project_id = p_project_id
         and source.estimate_kind = 'quote'
     );
-$;
+$$;
 
 revoke all on function private.is_valid_duplicate_quote_source(uuid,uuid,uuid)
   from public, anon, authenticated, service_role;

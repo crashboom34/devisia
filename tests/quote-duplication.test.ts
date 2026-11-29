@@ -166,7 +166,10 @@ describe('duplication transactionnelle de devis', () => {
     `);
     expect(policy.rows).toHaveLength(1);
     expect(policy.rows[0].with_check).toContain('is_valid_duplicate_quote_source');
-    expect(policy.rows[0].with_check).not.toMatch(/\\bfrom\\s+(?:public\\.)?estimates\\b/i);
+    const selfReference = /\bfrom\s+(?:public\.)?estimates\b/i;
+    expect(selfReference.test('select 1 from public.estimates source')).toBe(true);
+    expect(selfReference.test('select 1 from estimates source')).toBe(true);
+    expect(policy.rows[0].with_check).not.toMatch(selfReference);
 
     const functionSecurity = await db.query<{ prosecdef: boolean }>(
       "select prosecdef from pg_proc where oid = to_regprocedure('private.is_valid_duplicate_quote_source(uuid,uuid,uuid)')"
