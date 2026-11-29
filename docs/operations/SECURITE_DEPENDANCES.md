@@ -68,6 +68,50 @@ secret n'a été effectué.
 - Les quatre avertissements ESLint existants portent sur une police et trois
   balises `img`. Ils ne bloquent pas ce correctif de sécurité.
 
+## Finalisation de la PR #27 sous Node 22
+
+La commande d'installation Vercel est `npm ci`. Le changement du lockfile
+se limite au champ `engines.node` du paquet racine. Les versions, URL et
+empreintes d'intégrité des dépendances restent identiques au candidat
+`b3c379b326926b67b242d81f97d03027c8a510ff`.
+
+Le projet Vercel est réglé sur Node 22.x. Le manifeste exige `^22.13.0`.
+Supabase JS 2.116.0 demande Node 22.0, Vite 8.4.0 demande Node 22.12 sur
+cette branche de versions, et la version verrouillée d'`eslint-visitor-keys`
+(`@typescript-eslint/visitor-keys`) porte la borne commune à 22.13.
+La borne haute exclut Node 23 et les versions majeures suivantes, ce qui
+aligne la sélection Vercel sur 22.x. [Versions Node.js sur Vercel](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
+· [Compatibilité de Vite 8](https://vite.dev/blog/announcing-vite8).
+
+`git.deploymentEnabled` désactive uniquement `codex/stabilisation-p0b-p1`.
+Une branche absente de cette liste est activée par défaut et `main` conserve
+son comportement de déploiement Git. [Configuration Git de Vercel](https://vercel.com/docs/project-configuration/git-configuration).
+
+La recette locale cible P0-B phase 1 et P1. Le `npm test` non filtré
+simule aussi la phase 2 dans PGlite. Le rejeu ciblé utilise une configuration
+de test externe qui retire les deux chargements de la phase 2 dans les
+fixtures partagées, ignore les trois scénarios propres à la phase 2 et
+interdit la lecture des deux fichiers SQL réservés. Les tests versionnés
+restent inchangés. La phase 2 reste dans `supabase/deferred/`. Le script de
+revue des privilèges reste dans `docs/operations/sql/`. Aucun des deux
+n'est dans le chemin d'installation ou de build Vercel. Le dépôt ne déclare
+aucun workflow GitHub Actions. Le répertoire `supabase/migrations/` ne
+contient ni la phase 2 ni le script de revue.
+
+Rejeu du 29 novembre 2026 sous Windows avec Node 22.23.5 et npm 10.9.9.
+
+| Contrôle | Résultat |
+| --- | --- |
+| `npm ci --no-audit --no-fund --prefer-offline` avec `engine-strict` | 556 paquets installés, code 0, empreinte du lockfile inchangée. |
+| `npm audit --package-lock-only --json` avec et sans `--omit=dev` | Code 0 et zéro vulnérabilité dans les deux périmètres. |
+| Vitest, P0-B phase 1 + P1 | 25 fichiers, 190 réussites, 3 scénarios de phase 2 exclus, 0 échec. |
+| `npm run build` | Code 0 sous Next.js 16.4.6 et Turbopack. Génération statique 34/34 avec variables Supabase factices locales. |
+| `npm run typecheck` | Code 0. |
+| `npm run lint` | Code 0, les 4 avertissements connus, aucune erreur. |
+
+SHA-256 du lockfile testé `e6035b890e80844fef983f338e83e07c8067e3d05d58f81c07642fa777d0eadf`.
+Le build a été vérifié localement. La recette SQL utilise PGlite en mémoire.
+
 ## Sources
 
 - Avis Next.js sur l'optimisation d'images, versions corrigées 16.4.1 et

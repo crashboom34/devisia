@@ -29,4 +29,6 @@ Avant le pointage mobile, revoir les droits sur les coûts salariaux et le lien 
 
 ## Prochaine décision
 
-Examiner le lot de stabilisation en brouillon, ses résultats de tests et les recommandations distinctes pour les [dépendances](docs/operations/SECURITE_DEPENDANCES.md), les [permissions Supabase](docs/operations/SECURITE_SUPABASE.md) et le [protocole de sauvegarde et de surveillance](docs/operations/SAUVEGARDE_ET_SURVEILLANCE.md). Toute fusion, publication, activation opérationnelle ou modification des droits en production relève d’une décision ultérieure.
+Examiner la [PR #27 de stabilisation](https://github.com/crashboom34/devisia/pull/27) et la [qualification finale sous Node 22](docs/operations/SECURITE_DEPENDANCES.md#finalisation-de-la-pr-27-sous-node-22). La branche de la PR est exclue des déploiements Git Vercel. `main` reste activée et une fusion peut déclencher le build de production. Confirmer l’accord sur la fusion et ce déploiement avant de procéder.
+
+La [revue des permissions Supabase](docs/operations/SECURITE_SUPABASE.md) et le [protocole de sauvegarde et de surveillance](docs/operations/SAUVEGARDE_ET_SURVEILLANCE.md) restent soumis à leurs décisions respectives. La phase SQL 2 et le script de revue des privilèges exigent des autorisations distinctes.
