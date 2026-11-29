@@ -16,6 +16,12 @@ La restauration isolée Supabase PostgreSQL 17 a mis en évidence le défaut `42
 
 **GO conditionnel :** rejouer les tests authentifiés sur la restauration Linux PostgreSQL 17, vérifier la non-récursion, les insertions directes frauduleuses, les accès inter-organisations, la conservation des coûts et les sommes financières, puis actualiser l'autorisation sur le nouveau SHA. Les anciens résultats de 192 tests PGlite ne suffisent pas. Ne pas lancer la phase 2.
 
+## Gate de validation après correction SQL du 29 novembre 2026
+
+La migration P1 publiée au commit `c0276651405acfac18ecc39f816ff8af2196137a` corrige le code `42601` (délimiteurs `$` de la fonction privée) et un test RLS qui ne détectait pas l'autoréférence par expression régulière. L'agent opérateur a exécuté avec succès les corrections locales correspondantes sur une copie Linux PostgreSQL 17 restaurée avec GoTrue/PostgREST. Ces preuves ne valent pas validation automatique du SHA GitHub final.
+
+**GO de reprise :** sur copie propre de l'archive chiffrée, appliquer exclusivement P0-B phase 1 puis P1 extraites du nouveau commit ; exécuter les tests authentifiés, les permissions RLS et ACL, les coûts, budgets, navigateur réel et test de retour. Relever le SHA exact ; obtenir l'accord du propriétaire pour celui-ci. **Aucun déploiement et aucune phase 2 avant validation.**
+
 ## Qualification du candidat
 
 - 192 tests Vitest passent sur 25 fichiers. Les tests rejouent P0-B phase 1, P1 puis la phase 2 sur PGlite. Ils vérifient la compatibilité du contrat hérité, les calculs et captures, la duplication et l’isolation inter-entreprises. La copie P1 réussit avant et après le retrait des droits historiques. Les droits d’insertion sont limités aux colonnes nécessaires. La RLS exige un brouillon lié à un devis du même projet et de la même organisation.
