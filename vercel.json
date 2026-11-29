@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/stabilisation-p0b-p1": false
+    }
+  },
   "buildCommand": "npm run build",
   "framework": "nextjs",
   "installCommand": "npm install"
