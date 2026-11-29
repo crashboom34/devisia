@@ -26,9 +26,11 @@ Le cycle de test a été exécuté en deux temps :
 1. un test rouge a confirmé que le rôle authentifié possédait encore le droit d'insertion avant correction ;
 2. le test vert a confirmé le retrait de `INSERT`, `UPDATE` et `DELETE`, avec maintien de `SELECT`, sur PostgreSQL 17.
 
-Le même changement a ensuite été exécuté dans une transaction sur la base PostgreSQL 17 de recette dérivée de la copie restaurée. Les lectures des deux rôles ont réussi, puis `ROLLBACK` a restauré les ACL initiales. Cette vérification porte sur PostgreSQL et les ACL. Elle n'a pas rejoué PostgREST. Le [script de revue](sql/20261129_restrict_subscription_view_dml.review.sql) reste hors des migrations automatiques, vérifie le type des objets et finit toujours par `ROLLBACK`.
+Le même changement a ensuite été exécuté dans une transaction sur la base PostgreSQL 17 de recette dérivée de la copie restaurée. Les lectures des deux rôles ont réussi, puis `ROLLBACK` a restauré les ACL initiales.
 
-Verdict : **GO conditionnel** pour cette réduction de privilèges. Une recette PostgREST sur une copie Supabase reste requise avant d'en faire une migration. Aucun SQL de ce lot n'est appliqué automatiquement.
+La réduction a enfin été validée via la pile GoTrue/PostgREST de QA synthétique. La lecture anonyme des tarifs répond HTTP 200. La vue d'administration répond HTTP 200 avec une ligne pour l'identité administratrice temporaire et aucune ligne pour une identité d'une autre entreprise sans rôle global. Une tentative d'insertion sur la vue publique est refusée en HTTP 403 avec le code PostgreSQL `42501`. Le catalogue PostgreSQL confirme simultanément l'absence des droits DML et le maintien des droits de lecture. L'identité temporaire a été retirée et les ACL initiales de la QA ont été restaurées après le contrôle.
+
+Verdict : **GO** pour cette réduction de privilèges dans une migration indépendante, après l'autorisation requise. Le [script de revue](sql/20261129_restrict_subscription_view_dml.review.sql) reste hors des migrations automatiques, vérifie le type des objets et finit toujours par `ROLLBACK`. Aucun SQL de ce lot n'est appliqué automatiquement.
 
 ## Corrections différées
 

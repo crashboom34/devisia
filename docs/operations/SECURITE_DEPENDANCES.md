@@ -45,6 +45,11 @@ lockfile. Aucun override de sécurité n'est nécessaire.
 - `npm run lint` réussit avec 4 avertissements connus et aucune erreur.
 - `npm run build` réussit sous Next.js 16.4.6 avec Turbopack et génère
   34 routes. Le build a utilisé des valeurs publiques factices locales.
+- Un second build du même code (`d5e4eff`) utilise la configuration de la
+  pile synthétique locale GoTrue 2.199.0 et PostgREST 14.18. Dans Chromium,
+  connexion, ouverture du devis, duplication et ouverture du brouillon passent.
+  Une seule RPC est émise (HTTP 200). Les totaux et remises concordent, les
+  clés de postes sont renouvelées. L'écran tient à 390 px de large.
 
 La phase SQL 2 n'a pas été exécutée. Les fichiers de test versionnés restent
 inchangés. Aucun test d'exploitation, accès à la production ou changement de
@@ -56,9 +61,10 @@ secret n'a été effectué.
   doit être rejoué avant chaque fusion de dépendances.
 - Recharts 2.15.4 et ESLint 9.39.5 sont signalés comme branches non maintenues
   pendant `npm ci`. Leur migration nécessite un lot séparé avec tests ciblés.
-- Le build local prouve la compatibilité de compilation. Une recette isolée
-  locale doit confirmer les parcours réels avant toute fusion. La preview
-  automatique reste désactivée pour cette branche.
+- La recette navigateur a porté sur les pages publiques et le parcours
+  authentifié de duplication. Les appels aux fournisseurs IA étaient bloqués.
+  La feuille de style des polices Google est externe. Le rendu de repli a
+  été vérifié avec cette requête bloquée.
 - Les quatre avertissements ESLint existants portent sur une police et trois
   balises `img`. Ils ne bloquent pas ce correctif de sécurité.
 
