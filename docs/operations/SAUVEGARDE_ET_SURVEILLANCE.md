@@ -11,7 +11,7 @@ Ce protocole reste manuel. Il ne crée aucune tâche planifiée, option payante,
    ```
 
 2. Vérifier en lecture seule la cible `fwuwzoxanrmsobwfnbxe`, TLS `verify-full`, PostgreSQL 17 et les versions du registre contre le dernier état approuvé. Pour cette livraison, la référence est passée de 40 à 42 migrations avec P0-B `20261122120000` puis P1 `20261123130000`. La phase 2 `20261123140000` est absente. Conserver les versions relevées dans le reçu et examiner tout écart.
-3. Paramétrer le garde de `sauvegarde-coffre.py`, encore figé à 40, avec la valeur attendue et l'inscrire dans le reçu.
+3. Utiliser le [garde de migrations](../../scripts/backup/migration_guard.py) et sa [référence versionnée](../../scripts/backup/migration_profiles.json). Pour un nouvel export, sélectionner le profil courant approuvé et comparer toutes les versions lues dans le registre. Un registre de même longueur avec une version remplacée doit faire échouer l'export. Le profil historique sert au contrôle des archives antérieures.
 4. Lancer l'export manuel.
 
    ```powershell
@@ -19,16 +19,18 @@ Ce protocole reste manuel. Il ne crée aucune tâche planifiée, option payante,
    ```
 
    Le script utilise le coffre Windows, exporte base et rôles sans mots de passe, chiffre en AES-256-GCM, enveloppe la clé par DPAPI et vérifie le déchiffrement. Le code attendu est `0`.
-5. Vérifier la présence des deux archives chiffrées, de `key.dpapi` et de `receipt.json`. Comparer les SHA-256 des deux archives au reçu. Le vérificateur privé `verifier_archives.py` de la release cible les 27 et 29 novembre. Avant réutilisation, lui passer explicitement la nouvelle archive et son reçu. Vérifier le déchiffrement authentifié et la lecture du catalogue, du schéma et des données avec `pg_restore`. Capturer puis éliminer les sorties brutes en mémoire.
+5. Vérifier la présence des deux archives chiffrées, de `key.dpapi` et de `receipt.json`. Comparer les SHA-256 des deux archives au reçu. Fournir au vérificateur privé `verifier_archives.py` les dossiers à examiner, le dossier de sortie et les profils de migrations correspondant à leurs dates. Vérifier le déchiffrement authentifié et la lecture du catalogue, du schéma et des données avec `pg_restore`. Capturer puis éliminer les sorties brutes en mémoire.
 6. Vérifier l'intégrité de l'archive contre son **propre** reçu. Comparer ensuite schéma, ACL, rôles et volumes au reçu précédent pour expliquer les écarts. L'activité normale peut changer le nombre de lignes et leur empreinte. Conserver la sauvegarde précédente jusqu'à validation.
 
-La cadence quotidienne vise un RPO de 24 heures. Cette valeur reste proposée jusqu'à trois exécutions consécutives réussies. Aucune automatisation n'est créée par ce document.
+7. Ajouter une [enveloppe portable](../../scripts/backup/README.md) pour la clé publique de récupération approuvée. Vérifier son empreinte auprès du dépositaire. Copier les archives chiffrées, le reçu, l'enveloppe, le guide, le logiciel de reprise et l'image Linux sur le support de secours. Relire les empreintes depuis le support final. Conserver indépendamment l'empreinte du reçu, de l'enveloppe et des outils.
+
+Une exécution quotidienne viserait un RPO de 24 heures. Après qualification du flux et consentement spécifique, le Planificateur de tâches Windows pourrait lancer le même export avec le profil opérateur, contrôler le code de sortie, l'âge du dernier reçu valide et les empreintes. Consigner l'heure UTC et le statut dans un journal local et afficher une alerte locale au prochain accès si le contrôle échoue ou si le dernier reçu dépasse 24 heures. Conserver la dernière archive validée en cas d'échec. Cette proposition n'active pas de tâche.
 
 ## Rotation et copie de récupération
 
 Après validation de la nouvelle archive, conserver sept sauvegardes quotidiennes et la dernière de chacune des quatre semaines précédentes. Avant toute suppression, produire une liste avec dates, tailles et SHA-256, puis faire relire les chemins exacts. L'archive du dernier test de restauration reste conservée.
 
-DPAPI lie `key.dpapi` au profil Windows opérateur. La copie hors poste reste **NO GO** jusqu'à ce qu'une évolution séparée fournisse une seconde enveloppe hors ligne et démontre le déchiffrement depuis un autre profil isolé. Cette correction optionnelle n'altère aucun secret Supabase.
+Garder l'archive d'origine et `key.dpapi` intactes. Le jeu portable utilise une seconde enveloppe de la même clé AES. Conserver l'identité privée chiffrée séparément du support d'archives et son secret d'ouverture dans un coffre distinct. Deux disques internes protègent contre certaines pannes de disque. La perte de l'ordinateur entier exige que le paquet, l'identité et son secret aient chacun une copie récupérable hors du poste. La [fiche de reprise](RECUPERATION_HORS_WINDOWS.md) décrit la remise et la rotation.
 
 ## Restauration isolée trimestrielle
 
@@ -65,6 +67,6 @@ Ouvrir un incident pour un 5xx persistant, une erreur RPC ou RLS, une divergence
 | Sauvegarde quotidienne manuelle | GO conditionnel après paramétrage du garde de migrations et trois exécutions réussies |
 | Restauration Linux trimestrielle | GO avec la séquence qualifiée et une archive explicitement sélectionnée |
 | Rotation locale | GO conditionnel après mesure de capacité et relecture des suppressions |
-| Copie hors poste | NO GO avant seconde enveloppe et test depuis un autre profil |
+| Garde hors poste | Vérifier la remise physique du paquet et, séparément, la disponibilité de l'identité et du secret d'ouverture |
 | Sauvegarde des octets Storage | applicable uniquement si l'inventaire trouve des objets |
 | Surveillance manuelle | GO, sans planification ni option payante |
