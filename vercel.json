@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "codex/stabilisation-p0b-p1": false
+      "codex/stabilisation-p0b-p1": false,
+      "codex/issue-28-recovery": false
     }
   },
   "buildCommand": "npm run build",
