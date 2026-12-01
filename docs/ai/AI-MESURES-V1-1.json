@@ -634,5 +634,42 @@
       },
       "latencyMs": 3405
     }
-  ]
+  ],
+  "applicationRouting": {
+    "codeRevision": "7a29b46",
+    "feature": "quote_generation",
+    "complexity": 1,
+    "samePolicy": true,
+    "clientModelHints": 0,
+    "edgeRestartBetweenRequests": false,
+    "maxOutputTokens": 2400,
+    "fallbackCount": 0,
+    "providerMetadataGets": 1,
+    "inferencePosts": 2,
+    "actualTotalUsdMicros": 5855,
+    "observations": [
+      {
+        "modelApiId": "gpt-6-luna",
+        "inputTokens": 1125,
+        "outputTokens": 625,
+        "cachedInputTokens": 0,
+        "reasoningTokens": 244,
+        "totalTokens": 1750,
+        "actualCostUsdMicros": 425,
+        "latencyMs": 6660,
+        "providerRequestRecorded": true
+      },
+      {
+        "modelApiId": "gpt-6.1-terra",
+        "inputTokens": 1125,
+        "outputTokens": 861,
+        "cachedInputTokens": 0,
+        "reasoningTokens": 52,
+        "totalTokens": 1986,
+        "actualCostUsdMicros": 5430,
+        "latencyMs": 18201,
+        "providerRequestRecorded": true
+      }
+    ]
+  }
 }

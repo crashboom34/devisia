@@ -2,11 +2,13 @@
 
 Mis à jour le **1er décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
-## Centre IA V1 en qualification
+## Centre IA V1.1 — qualification connectée
 
 Branche `codex/ai-control-center-v1`, basée sur `a63e1b84`. Le nouveau panneau se trouve dans **Administration → Intelligence artificielle** (`/admin/ai`). Les modèles et les droits se règlent en base. Les migrations ciblées `20261201120000` et `20261201120100` ajoutent le contrôle IA puis protègent la version commerciale active lors d’une proposition de devis. Le budget applicatif initial est de 30 USD. Le benchmark isolé possède une limite de phase de 1 USD.
 
-L’intégration a été qualifiée localement avec données synthétiques. Aucune clé du projet OpenAI n’était disponible dans le runtime de recette. L’accès aux modèles, les permissions Responses et le crédit de l’organisation restent à vérifier par le propriétaire. Le lot n’a effectué aucun appel fournisseur et aucune mise en production. La phase financière 2 demeure exclue. [Rapport et fichiers modifiés](docs/ai/AI-TEST-REPORT.md) · [Configuration et recette](docs/ai/AI-SETUP.md) · [Architecture et périmètre](docs/ai/AI-ARCHITECTURE.md)
+La V1.1 a repris la PR #31 à `5ab52fd`. Le code qualifié est `7a29b46`. OpenAI a listé 103 modèles. Luna, Terra, Sol et Astra ont répondu aux sept cas structurés chacun. Depuis le panneau, une modification de la règle a fait passer la génération suivante de Luna à Terra sans redéploiement. Au total, 31 Responses et quatre lectures fournisseur, pour 0,0459489 USD estimé. La règle de test est restaurée, l’arrêt d’urgence local est actif et le runtime a retrouvé sa configuration sans clé.
+
+**GO qualification isolée. NO GO production immédiate.** Avant ouverture, répéter les deux migrations sur la restauration fraîche du profil à 42 et confirmer la suspension des anciennes fonctions, le retour arrière, le projet OpenAI et les plafonds. Le nouveau profil `candidate_ai_control_v1` attend 44 versions précises et exclut la phase financière 2. La PR reste en brouillon. [Rapport V1.1](docs/ai/AI-TEST-REPORT.md) · [Recette du panneau](docs/ai/AI-RECETTE-V1-1.md) · [Benchmark](docs/ai/AI-BENCHMARK.md) · [Plan de livraison](docs/ai/AI-SETUP.md) · [Simulation](docs/ai/AI-FINOPS.md)
 
 ## Production vérifiée le 29 novembre 2026
 

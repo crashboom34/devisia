@@ -20,9 +20,9 @@ Les identifiants historiques dépendent des lignes actives de la base. Les migra
 
 1. Le client transmet le projet, une préférence et un identifiant de demande.
 2. La fonction Edge vérifie la session, le projet et l’organisation, puis résout la fonctionnalité, le plan et les candidats.
-3. PostgreSQL réserve les tokens et le budget. La passerelle appelle l’adaptateur autorisé.
+3. Pour une génération ou régénération, PostgreSQL réserve aussi une place du quota mensuel de devis de l’utilisateur. Le verrou utilise le mois UTC et compte devis enregistrés et réservations actives. La passerelle réserve ensuite les tokens et le budget avant d’appeler le fournisseur.
 4. L’adaptateur OpenAI envoie une requête Responses ponctuelle. L’adaptateur OpenRouter conserve son contrat de chat. Les modules métier transmettent un schéma et des données, sans choisir d’identifiant commercial.
-5. Le validateur normalise la proposition BTP. Le moteur de calcul détermine les montants à partir des postes et la procédure de persistance conserve les protections historiques. Le rapprochement FinOps associe tokens et durée à la tentative.
+5. Le validateur normalise la proposition BTP. Le moteur de calcul détermine les montants à partir des postes et la procédure de persistance conserve les protections historiques. La persistance du devis et la consommation de sa place sont atomiques. Une tentative interrompue libère sa place, ou celle-ci expire après 15 minutes. Une réservation monétaire ambiguë reste retenue jusqu’au rapprochement. Le registre associe tokens et durée à chaque tentative.
 6. L’artisan relit le brouillon. La validation métier et la gestion du chantier suivent le parcours existant.
 
 Les routes document/extraction, matériaux, CCTP, risques et assistant sont des capacités configurables pour les consommateurs métier correspondants. Les opérations purement arithmétiques, la duplication de devis et les agrégats de rentabilité restent déterministes. Une entrée du registre ne crée pas à elle seule une nouvelle application d’analyse de plans.

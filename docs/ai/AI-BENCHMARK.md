@@ -25,9 +25,9 @@ deno run --no-config --node-modules-dir=none --lock=deno.lock --env-file=supabas
 
 Le runner réutilise l’adaptateur de production. Il réserve chaque tentative sur disque dans le profil opérateur, sous `.devisia/benchmark-v1/`, avant le départ réseau. Un redémarrage garde les tentatives déjà engagées, y compris les résultats ambigus. Garder ce dossier pour toute la phase. La première erreur interrompt la série en cours. Le coût affiché par observation provient des tokens déclarés et du tarif publié. Le relevé fournisseur fait foi pour la facturation. Si un autre essai réel a déjà consommé une partie de la limite de 1 USD, déduire sa dépense avant tout lancement.
 
-## Résultat de cette livraison
+## Résultat historique de V1 hors ligne
 
-Aucune clé locale du projet. Les 12 cellules fournisseur sont non mesurées. Aucun classement de qualité, coût moyen réel ou avantage d’un modèle n’en découle. Les tests de notation vérifient des réponses synthétiques correctes, inexactes, invalides et manquantes.
+Lors de la livraison V1, la clé locale du projet était absente et les 12 cellules fournisseur restaient non mesurées. Aucun classement de qualité, coût moyen réel ou avantage d’un modèle n’en découle. Les tests de notation vérifient des réponses synthétiques correctes, inexactes, invalides et manquantes.
 
 ## Qualification connectée V1.1 du 1er décembre 2026
 
@@ -55,4 +55,4 @@ Le même adaptateur a reçu quatre dossiers courts exigeant une description et d
 
 Les seize réponses ont conservé les faits demandés. Aucun montant ni référence normative inventé dans cet échantillon. Luna pose ses deux questions d’affinage et cite le niveau du sol fini. Terra formule les deux vérifications plus brièvement. Sol explicite le fil d’eau, la pente et les raccords sol-mur. Astra précise le point de raccordement et l’emprise de la douche. Tous signalent correctement la TVA à justifier. Les recommandations par usage, la taille limitée de l’échantillon et les simulations de volume sont détaillées dans [FinOps](AI-FINOPS.md).
 
-Pour l’appel minimal, les douze cas et les seize sondes, on compte **29 inférences**, toutes avec télémétrie et sans erreur, pour **0,0400939 USD** calculé. Aucun token d’entrée mis en cache n’a été observé. Les réservations maximales correspondantes étaient de 0,000599, 0,448362 et 0,338778 USD. Une enveloppe séparée de 0,10 USD était réservée à la recette navigateur. Le plafond combiné était donc de **0,887739 USD** pour cette série. Les appels éventuels de la recette applicative sont comptés dans [le rapport de qualification](AI-TEST-REPORT.md). La facture et les crédits promotionnels ne sont pas accessibles par ces mesures.
+Pour l’appel minimal, les douze cas et les seize sondes, on compte **29 inférences**, toutes avec télémétrie et sans erreur, pour **0,0400939 USD** calculé. Aucun token d’entrée mis en cache n’a été observé. Les réservations maximales correspondantes étaient de 0,000599, 0,448362 et 0,338778 USD. Une enveloppe séparée de 0,10 USD était réservée à la recette navigateur. Le plafond combiné était donc de **0,887739 USD** pour cette série. Les deux appels supplémentaires de la recette applicative (0,005855 USD) sont comptés dans [le rapport de qualification](AI-TEST-REPORT.md). La facture et les crédits promotionnels ne sont pas accessibles par ces mesures.
