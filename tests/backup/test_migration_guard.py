@@ -42,6 +42,26 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertEqual(result["profile"], "production_p0b_p1")
         self.assertEqual(result["last"], "20261123130000")
 
+    def test_ai_candidate_accepts_only_the_expected_44_version_sequence(self):
+        profile = load_profile(PROFILES, "candidate_ai_control_v1")
+        expected = (*self.production.versions, "20261201120000", "20261201120100")
+        self.assertEqual(profile.versions, expected)
+        identity = parse_identity("postgres|postgres|t|t|t")
+
+        def verify(versions):
+            return validate_migration_state(
+                project=profile.project, identity=identity, versions=versions, profile=profile,
+            )
+
+        self.assertEqual(verify(expected)["count"], 44)
+        for incomplete in (expected[:-1], self.production.versions):
+            with self.subTest(count=len(incomplete)), self.assertRaises(MigrationGuardError):
+                verify(incomplete)
+        with self.assertRaisesRegex(MigrationGuardError, "forbidden"):
+            verify(sorted((*expected, "20261123140000")))
+        with self.assertRaises(MigrationGuardError):
+            self._validate_production(expected)
+
     def test_pre_release_snapshot_profile_remains_valid_for_the_40_version_archive(self):
         result = validate_migration_state(
             project="fwuwzoxanrmsobwfnbxe",

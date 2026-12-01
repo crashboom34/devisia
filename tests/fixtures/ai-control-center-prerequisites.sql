@@ -46,6 +46,8 @@ create table public.subscription_tiers (
   ai_model_id uuid references public.ai_models(id) on delete set null,
   is_active boolean default true,
   sort_order integer default 0,
+  max_projects_per_month integer default 10,
+  fair_use_limit integer default 400,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
@@ -95,6 +97,7 @@ create table public.estimates (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id),
   organization_id uuid not null references public.organizations(id),
+  user_id uuid references auth.users(id),
   estimate_data jsonb not null default '{}'::jsonb,
   estimate_kind text not null default 'quote',
   scenario_type text,

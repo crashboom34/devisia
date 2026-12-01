@@ -1259,30 +1259,56 @@ grant select (id, name, display_name, price_monthly, ai_model_id, ai_premium_mod
 grant select (tier_id, status) on public.user_subscriptions to authenticated;
 grant select (id, name) on public.organizations to authenticated;
 grant select (id, email) on public.profiles to authenticated;
+grant select (id, user_id, role) on public.admin_users to authenticated;
+
+-- Edge workers use the service role to route and account calls. BYPASSRLS does not
+-- bypass SQL privileges, so expose only the columns required by the router.
+grant select (id, user_id, role) on public.admin_users to service_role;
+grant select (organization_id, user_id, role) on public.organization_members to service_role;
+grant select (id, owner_user_id) on public.organizations to service_role;
+grant select (user_id, tier_id, status) on public.user_subscriptions to service_role;
+grant select (id, name, ai_model_id, ai_premium_model_id, ai_allow_manual_model,
+  ai_max_reasoning_effort, max_projects_per_month, fair_use_limit, is_active)
+  on public.subscription_tiers to service_role;
+grant select (id, user_id, created_at) on public.estimates to service_role;
+grant select (id, emergency_stop, default_routing_mode) on public.ai_system_settings to service_role;
+grant select (key, is_active) on public.ai_providers to service_role;
+grant update (connection_status, last_checked_at, last_latency_ms, last_error_code, last_error_message)
+  on public.ai_providers to service_role;
+grant select (tier_id, model_id, is_premium, enabled)
+  on public.subscription_tier_ai_models to service_role;
+grant select (id, tier_id, feature_key, enabled, limits)
+  on public.feature_entitlements to service_role;
+grant select on public.plan_ai_policies to service_role;
+grant select (organization_id, user_id, preferred_mode, preferred_profile, preferred_model_id)
+  on public.ai_user_preferences to service_role;
+grant select (model_id, status, latency_ms, created_at) on public.ai_usage_events to service_role;
+grant select (id, actor_user_id, entity_type, entity_id, action, created_at)
+  on public.ai_config_audit_log to service_role;
 
 -- The legacy api_key column is retained for data compatibility but is never exposed to clients.
-revoke all on public.ai_models from authenticated;
+revoke all on public.ai_models from anon, authenticated, service_role;
 grant select (id, provider, model_id, display_name, description, cost_per_1k_tokens_input,
   cost_per_1k_tokens_output, max_tokens, capabilities, is_active, is_default, api_endpoint,
   created_at, updated_at, availability, lifecycle_status, input_cost_usd_per_million,
   cached_input_cost_usd_per_million, output_cost_usd_per_million, supports_structured_outputs,
   supports_tools, supports_vision, supports_audio, reasoning_efforts, context_window_tokens,
   max_output_tokens, pricing_verified_at, metadata_source, last_discovered_at, pricing_metadata)
-  on public.ai_models to authenticated;
+  on public.ai_models to authenticated, service_role;
 grant insert (provider, model_id, display_name, description, cost_per_1k_tokens_input,
   cost_per_1k_tokens_output, max_tokens, capabilities, is_active, is_default, api_endpoint,
   availability, lifecycle_status, input_cost_usd_per_million, cached_input_cost_usd_per_million,
   output_cost_usd_per_million, supports_structured_outputs, supports_tools, supports_vision,
   supports_audio, reasoning_efforts, context_window_tokens, max_output_tokens,
   pricing_verified_at, metadata_source, last_discovered_at, pricing_metadata)
-  on public.ai_models to authenticated;
+  on public.ai_models to authenticated, service_role;
 grant update (provider, model_id, display_name, description, cost_per_1k_tokens_input,
   cost_per_1k_tokens_output, max_tokens, capabilities, is_active, is_default, api_endpoint,
   availability, lifecycle_status, input_cost_usd_per_million, cached_input_cost_usd_per_million,
   output_cost_usd_per_million, supports_structured_outputs, supports_tools, supports_vision,
   supports_audio, reasoning_efforts, context_window_tokens, max_output_tokens,
   pricing_verified_at, metadata_source, last_discovered_at, pricing_metadata)
-  on public.ai_models to authenticated;
+  on public.ai_models to authenticated, service_role;
 grant delete on public.ai_models to authenticated;
 
 revoke all on function public.reserve_ai_budget(text,uuid,uuid,uuid,text,uuid,bigint,bigint,uuid,integer) from public, anon, authenticated;

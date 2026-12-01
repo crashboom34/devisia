@@ -33,6 +33,86 @@ describe('AI Control Center database contracts', () => {
                 has_column_privilege('authenticated', 'ai_models', 'display_name', 'select') as can_read_name`,
       );
       expect(privileges.rows[0]).toEqual({ can_read_key: false, can_read_name: true });
+      const servicePrivileges = await db.query<{
+        can_read_key: boolean;
+        can_read_name: boolean;
+        can_insert_key: boolean;
+        can_insert_name: boolean;
+        can_update_key: boolean;
+        can_update_name: boolean;
+        can_delete_model: boolean;
+        can_read_settings: boolean;
+        can_read_policy: boolean;
+        can_read_usage: boolean;
+        can_read_monthly_limit: boolean;
+        can_read_fair_use: boolean;
+        can_count_estimates: boolean;
+        can_read_estimate_payload: boolean;
+        authenticated_can_read_admin_role: boolean;
+        can_read_audit_metadata: boolean;
+        can_read_audit_payload: boolean;
+      }>(`select
+          has_column_privilege('service_role', 'ai_models', 'api_key', 'select') as can_read_key,
+          has_column_privilege('service_role', 'ai_models', 'display_name', 'select') as can_read_name,
+          has_column_privilege('service_role', 'ai_models', 'api_key', 'insert') as can_insert_key,
+          has_column_privilege('service_role', 'ai_models', 'display_name', 'insert') as can_insert_name,
+          has_column_privilege('service_role', 'ai_models', 'api_key', 'update') as can_update_key,
+          has_column_privilege('service_role', 'ai_models', 'display_name', 'update') as can_update_name,
+          has_table_privilege('service_role', 'ai_models', 'delete') as can_delete_model,
+          has_column_privilege('service_role', 'ai_system_settings', 'default_routing_mode', 'select') as can_read_settings,
+          has_table_privilege('service_role', 'plan_ai_policies', 'select') as can_read_policy,
+          has_column_privilege('service_role', 'ai_usage_events', 'status', 'select') as can_read_usage,
+          has_column_privilege('service_role', 'subscription_tiers', 'max_projects_per_month', 'select') as can_read_monthly_limit,
+          has_column_privilege('service_role', 'subscription_tiers', 'fair_use_limit', 'select') as can_read_fair_use,
+          has_column_privilege('service_role', 'estimates', 'created_at', 'select') as can_count_estimates,
+          has_column_privilege('service_role', 'estimates', 'estimate_data', 'select') as can_read_estimate_payload,
+          has_column_privilege('authenticated', 'admin_users', 'role', 'select') as authenticated_can_read_admin_role,
+          has_column_privilege('service_role', 'ai_config_audit_log', 'action', 'select') as can_read_audit_metadata,
+          has_column_privilege('service_role', 'ai_config_audit_log', 'new_values', 'select') as can_read_audit_payload`);
+      expect(servicePrivileges.rows[0]).toEqual({
+        can_read_key: false,
+        can_read_name: true,
+        can_insert_key: false,
+        can_insert_name: true,
+        can_update_key: false,
+        can_update_name: true,
+        can_delete_model: false,
+        can_read_settings: true,
+        can_read_policy: true,
+        can_read_usage: true,
+        can_read_monthly_limit: true,
+        can_read_fair_use: true,
+        can_count_estimates: true,
+        can_read_estimate_payload: false,
+        authenticated_can_read_admin_role: true,
+        can_read_audit_metadata: true,
+        can_read_audit_payload: false,
+      });
+      expect((await db.query<{ can_read_name: boolean; can_read_key: boolean }>(`select
+        has_column_privilege('anon', 'ai_models', 'display_name', 'select') as can_read_name,
+        has_column_privilege('anon', 'ai_models', 'api_key', 'select') as can_read_key`)).rows[0])
+        .toEqual({ can_read_name: false, can_read_key: false });
+
+      await db.exec('set role service_role');
+      expect((await db.query<{ model_id: string }>(
+        "select model_id from ai_models where model_id='gpt-6-luna'",
+      )).rows[0]).toEqual({ model_id: 'gpt-6-luna' });
+      await db.query(`insert into ai_models(provider,model_id,display_name,is_active,availability)
+        values ('openai','gpt-service-discovery-test','Service discovery test',false,'unknown')`);
+      await db.query(`update ai_models set display_name='Service discovery updated'
+        where model_id='gpt-service-discovery-test'`);
+      expect((await db.query<{ count: number }>(`select count(*)::int as count from estimates
+        where user_id='00000000-0000-0000-0000-000000000000' and created_at >= date_trunc('month', now())`)).rows[0])
+        .toEqual({ count: 0 });
+      await expect(db.query("select api_key from ai_models where model_id='gpt-6-luna'"))
+        .rejects.toMatchObject({ code: '42501' });
+      await expect(db.query(`insert into ai_models(provider,model_id,display_name,api_key)
+        values ('openai','gpt-service-secret-insert','Rejected','secret')`))
+        .rejects.toMatchObject({ code: '42501' });
+      await expect(db.query("update ai_models set api_key='secret' where model_id='gpt-service-discovery-test'"))
+        .rejects.toMatchObject({ code: '42501' });
+      await db.exec('reset role');
+
       expect((await db.query("select monthly_limit_usd_micros from ai_budget_limits where scope_type='global'")).rows[0])
         .toEqual({ monthly_limit_usd_micros: 30_000_000 });
 
