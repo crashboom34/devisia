@@ -102,7 +102,7 @@ export default function AdminSubscriptionsPage() {
   const loadAIModels = async () => {
     const { data, error } = await supabase
       .from('ai_models')
-      .select('*')
+      .select('id,provider,model_id,display_name,description,cost_per_1k_tokens_input,cost_per_1k_tokens_output,is_active,max_tokens')
       .eq('is_active', true)
       .eq('provider', 'openrouter')
       .order('display_name', { ascending: true });

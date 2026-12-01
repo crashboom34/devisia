@@ -39,6 +39,11 @@ function decodeJwtPayload(key: string): Record<string, unknown> | null {
 function getProjectRef(value: string): string | null {
   try {
     const url = new URL(value);
+    if (process.env.NODE_ENV !== 'production' && url.protocol === 'http:' &&
+        ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
+        url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password) {
+      return 'local-development';
+    }
     const valid =
       url.protocol === 'https:' &&
       /^[a-z0-9-]+\.supabase\.co$/i.test(url.hostname) &&
@@ -60,6 +65,10 @@ function validatePublicKey(
   }
 
   const payload = decodeJwtPayload(value);
+  if (projectRef === 'local-development' && payload?.role === 'anon' &&
+      (payload.iss === 'supabase-demo' || payload.iss === 'supabase') && payload.ref === undefined) {
+    return 'valid';
+  }
   if (
     payload?.role !== 'anon' ||
     typeof payload.ref !== 'string' ||

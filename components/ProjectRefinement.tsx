@@ -8,17 +8,27 @@ import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/lib/supabase';
 import type { RefinementState } from '@/supabase/functions/_shared/btp-refinement';
 import { toast } from 'sonner';
+import AiRoutingSelector from '@/components/AiRoutingSelector';
+import { createAiRequestId, type AiRequestPreference } from '@/lib/ai-client';
 
-interface Props { projectId: string; onEstimateCreated: () => void; onStateChanged?: (version: number) => void }
+interface Props {
+  projectId: string;
+  organizationId: string;
+  onEstimateCreated: () => void;
+  onStateChanged?: (version: number) => void;
+}
 
-export default function ProjectRefinement({ projectId, onEstimateCreated, onStateChanged }: Props) {
+export default function ProjectRefinement({ projectId, organizationId, onEstimateCreated, onStateChanged }: Props) {
   const [state, setState] = useState<RefinementState | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<'questions' | 'estimate' | null>(null);
   const [error, setError] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [complexity, setComplexity] = useState<1 | 2 | 3 | null>(null);
+  const [aiPreference, setAiPreference] = useState<AiRequestPreference | null>(null);
   const started = useRef(false);
+  const requestIds = useRef(new Map<string, string>());
+  const inFlight = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,18 +45,32 @@ export default function ProjectRefinement({ projectId, onEstimateCreated, onStat
   useEffect(() => { void load(); }, [load]);
 
   async function invoke(name: string, payload: Record<string, unknown>) {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) throw new Error('Session expirée, reconnectez-vous.');
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!url) throw new Error('Configuration Supabase manquante.');
-    const result = await fetch(`${url}/functions/v1/${name}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const body = await result.json().catch(() => ({}));
-    if (!result.ok) throw new Error(body.error || 'La demande a échoué.');
-    return body;
+    const operationKey = `${name}:${JSON.stringify({ ...payload, ...aiPreference })}`;
+    if (inFlight.current.has(operationKey)) throw new Error('Cette demande est déjà en cours.');
+    const requestId = requestIds.current.get(operationKey) ?? createAiRequestId();
+    requestIds.current.set(operationKey, requestId);
+    inFlight.current.add(operationKey);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('Session expirée, reconnectez-vous.');
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!url) throw new Error('Configuration Supabase manquante.');
+      const result = await fetch(`${url}/functions/v1/${name}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': requestId,
+        },
+        body: JSON.stringify({ ...payload, ...aiPreference, requestId }),
+      });
+      const body = await result.json().catch(() => ({}));
+      if (!result.ok) throw new Error(body.error || 'La demande a échoué.');
+      requestIds.current.delete(operationKey);
+      return body;
+    } finally {
+      inFlight.current.delete(operationKey);
+    }
   }
 
   async function ask(nextAnswers?: { id: string; value: string }[]) {
@@ -69,13 +93,13 @@ export default function ProjectRefinement({ projectId, onEstimateCreated, onStat
   }
 
   useEffect(() => {
-    if (!loading && !state && !error && !started.current) {
+    if (!loading && aiPreference && !state && !error && !started.current) {
       started.current = true;
       void ask();
     }
   // The initial analysis runs once after the saved dossier has loaded.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, state, error]);
+  }, [loading, aiPreference, state, error]);
 
   async function createPreliminary() {
     if (!state) return;
@@ -97,6 +121,11 @@ export default function ProjectRefinement({ projectId, onEstimateCreated, onStat
 
   return (
     <div className="space-y-5" aria-live="polite">
+      <AiRoutingSelector
+        organizationId={organizationId}
+        disabled={!!working}
+        onPreferenceChange={setAiPreference}
+      />
       <div className="rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-cyan-500/10 via-slate-900 to-slate-900 p-5 sm:p-6">
         <div className="mb-3 flex items-center gap-3 text-cyan-300"><ClipboardList className="h-5 w-5" /><span className="text-xs font-semibold uppercase tracking-[0.16em]">Dossier de chantier</span></div>
         <h2 className="text-xl font-semibold text-white sm:text-2xl">Préciser les travaux avant de chiffrer</h2>

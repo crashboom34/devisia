@@ -60,9 +60,10 @@ interface EstimateTableProps {
   projectDescription?: string;
   onRegenerate?: () => void;
   canCreateJob?: boolean;
+  showAiModelName?: boolean;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false }: EstimateTableProps) {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<ViewMode>('detailed');
   const [expandedCategories, setExpandedCategories] = useState<Set<number>>(new Set([0]));
@@ -309,7 +310,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 <span><span className="font-semibold text-gray-300">Validité:</span> {estimate.validity_days || 30} jours</span>
               </CardDescription>
             )}
-            {estimate.model_used && (
+            {showAiModelName && estimate.model_used && (
               <CardDescription className="text-xs sm:text-sm text-gray-400">
                 <span className="font-semibold text-gray-300">Généré par:</span> {estimate.model_used}
               </CardDescription>

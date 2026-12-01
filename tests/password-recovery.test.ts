@@ -17,6 +17,21 @@ import {
 import { validateSupabasePublicConfig } from '@/lib/auth/supabase-config';
 
 describe('validateSupabasePublicConfig', () => {
+  it('permits a local development stack only with a public key', () => {
+    const url = 'http://127.0.0.1:54321';
+    const check = (role: string) => validateSupabasePublicConfig({
+      NEXT_PUBLIC_SUPABASE_URL: url,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test.' + Buffer.from(JSON.stringify({ role, iss: 'supabase-demo' })).toString('base64url') + '.test',
+    });
+    expect(check('anon').valid).toBe(true);
+    expect(check('service_role').valid).toBe(false);
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      expect(check('anon').valid).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('accepts a valid Supabase URL and public anon JWT', () => {
     const anonKey = `header.${Buffer.from(
       JSON.stringify({ role: 'anon', ref: 'example-ref', iss: 'supabase' })
