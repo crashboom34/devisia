@@ -19,6 +19,14 @@
 .DS_Store
 *.pem
 
+# Local backup material and Python operator bytecode
+*.aesgcm
+*.dpapi
+recovery-envelope.json
+database.dump
+roles.sql
+__pycache__/
+
 # debug
 npm-debug.log*
 yarn-debug.log*

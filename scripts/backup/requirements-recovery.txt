@@ -1,0 +1,2 @@
+cryptography>=41,<51
+pywin32>=306,<313; sys_platform == 'win32'

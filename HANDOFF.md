@@ -1,6 +1,6 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **29 novembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **30 novembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
 ## Production vérifiée le 29 novembre 2026
 
@@ -29,6 +29,10 @@ Avant le pointage mobile, revoir les droits sur les coûts salariaux et le lien 
 
 ## Prochaine décision
 
-Examiner la [PR #27 de stabilisation](https://github.com/crashboom34/devisia/pull/27) et la [qualification finale sous Node 22](docs/operations/SECURITE_DEPENDANCES.md#finalisation-de-la-pr-27-sous-node-22). La branche de la PR est exclue des déploiements Git Vercel. `main` reste activée et une fusion peut déclencher le build de production. Confirmer l’accord sur la fusion et ce déploiement avant de procéder.
+La [PR #27 de stabilisation](https://github.com/crashboom34/devisia/pull/27) a été fusionnée le 30 novembre dans `main@73ece70`. La recette de ce lot est décrite dans la [qualification sous Node 22](docs/operations/SECURITE_DEPENDANCES.md#finalisation-de-la-pr-27-sous-node-22). La section de production ci-dessus décrit le constat du 29 novembre.
+
+L'[issue #28](https://github.com/crashboom34/devisia/issues/28) porte sur la récupération hors du profil Windows initial. Le garde opérateur distingue les 40 versions archivées des 42 versions approuvées pour les nouveaux exports, vérifiées avant, pendant et après la capture. La [fiche de reprise imprimable](docs/operations/RECUPERATION_HORS_WINDOWS.md) décrit la seconde enveloppe, les dépositaires et la vérification d'une future copie manuelle dans Drive ou OneDrive. La garde hors poste reste à établir par le propriétaire.
+
+Le 30 novembre, la copie de l'archive du 29 a été déchiffrée dans un conteneur Linux neuf, puis restaurée sur PostgreSQL Supabase 17. Les empreintes de données concordent pour les 76 tables et 3 842 lignes, et le registre historique comporte les 40 versions attendues. Les reçus détaillés et le paquet réel restent chez l'opérateur.
 
 La [revue des permissions Supabase](docs/operations/SECURITE_SUPABASE.md) et le [protocole de sauvegarde et de surveillance](docs/operations/SAUVEGARDE_ET_SURVEILLANCE.md) restent soumis à leurs décisions respectives. La phase SQL 2 et le script de revue des privilèges exigent des autorisations distinctes.
