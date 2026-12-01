@@ -59,6 +59,57 @@ export const PRELIMINARY_ESTIMATE_RESPONSE_FORMAT = {
   },
 } as const;
 
+export const QUOTE_ESTIMATE_RESPONSE_FORMAT = {
+  type: 'json_schema',
+  json_schema: {
+    name: 'btp_quote_estimate',
+    strict: true,
+    schema: {
+      type: 'object', additionalProperties: false,
+      required: ['estimate_number','client_name','validity_days','payment_terms','execution_delay','deposit_required','categories','scenario_justification','special_conditions','discount_amount','discount_percent'],
+      properties: {
+        estimate_number: { type: 'string', maxLength: 80 },
+        client_name: { type: 'string', maxLength: 160 },
+        validity_days: { type: 'integer', minimum: 1, maximum: 365 },
+        payment_terms: { type: 'string', maxLength: 500 },
+        execution_delay: { type: 'string', maxLength: 200 },
+        deposit_required: { type: 'number', minimum: 0, maximum: 100 },
+        scenario_justification: { type: ['string','null'], maxLength: 1000 },
+        special_conditions: { type: ['string','null'], maxLength: 2000 },
+        discount_amount: { type: 'number', minimum: 0 },
+        discount_percent: { type: 'number', minimum: 0, maximum: 100 },
+        categories: {
+          type: 'array', minItems: 1, maxItems: 25,
+          items: {
+            type: 'object', additionalProperties: false, required: ['name','description','items'],
+            properties: {
+              name: { type: 'string', minLength: 1, maxLength: 120 },
+              description: { type: 'string', maxLength: 500 },
+              items: {
+                type: 'array', minItems: 1, maxItems: 60,
+                items: {
+                  type: 'object', additionalProperties: false,
+                  required: ['poste','description','quantity','unit','unit_price_ht','tva_percent','materials_cost','labor_cost'],
+                  properties: {
+                    poste: { type: 'string', minLength: 1, maxLength: 180 },
+                    description: { type: 'string', maxLength: 1000 },
+                    quantity: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000 },
+                    unit: { type: 'string', minLength: 1, maxLength: 20 },
+                    unit_price_ht: { type: 'number', minimum: 0, maximum: 10_000_000 },
+                    tva_percent: { type: 'number', enum: [0, 5.5, 10, 20] },
+                    materials_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
+                    labor_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
 export function shouldRetryWithoutStructuredOutput(status: number, refined: boolean): boolean {
   return refined && (status === 400 || status === 404);
 }

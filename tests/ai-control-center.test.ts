@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_FEATURE_LABELS,
   createAiUsageCsv,
   estimateAiMargin,
   groupAiUsage,
@@ -110,5 +111,11 @@ describe('estimateAiMargin', () => {
       usdPerEur: 1,
       fxDate: '2026-12-01',
     })).toEqual({ apiCostEur: 1, marginEur: -1, marginPercent: null });
+  });
+});
+
+describe('identifiants de fonctionnalités métier', () => {
+  it('propose la clé réellement utilisée par le classement BTP', () => {
+    expect(AI_FEATURE_LABELS.classification).toBe('Classification des travaux');
   });
 });

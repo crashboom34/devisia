@@ -1,127 +1,128 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.38.0';
+import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey, Idempotency-Key',
 };
 
-Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 200,
-      headers: corsHeaders,
-    });
+class PublicRegenerationError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string) {
+    super(message);
   }
+}
+
+function finiteAmount(value: unknown): number {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : 0;
+}
+
+function generationFailure(status: number, code?: string): PublicRegenerationError {
+  if (status === 409 || code === 'duplicate_request')
+    return new PublicRegenerationError('Cette régénération est déjà en cours ou terminée.', 409, 'duplicate_request');
+  if (status === 429)
+    return new PublicRegenerationError('Le quota ou le budget IA disponible est atteint.', 429, 'ai_limit_reached');
+  if (status >= 500)
+    return new PublicRegenerationError('Le service IA est temporairement indisponible.', 503, 'ai_unavailable');
+  return new PublicRegenerationError('La nouvelle proposition n’a pas pu être créée.', 400, 'generation_failed');
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: corsHeaders });
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: corsHeaders });
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!supabaseUrl || !supabaseKey)
+      throw new PublicRegenerationError('Le service de régénération est indisponible.', 503, 'service_unavailable');
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    const authHeader = req.headers.get('Authorization')!;
-    const token = authHeader.replace('Bearer ', '');
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader?.startsWith('Bearer '))
+      throw new PublicRegenerationError('Authentification requise.', 401, 'unauthorized');
+    const token = authHeader.slice('Bearer '.length);
     const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user)
+      throw new PublicRegenerationError('Authentification requise.', 401, 'unauthorized');
 
-    if (authError || !user) {
-      throw new Error('Unauthorized');
-    }
+    const parsedBody = await req.json().catch(() => null);
+    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody))
+      throw new PublicRegenerationError('Requête invalide.', 400, 'invalid_request');
+    const body = parsedBody as Record<string, unknown>;
+    const estimateId = typeof body.estimateId === 'string' ? body.estimateId : '';
+    if (!estimateId)
+      throw new PublicRegenerationError('Devis source invalide.', 400, 'invalid_source');
 
-    const { estimateId, projectDescription, adminTier } = await req.json();
+    const { data: oldEstimate, error: fetchError } = await supabase.from('estimates')
+      .select('id,project_id,organization_id,estimate_kind,scenario_type,total_ttc')
+      .eq('id', estimateId).maybeSingle();
+    if (fetchError || !oldEstimate)
+      throw new PublicRegenerationError('Devis introuvable ou accès refusé.', 404, 'source_not_found');
+    const { data: membership, error: membershipError } = await supabase.from('organization_members')
+      .select('role').eq('organization_id', oldEstimate.organization_id).eq('user_id', user.id).maybeSingle();
+    if (membershipError || !membership)
+      throw new PublicRegenerationError('Devis introuvable ou accès refusé.', 404, 'source_not_found');
+    if (oldEstimate.estimate_kind !== 'quote')
+      throw new PublicRegenerationError(
+        'Une estimation préliminaire se recalcule depuis le dossier de chantier.',
+        409,
+        'preliminary_estimate',
+      );
 
-    // Récupérer l'ancien devis
-    const { data: oldEstimate, error: fetchError } = await supabase
-      .from('estimates')
-      .select('*, projects!inner(*)')
-      .eq('id', estimateId)
-      .eq('projects.user_id', user.id)
-      .single();
-
-    if (fetchError || !oldEstimate) {
-      throw new Error('Estimate not found or unauthorized');
-    }
-    if (oldEstimate.estimate_kind === 'preliminary') {
-      throw new Error('Une estimation préliminaire se recalcule depuis le dossier de chantier.');
-    }
-
-    // Incrémenter le compteur de régénération
-    const regenerationCount = (oldEstimate.regeneration_count || 0) + 1;
-
-    // La génération résout toujours le modèle du plan en base.
-    // IMPORTANT: Passer le token utilisateur, pas la clé service
-    const generateUrl = `${supabaseUrl}/functions/v1/generate-estimate`;
-    const generateResponse = await fetch(generateUrl, {
+    const generateResponse = await fetch(`${supabaseUrl}/functions/v1/generate-estimate`, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        ...(req.headers.get('Idempotency-Key')
+          ? { 'Idempotency-Key': req.headers.get('Idempotency-Key')! }
+          : {}),
       },
       body: JSON.stringify({
         projectId: oldEstimate.project_id,
-        projectDescription: projectDescription,
+        projectDescription: typeof body.projectDescription === 'string' ? body.projectDescription : undefined,
         scenarioType: oldEstimate.scenario_type,
-        adminTier: adminTier || undefined,
+        aiMode: body.aiMode,
+        routingProfile: body.routingProfile,
+        requestedModelId: body.requestedModelId,
+        requestId: body.requestId || req.headers.get('Idempotency-Key') || crypto.randomUUID(),
+        regeneratedFromId: oldEstimate.id,
       }),
     });
 
+    const generateResult = await generateResponse.json().catch(() => ({})) as {
+      code?: unknown;
+      estimate?: { id?: unknown; total_ttc?: unknown };
+    };
     if (!generateResponse.ok) {
-      const errorText = await generateResponse.text();
-      throw new Error(`Failed to generate estimate: ${errorText}`);
+      throw generationFailure(
+        generateResponse.status,
+        typeof generateResult.code === 'string' ? generateResult.code : undefined,
+      );
     }
+    if (typeof generateResult.estimate?.id !== 'string')
+      throw new PublicRegenerationError('La nouvelle proposition n’a pas pu être enregistrée.', 503, 'persistence_failed');
 
-    const generateResult = await generateResponse.json();
-
-    // Mettre à jour le nouveau devis avec les informations de régénération
-    const { data: newEstimate, error: updateError } = await supabase
-      .from('estimates')
-      .update({
-        is_active: true,
-        regenerated_from_id: estimateId,
-        regeneration_count: regenerationCount,
-      })
-      .eq('id', generateResult.estimate.id)
-      .select()
-      .single();
-
-    if (updateError) {
-      throw updateError;
-    }
-
-    // Conserver l'ancien devis actif si la génération échoue.
-    const { error: deactivateError } = await supabase.from('estimates')
-      .update({ is_active: false }).eq('id', estimateId).eq('user_id', user.id);
-    if (deactivateError) throw deactivateError;
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        newEstimateId: newEstimate.id,
-        newTotal: parseFloat(newEstimate.total_ttc),
-        oldTotal: parseFloat(oldEstimate.total_ttc),
-        difference: parseFloat(newEstimate.total_ttc) - parseFloat(oldEstimate.total_ttc),
-        differencePercent: ((parseFloat(newEstimate.total_ttc) - parseFloat(oldEstimate.total_ttc)) / parseFloat(oldEstimate.total_ttc)) * 100,
-      }),
-      {
-        headers: {
-          ...corsHeaders,
-          'Content-Type': 'application/json',
-        },
-      }
-    );
+    const newTotal = finiteAmount(generateResult.estimate.total_ttc);
+    const oldTotal = finiteAmount(oldEstimate.total_ttc);
+    const difference = newTotal - oldTotal;
+    return new Response(JSON.stringify({
+      success: true,
+      newEstimateId: generateResult.estimate.id,
+      newTotal,
+      oldTotal,
+      difference,
+      differencePercent: oldTotal === 0 ? null : difference / oldTotal * 100,
+    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   } catch (error) {
-    console.error('Error regenerating estimate:', error);
-    return new Response(
-      JSON.stringify({
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      }),
-      {
-        status: 400,
-        headers: {
-          ...corsHeaders,
-          'Content-Type': 'application/json',
-        },
-      }
-    );
+    const safe = error instanceof PublicRegenerationError
+      ? error
+      : new PublicRegenerationError('La régénération du devis a échoué.', 500, 'internal_error');
+    console.error('[regenerate-estimate]', safe.code);
+    return new Response(JSON.stringify({ success: false, error: safe.message, code: safe.code }), {
+      status: safe.status,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 });

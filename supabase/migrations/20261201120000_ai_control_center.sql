@@ -4,6 +4,11 @@
 
 create schema if not exists private;
 
+create table if not exists private.ai_control_center_seed_versions (
+  version text primary key,
+  initialized_at timestamptz not null default now()
+);
+
 create table if not exists public.ai_providers (
   key text primary key check (key ~ '^[a-z][a-z0-9_-]{1,31}$'),
   display_name text not null check (char_length(display_name) between 1 and 80),
@@ -29,13 +34,7 @@ values
   ('openai', 'OpenAI', true, 'https://api.openai.com/v1', 'OPENAI_API_KEY', 'OPENAI_PROJECT_ID', 'OPENAI_ORG_ID', 'unknown'),
   ('openrouter', 'OpenRouter', true, 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', null, null, 'unknown'),
   ('anthropic', 'Anthropic', false, 'https://api.anthropic.com', 'ANTHROPIC_API_KEY', null, null, 'disabled')
-on conflict (key) do update set
-  display_name = excluded.display_name,
-  base_url = excluded.base_url,
-  credential_env_key = excluded.credential_env_key,
-  project_env_key = excluded.project_env_key,
-  organization_env_key = excluded.organization_env_key,
-  updated_at = now();
+on conflict (key) do nothing;
 
 alter table public.ai_models drop constraint if exists ai_models_provider_check;
 alter table public.ai_models drop constraint if exists ai_models_provider_fkey;
@@ -65,7 +64,11 @@ alter table public.ai_models add column if not exists metadata_source text;
 alter table public.ai_models add column if not exists last_discovered_at timestamptz;
 alter table public.ai_models add column if not exists pricing_metadata jsonb not null default '{}'::jsonb
   check (jsonb_typeof(pricing_metadata) = 'object');
-update public.ai_models set availability = 'available' where is_active and availability = 'unknown';
+update public.ai_models set availability = 'available'
+where is_active and availability = 'unknown'
+  and not exists (
+    select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+  );
 alter table public.ai_models alter column is_active set default false;
 alter table public.ai_models drop constraint if exists ai_models_active_requires_availability;
 alter table public.ai_models add constraint ai_models_active_requires_availability
@@ -94,23 +97,7 @@ values
     8.00, 0.40, 40.00, true, true, true, array['low','medium','high','xhigh','max'],
     1050000, 128000, '2026-12-01T00:00:00Z', 'https://developers.openai.com/api/docs/models/gpt-6.2-astra',
     '{"cache_write_30m_multiplier":1.25,"cache_write_12h_max_multiplier":2.5}'::jsonb)
-on conflict (provider, model_id) do update set
-  display_name = excluded.display_name,
-  description = excluded.description,
-  lifecycle_status = excluded.lifecycle_status,
-  input_cost_usd_per_million = excluded.input_cost_usd_per_million,
-  cached_input_cost_usd_per_million = excluded.cached_input_cost_usd_per_million,
-  output_cost_usd_per_million = excluded.output_cost_usd_per_million,
-  supports_structured_outputs = excluded.supports_structured_outputs,
-  supports_tools = excluded.supports_tools,
-  supports_vision = excluded.supports_vision,
-  reasoning_efforts = excluded.reasoning_efforts,
-  context_window_tokens = excluded.context_window_tokens,
-  max_output_tokens = excluded.max_output_tokens,
-  pricing_verified_at = excluded.pricing_verified_at,
-  metadata_source = excluded.metadata_source,
-  pricing_metadata = excluded.pricing_metadata,
-  updated_at = now();
+on conflict (provider, model_id) do nothing;
 
 alter table public.plan_ai_policies drop constraint if exists plan_ai_policies_task_type_check;
 alter table public.plan_ai_policies add constraint plan_ai_policies_task_type_check
@@ -126,7 +113,7 @@ alter table public.plan_ai_policies add column if not exists required_capabiliti
   check (jsonb_typeof(required_capabilities) = 'object');
 
 with ai_features(feature_key) as (values
-  ('quote_generation'), ('work_classification'), ('document_extraction'), ('plan_analysis'),
+  ('quote_generation'), ('document_extraction'), ('plan_analysis'),
   ('quantity_takeoff'), ('cctp_analysis'), ('material_research'), ('supplier_quote_analysis'),
   ('commercial_writing'), ('quote_review'), ('profitability_analysis'), ('risk_analysis'),
   ('assistant'), ('classification'), ('time_extraction'), ('cost_analysis')
@@ -135,6 +122,9 @@ insert into public.feature_entitlements(tier_id, feature_key, enabled)
 select tier.id, feature.feature_key, true
 from public.subscription_tiers tier cross join ai_features feature
 where tier.name in ('starter', 'business', 'pro')
+  and not exists (
+    select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+  )
 on conflict (tier_id, feature_key) do nothing;
 
 insert into public.prompt_templates(prompt_key, version, task_type, system_prompt)
@@ -175,11 +165,17 @@ join public.ai_models model on model.provider = 'openai' and (
   (tier.name = 'business' and model.model_id = 'gpt-6.1-terra') or
   (tier.name = 'pro' and model.model_id in ('gpt-6.2-sol', 'gpt-6.2-astra'))
 )
-on conflict (tier_id, model_id) do update set is_premium = excluded.is_premium, updated_at = now();
+where not exists (
+  select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+)
+on conflict (tier_id, model_id) do nothing;
 
 -- Preserve every currently configured plan model during the provider transition.
 insert into public.subscription_tier_ai_models (tier_id, model_id, is_premium)
 select id, ai_model_id, false from public.subscription_tiers where ai_model_id is not null
+  and not exists (
+    select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+  )
 on conflict (tier_id, model_id) do nothing;
 
 insert into public.subscription_tier_ai_models (tier_id, model_id, is_premium)
@@ -189,12 +185,22 @@ from (
   union
   select tier_id, fallback_model_id as model_id from public.plan_ai_policies where fallback_model_id is not null
 ) policy
+where not exists (
+  select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+)
 on conflict (tier_id, model_id) do nothing;
 
 update public.subscription_tiers set
   ai_max_reasoning_effort = case name when 'starter' then 'low' when 'business' then 'high' when 'pro' then 'max' else ai_max_reasoning_effort end,
   ai_allow_manual_model = case when name = 'pro' then true else ai_allow_manual_model end
-where name in ('starter', 'business', 'pro');
+where name in ('starter', 'business', 'pro')
+  and not exists (
+    select 1 from private.ai_control_center_seed_versions where version = '20261201120000'
+  );
+
+insert into private.ai_control_center_seed_versions(version)
+values ('20261201120000')
+on conflict (version) do nothing;
 
 create table if not exists public.ai_system_settings (
   id boolean primary key default true check (id),
@@ -260,8 +266,13 @@ create table if not exists public.ai_budget_reservations (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.ai_budget_reservations
+  add column if not exists logical_request_id text
+  generated always as (split_part(request_id, ':', 1)) stored;
 create index if not exists ai_budget_reservations_period_idx
   on public.ai_budget_reservations (period_start, organization_id, user_id, tier_id, status);
+create index if not exists ai_budget_reservations_logical_request_idx
+  on public.ai_budget_reservations (logical_request_id, user_id, status);
 
 create table if not exists public.ai_usage_events (
   id uuid primary key default gen_random_uuid(),
@@ -294,6 +305,37 @@ create index if not exists ai_usage_events_model_created_idx on public.ai_usage_
 create index if not exists ai_usage_events_feature_created_idx on public.ai_usage_events (feature_key, created_at desc);
 create unique index if not exists ai_usage_events_provider_request_unique
   on public.ai_usage_events (provider_key, provider_request_id) where provider_request_id is not null;
+
+create table if not exists public.ai_budget_reconciliations (
+  id uuid primary key default gen_random_uuid(),
+  reservation_id uuid not null unique references public.ai_budget_reservations(id) on delete restrict,
+  resolution text not null check (resolution in ('confirmed_not_dispatched', 'confirmed_observed')),
+  terminal_status text not null check (terminal_status in ('released', 'finalized')),
+  evidence_reference text not null
+    check (char_length(evidence_reference) between 3 and 200
+      and evidence_reference ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]+$'),
+  usage_status text check (usage_status is null or usage_status in ('success', 'error', 'timeout', 'rate_limited', 'cancelled')),
+  routing_mode text check (routing_mode is null or routing_mode in ('manual', 'automatic', 'economic', 'performance')),
+  input_tokens bigint not null default 0 check (input_tokens >= 0),
+  output_tokens bigint not null default 0 check (output_tokens >= 0),
+  cached_input_tokens bigint not null default 0 check (cached_input_tokens >= 0),
+  reasoning_tokens bigint not null default 0 check (reasoning_tokens >= 0),
+  actual_cost_usd_micros bigint not null default 0 check (actual_cost_usd_micros >= 0),
+  usage_event_id uuid unique references public.ai_usage_events(id) on delete restrict,
+  operator_user_id uuid not null references auth.users(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  check (
+    (resolution = 'confirmed_not_dispatched' and terminal_status = 'released'
+      and usage_status is null and routing_mode is null and input_tokens = 0 and output_tokens = 0
+      and cached_input_tokens = 0 and reasoning_tokens = 0 and actual_cost_usd_micros = 0
+      and usage_event_id is null)
+    or
+    (resolution = 'confirmed_observed' and terminal_status = 'finalized'
+      and usage_status is not null and routing_mode is not null and usage_event_id is not null)
+  )
+);
+create index if not exists ai_budget_reconciliations_created_idx
+  on public.ai_budget_reconciliations (created_at desc);
 
 create table if not exists public.ai_user_preferences (
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -459,6 +501,8 @@ declare
   v_recent_requests bigint;
   v_concurrent_requests bigint;
   v_provider_key text;
+  v_logical_request_id text := split_part(p_request_id, ':', 1);
+  v_logical_request_liability bigint;
 begin
   if p_request_id is null or char_length(p_request_id) not between 8 and 200
      or p_estimated_cost_usd_micros < 0 or p_estimated_tokens < 0
@@ -574,10 +618,25 @@ begin
     ) order by scope_type for update
   loop
     if v_limit.scope_type = 'global' then v_global_seen := true; end if;
-    if v_limit.per_request_limit_usd_micros is not null
-       and p_estimated_cost_usd_micros > v_limit.per_request_limit_usd_micros then
-      return jsonb_build_object('allowed', false, 'code', 'AI_REQUEST_CAP', 'scope', v_limit.scope_type,
-        'limit_usd_micros', v_limit.per_request_limit_usd_micros, 'idempotent', false);
+    if v_limit.per_request_limit_usd_micros is not null then
+      select coalesce(sum(case when r.status = 'finalized'
+                                 then coalesce(r.actual_cost_usd_micros, r.estimated_cost_usd_micros)
+                               else r.estimated_cost_usd_micros end), 0)::bigint
+        into v_logical_request_liability
+      from public.ai_budget_reservations r
+      where r.logical_request_id = v_logical_request_id
+        and r.user_id = p_user_id
+        and r.status in ('reserved', 'finalized')
+        and (v_limit.scope_type = 'global'
+          or (v_limit.scope_type = 'organization' and r.organization_id = v_limit.organization_id)
+          or (v_limit.scope_type = 'tier' and r.tier_id = v_limit.tier_id)
+          or (v_limit.scope_type = 'user' and r.user_id = v_limit.user_id));
+      if v_logical_request_liability + p_estimated_cost_usd_micros > v_limit.per_request_limit_usd_micros then
+        return jsonb_build_object('allowed', false, 'code', 'AI_REQUEST_CAP', 'scope', v_limit.scope_type,
+          'limit_usd_micros', v_limit.per_request_limit_usd_micros,
+          'logical_request_liability_usd_micros', v_logical_request_liability,
+          'idempotent', false);
+      end if;
     end if;
     select coalesce(sum(case when status = 'finalized' then coalesce(actual_cost_usd_micros, estimated_cost_usd_micros)
                              else estimated_cost_usd_micros end), 0)::bigint
@@ -677,6 +736,144 @@ begin
   where id = p_reservation_id and status = 'reserved';
   get diagnostics v_updated = row_count;
   return v_updated = 1;
+end;
+$$;
+
+create or replace function public.admin_reconcile_stale_ai_reservation(
+  p_reservation_id uuid,
+  p_resolution text,
+  p_evidence_reference text,
+  p_usage_status text default null,
+  p_routing_mode text default 'automatic',
+  p_input_tokens bigint default 0,
+  p_output_tokens bigint default 0,
+  p_cached_input_tokens bigint default 0,
+  p_reasoning_tokens bigint default 0,
+  p_actual_cost_usd_micros bigint default null
+)
+returns jsonb language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_existing public.ai_budget_reconciliations%rowtype;
+  v_reservation public.ai_budget_reservations%rowtype;
+  v_reconciliation public.ai_budget_reconciliations%rowtype;
+  v_usage_event_id uuid;
+  v_provider_key text;
+  v_terminal_status text;
+  v_normalized_cost bigint := coalesce(p_actual_cost_usd_micros, 0);
+begin
+  if v_actor is null or not public.is_super_admin(v_actor) then
+    raise exception 'Super administrator access required' using errcode = '42501';
+  end if;
+  if p_resolution not in ('confirmed_not_dispatched', 'confirmed_observed')
+     or p_evidence_reference is null
+     or char_length(p_evidence_reference) not between 3 and 200
+     or p_evidence_reference !~ '^[A-Za-z0-9][A-Za-z0-9._:/-]+$'
+     or least(p_input_tokens, p_output_tokens, p_cached_input_tokens, p_reasoning_tokens, v_normalized_cost) < 0
+     or p_cached_input_tokens > p_input_tokens
+     or p_reasoning_tokens > p_output_tokens then
+    raise exception 'Invalid AI reservation reconciliation' using errcode = '22023';
+  end if;
+
+  perform 1 from public.ai_system_settings where id = true for update;
+  if not found then raise exception 'AI settings not configured' using errcode = '55000'; end if;
+
+  select * into v_existing from public.ai_budget_reconciliations
+  where reservation_id = p_reservation_id;
+  if found then
+    if (v_existing.resolution, v_existing.evidence_reference, v_existing.usage_status,
+        v_existing.routing_mode, v_existing.input_tokens, v_existing.output_tokens,
+        v_existing.cached_input_tokens, v_existing.reasoning_tokens, v_existing.actual_cost_usd_micros)
+       is distinct from
+       (p_resolution, p_evidence_reference, p_usage_status,
+        case when p_resolution = 'confirmed_observed' then p_routing_mode else null end,
+        p_input_tokens, p_output_tokens, p_cached_input_tokens, p_reasoning_tokens, v_normalized_cost) then
+      raise exception 'AI reconciliation idempotency conflict' using errcode = '23505';
+    end if;
+    return jsonb_build_object(
+      'reconciliation_id', v_existing.id,
+      'reservation_id', v_existing.reservation_id,
+      'resolution', v_existing.resolution,
+      'terminal_status', v_existing.terminal_status,
+      'evidence_reference', v_existing.evidence_reference,
+      'usage_event_id', v_existing.usage_event_id,
+      'idempotent', true
+    );
+  end if;
+
+  select * into v_reservation from public.ai_budget_reservations
+  where id = p_reservation_id for update;
+  if not found then raise exception 'AI reservation not found' using errcode = 'P0002'; end if;
+  if v_reservation.status <> 'reserved' then
+    raise exception 'AI reservation is already terminal' using errcode = '55000';
+  end if;
+  if v_reservation.expires_at > now() then
+    raise exception 'AI reservation is not stale' using errcode = '55000';
+  end if;
+
+  if p_resolution = 'confirmed_not_dispatched' then
+    if p_usage_status is not null or p_actual_cost_usd_micros is not null
+       or p_input_tokens <> 0 or p_output_tokens <> 0 or p_cached_input_tokens <> 0 or p_reasoning_tokens <> 0 then
+      raise exception 'A non-dispatched reservation cannot contain usage' using errcode = '22023';
+    end if;
+    v_terminal_status := 'released';
+    update public.ai_budget_reservations set
+      status = 'released',
+      actual_tokens = 0,
+      actual_cost_usd_micros = 0,
+      release_reason = 'operator_reconciled:' || p_evidence_reference,
+      finalized_at = now()
+    where id = p_reservation_id;
+  else
+    if p_usage_status not in ('success', 'error', 'timeout', 'rate_limited', 'cancelled')
+       or p_routing_mode not in ('manual', 'automatic', 'economic', 'performance')
+       or p_actual_cost_usd_micros is null then
+      raise exception 'Observed usage requires status, routing and cost' using errcode = '22023';
+    end if;
+    select provider into v_provider_key from public.ai_models where id = v_reservation.model_id;
+    if v_provider_key is null then raise exception 'AI reservation model not found' using errcode = 'P0002'; end if;
+    insert into public.ai_usage_events (
+      reservation_id, request_id, organization_id, user_id, tier_id, feature_key, routing_mode,
+      provider_key, model_id, status, input_tokens, output_tokens, cached_input_tokens,
+      reasoning_tokens, total_tokens, estimated_cost_usd_micros, actual_cost_usd_micros,
+      latency_ms, error_code, error_message
+    ) values (
+      v_reservation.id, v_reservation.request_id, v_reservation.organization_id, v_reservation.user_id,
+      v_reservation.tier_id, v_reservation.feature_key, p_routing_mode, v_provider_key,
+      v_reservation.model_id, p_usage_status, p_input_tokens, p_output_tokens, p_cached_input_tokens,
+      p_reasoning_tokens, p_input_tokens + p_output_tokens, v_reservation.estimated_cost_usd_micros,
+      p_actual_cost_usd_micros, null, 'operator_reconciled', null
+    ) returning id into v_usage_event_id;
+    v_terminal_status := 'finalized';
+    update public.ai_budget_reservations set
+      status = 'finalized',
+      actual_tokens = p_input_tokens + p_output_tokens,
+      actual_cost_usd_micros = p_actual_cost_usd_micros,
+      finalized_at = now()
+    where id = p_reservation_id;
+  end if;
+
+  insert into public.ai_budget_reconciliations (
+    reservation_id, resolution, terminal_status, evidence_reference, usage_status, routing_mode,
+    input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, actual_cost_usd_micros,
+    usage_event_id, operator_user_id
+  ) values (
+    p_reservation_id, p_resolution, v_terminal_status, p_evidence_reference,
+    case when p_resolution = 'confirmed_observed' then p_usage_status else null end,
+    case when p_resolution = 'confirmed_observed' then p_routing_mode else null end,
+    p_input_tokens, p_output_tokens, p_cached_input_tokens, p_reasoning_tokens, v_normalized_cost,
+    v_usage_event_id, v_actor
+  ) returning * into v_reconciliation;
+
+  return jsonb_build_object(
+    'reconciliation_id', v_reconciliation.id,
+    'reservation_id', v_reconciliation.reservation_id,
+    'resolution', v_reconciliation.resolution,
+    'terminal_status', v_reconciliation.terminal_status,
+    'evidence_reference', v_reconciliation.evidence_reference,
+    'usage_event_id', v_reconciliation.usage_event_id,
+    'idempotent', false
+  );
 end;
 $$;
 
@@ -795,6 +992,15 @@ declare
   v_models jsonb;
   v_requests_used bigint;
   v_tokens_used bigint;
+  v_requests_held bigint;
+  v_requests_finalized bigint;
+  v_tokens_held bigint;
+  v_tokens_actual bigint;
+  v_cost_held bigint;
+  v_cost_actual bigint;
+  v_cost_reconciled bigint;
+  v_period_start date := date_trunc('month', now() at time zone 'UTC')::date;
+  v_period_end date := (date_trunc('month', now() at time zone 'UTC') + interval '1 month')::date;
   v_allowed_modes text[];
 begin
   if not exists (select 1 from public.organization_members where organization_id = p_organization_id and user_id = v_user_id) then
@@ -816,9 +1022,25 @@ begin
   from public.subscription_tier_ai_models allowed
   join public.ai_models m on m.id = allowed.model_id
   where allowed.tier_id = v_tier.id and allowed.enabled and m.is_active and m.availability = 'available';
-  select count(*), coalesce(sum(total_tokens), 0) into v_requests_used, v_tokens_used
-  from public.ai_usage_events
-  where organization_id = p_organization_id and created_at >= date_trunc('month', now() at time zone 'UTC');
+  select
+    count(*)::bigint,
+    count(*) filter (where status = 'reserved')::bigint,
+    count(*) filter (where status = 'finalized')::bigint,
+    coalesce(sum(estimated_tokens) filter (where status = 'reserved'), 0)::bigint,
+    coalesce(sum(coalesce(actual_tokens, 0)) filter (where status = 'finalized'), 0)::bigint,
+    coalesce(sum(estimated_cost_usd_micros) filter (where status = 'reserved'), 0)::bigint,
+    coalesce(sum(coalesce(actual_cost_usd_micros, 0)) filter (where status = 'finalized'), 0)::bigint
+  into v_requests_used, v_requests_held, v_requests_finalized, v_tokens_held, v_tokens_actual,
+    v_cost_held, v_cost_actual
+  from public.ai_budget_reservations
+  where organization_id = p_organization_id and period_start = v_period_start
+    and status in ('reserved', 'finalized');
+  v_tokens_used := v_tokens_held + v_tokens_actual;
+  select coalesce(sum(reconciliation.actual_cost_usd_micros), 0)::bigint into v_cost_reconciled
+  from public.ai_budget_reconciliations reconciliation
+  join public.ai_budget_reservations reservation on reservation.id = reconciliation.reservation_id
+  where reservation.organization_id = p_organization_id and reservation.period_start = v_period_start
+    and reconciliation.resolution = 'confirmed_observed';
   return jsonb_build_object(
     'default_mode', v_settings.default_routing_mode,
     'default_model_id', v_tier.ai_model_id,
@@ -829,12 +1051,24 @@ begin
     'preferred_mode', coalesce(v_preference.preferred_mode, v_settings.default_routing_mode),
     'preferred_profile', coalesce(v_preference.preferred_profile, 'automatic'),
     'preferred_model_id', v_preference.preferred_model_id,
+    'quota_period_start', v_period_start,
+    'quota_period_end', v_period_end,
     'monthly_request_limit', v_tier.ai_monthly_request_limit,
     'monthly_request_used', v_requests_used,
+    'monthly_request_held', v_requests_held,
+    'monthly_request_finalized', v_requests_finalized,
     'monthly_request_remaining', case when v_tier.ai_monthly_request_limit is null then null else greatest(v_tier.ai_monthly_request_limit - v_requests_used, 0) end,
     'monthly_token_limit', v_tier.ai_monthly_token_limit,
     'monthly_token_used', v_tokens_used,
-    'monthly_token_remaining', case when v_tier.ai_monthly_token_limit is null then null else greatest(v_tier.ai_monthly_token_limit - v_tokens_used, 0) end
+    'monthly_token_estimated_held', v_tokens_held,
+    'monthly_token_actual_used', v_tokens_actual,
+    'monthly_token_remaining', case when v_tier.ai_monthly_token_limit is null then null else greatest(v_tier.ai_monthly_token_limit - v_tokens_used, 0) end,
+    'monthly_budget_limit_usd_micros', v_tier.ai_monthly_budget_usd_micros,
+    'monthly_estimated_hold_cost_usd_micros', v_cost_held,
+    'monthly_actual_cost_usd_micros', v_cost_actual,
+    'monthly_operator_reconciled_cost_usd_micros', v_cost_reconciled,
+    'monthly_budget_remaining_usd_micros', case when v_tier.ai_monthly_budget_usd_micros is null then null
+      else greatest(v_tier.ai_monthly_budget_usd_micros - v_cost_held - v_cost_actual, 0) end
   );
 end;
 $$;
@@ -935,6 +1169,7 @@ alter table public.ai_system_settings enable row level security;
 alter table public.ai_budget_limits enable row level security;
 alter table public.ai_budget_reservations enable row level security;
 alter table public.ai_usage_events enable row level security;
+alter table public.ai_budget_reconciliations enable row level security;
 alter table public.ai_user_preferences enable row level security;
 alter table public.ai_config_audit_log enable row level security;
 
@@ -999,6 +1234,9 @@ create policy "Users read their AI reservations" on public.ai_budget_reservation
 drop policy if exists "Users read permitted AI usage" on public.ai_usage_events;
 create policy "Users read permitted AI usage" on public.ai_usage_events for select to authenticated
   using (user_id = (select auth.uid()) or public.is_super_admin() or private.is_org_admin(organization_id));
+drop policy if exists "Super admins read AI budget reconciliations" on public.ai_budget_reconciliations;
+create policy "Super admins read AI budget reconciliations" on public.ai_budget_reconciliations for select to authenticated
+  using (public.is_super_admin());
 drop policy if exists "Users read own AI preferences" on public.ai_user_preferences;
 create policy "Users read own AI preferences" on public.ai_user_preferences for select to authenticated
   using (user_id = (select auth.uid()) and private.is_org_member(organization_id));
@@ -1008,10 +1246,11 @@ create policy "Super admins read AI audit log" on public.ai_config_audit_log for
 
 revoke all on public.ai_providers, public.subscription_tier_ai_models, public.ai_system_settings,
   public.ai_budget_limits, public.ai_budget_reservations, public.ai_usage_events,
-  public.ai_user_preferences, public.ai_config_audit_log from anon;
+  public.ai_budget_reconciliations, public.ai_user_preferences, public.ai_config_audit_log from anon;
 grant select, insert, update, delete on public.ai_providers, public.subscription_tier_ai_models,
   public.ai_system_settings, public.ai_budget_limits to authenticated;
 grant select on public.ai_budget_reservations, public.ai_usage_events, public.ai_config_audit_log to authenticated;
+grant select on public.ai_budget_reconciliations to authenticated;
 grant select on public.ai_user_preferences to authenticated;
 grant select (id, name, display_name, price_monthly, ai_model_id, ai_premium_model_id,
   ai_max_reasoning_effort, ai_monthly_request_limit, ai_monthly_token_limit,
@@ -1052,6 +1291,10 @@ revoke all on function public.release_ai_budget(uuid,text) from public, anon, au
 grant execute on function public.reserve_ai_budget(text,uuid,uuid,uuid,text,uuid,bigint,bigint,uuid,integer) to service_role;
 grant execute on function public.finalize_ai_usage(uuid,text,text,text,bigint,bigint,bigint,bigint,bigint,integer,text,text,text) to service_role;
 grant execute on function public.release_ai_budget(uuid,text) to service_role;
+revoke all on function public.admin_reconcile_stale_ai_reservation(uuid,text,text,text,text,bigint,bigint,bigint,bigint,bigint)
+  from public, anon;
+grant execute on function public.admin_reconcile_stale_ai_reservation(uuid,text,text,text,text,bigint,bigint,bigint,bigint,bigint)
+  to authenticated;
 revoke all on function public.admin_update_tier_ai_entitlements(uuid,uuid,uuid,uuid[],text,bigint,bigint,bigint,boolean)
   from public, anon;
 grant execute on function public.admin_update_tier_ai_entitlements(uuid,uuid,uuid,uuid[],text,bigint,bigint,bigint,boolean)

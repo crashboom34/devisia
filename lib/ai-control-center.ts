@@ -167,7 +167,7 @@ export function estimateAiMargin({ revenueEur, apiCostUsdMicros, usdPerEur, fxDa
 
 export const AI_FEATURE_LABELS: Record<string, string> = {
   quote_generation: 'Génération de devis',
-  work_classification: 'Classification des travaux',
+  classification: 'Classification des travaux',
   document_extraction: 'Extraction de documents',
   plan_analysis: 'Analyse de plans',
   quantity_takeoff: 'Métrés assistés',

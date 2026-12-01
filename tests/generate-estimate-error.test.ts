@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { toSafeGenerateEstimateError } from '../supabase/functions/_shared/generate-estimate-error';
 
 describe('generate-estimate public errors', () => {
+  it('retourne une erreur stable quand aucun modèle ne peut accepter le contexte', () => {
+    expect(toSafeGenerateEstimateError(Object.assign(new Error('internal size detail'), { code: 'context_window_exceeded' }))).toEqual({
+      status: 400,
+      publicMessage: 'Le contenu à analyser est trop volumineux.',
+      logMessage: 'AI context window exceeded',
+    });
+  });
+
   it('conserve les erreurs utilisateur actionnables', () => {
     expect(toSafeGenerateEstimateError(new Error('Limite mensuelle atteinte (10/10 devis).'))).toEqual({
       status: 429,
