@@ -1,6 +1,12 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **30 novembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **1er décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## Centre IA V1 en qualification
+
+Branche `codex/ai-control-center-v1`, basée sur `a63e1b84`. Le nouveau panneau se trouve dans **Administration → Intelligence artificielle** (`/admin/ai`). Les modèles et les droits se règlent en base. Les migrations ciblées `20261201120000` et `20261201120100` ajoutent le contrôle IA puis protègent la version commerciale active lors d’une proposition de devis. Le budget applicatif initial est de 30 USD. Le benchmark isolé possède une limite de phase de 1 USD.
+
+L’intégration a été qualifiée localement avec données synthétiques. Aucune clé du projet OpenAI n’était disponible dans le runtime de recette. L’accès aux modèles, les permissions Responses et le crédit de l’organisation restent à vérifier par le propriétaire. Le lot n’a effectué aucun appel fournisseur et aucune mise en production. La phase financière 2 demeure exclue. [Rapport et fichiers modifiés](docs/ai/AI-TEST-REPORT.md) · [Configuration et recette](docs/ai/AI-SETUP.md) · [Architecture et périmètre](docs/ai/AI-ARCHITECTURE.md)
 
 ## Production vérifiée le 29 novembre 2026
 
