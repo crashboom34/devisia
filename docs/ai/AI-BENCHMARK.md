@@ -28,3 +28,31 @@ Le runner réutilise l’adaptateur de production. Il réserve chaque tentative 
 ## Résultat de cette livraison
 
 Aucune clé locale du projet. Les 12 cellules fournisseur sont non mesurées. Aucun classement de qualité, coût moyen réel ou avantage d’un modèle n’en découle. Les tests de notation vérifient des réponses synthétiques correctes, inexactes, invalides et manquantes.
+
+## Qualification connectée V1.1 du 1er décembre 2026
+
+Le premier appel réel sur Luna a renvoyé la réponse attendue en 3 816 ms avec 18 tokens d’entrée et 5 de sortie. Ensuite, le runner du commit `5ab52fd` a exécuté ses douze essais. Le maximum recalculé aux tarifs Standard court contexte, pour les douze essais seuls, était de **0,448362 USD**. Le coût calculé d’après l’usage retourné atteint **0,0137252 USD**. Les réponses et les mesures de chaque appel sont conservées dans [le relevé synthétique](AI-MESURES-V1-1.json).
+
+| Modèle | Cas exacts sur 3 | Champs exacts sur 15 | Tokens entrée / sortie | Latence moyenne | Coût des 3 cas (USD) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Luna | 2 | 14 | 512 / 194 | 2 244 ms | 0,0001482 |
+| Terra | 2 | 14 | 512 / 175 | 2 086 ms | 0,001387 |
+| Sol | 3 | 15 | 569 / 106 | 1 702 ms | 0,002198 |
+| Astra | 2 | 14 | 569 / 136 | 3 016 ms | 0,009992 |
+
+Les douze réponses respectent le schéma. Les trois écarts concernent uniquement « sacs » au lieu de « sac ». Les quatre modèles ont conservé la quantité de douze sacs et l’absence de métré dans le CCTP. L’égalité stricte du protocole a été maintenue pour préserver la comparaison avec V1. Une normalisation métier du pluriel donnerait 12 cas sur 12.
+
+### Quatre questions métier complémentaires par modèle
+
+Le même adaptateur a reçu quatre dossiers courts exigeant une description et des points de travail en français. Analyse de leurs sorties sur quatre critères : conservation du lot et de la fourniture, précision des questions de chantier, fidélité des deux postes (12 et 9 m²), identification des trois anomalies avant signature (doublon, fourniture client et TVA à justifier). Les prompts, le schéma, les sorties et les mesures sont dans le relevé. Ces essais évaluent du texte synthétique hors du frontend. Le contrôle complexe est une sonde de capacité ; le produit ne possède pas encore de parcours autonome de contrôle technique complet.
+
+| Modèle | Réponses structurées réussies | Tokens entrée / sortie | Latence moyenne | Coût des 4 sondes (USD) |
+| --- | ---: | ---: | ---: | ---: |
+| Luna | 4/4 | 544 / 392 | 1 459 ms | 0,0002504 |
+| Terra | 4/4 | 544 / 316 | 2 553 ms | 0,002124 |
+| Sol | 4/4 | 592 / 363 | 2 742 ms | 0,004814 |
+| Astra | 4/4 | 592 / 361 | 3 265 ms | 0,019176 |
+
+Les seize réponses ont conservé les faits demandés. Aucun montant ni référence normative inventé dans cet échantillon. Luna pose ses deux questions d’affinage et cite le niveau du sol fini. Terra formule les deux vérifications plus brièvement. Sol explicite le fil d’eau, la pente et les raccords sol-mur. Astra précise le point de raccordement et l’emprise de la douche. Tous signalent correctement la TVA à justifier. Les recommandations par usage, la taille limitée de l’échantillon et les simulations de volume sont détaillées dans [FinOps](AI-FINOPS.md).
+
+Pour l’appel minimal, les douze cas et les seize sondes, on compte **29 inférences**, toutes avec télémétrie et sans erreur, pour **0,0400939 USD** calculé. Aucun token d’entrée mis en cache n’a été observé. Les réservations maximales correspondantes étaient de 0,000599, 0,448362 et 0,338778 USD. Une enveloppe séparée de 0,10 USD était réservée à la recette navigateur. Le plafond combiné était donc de **0,887739 USD** pour cette série. Les appels éventuels de la recette applicative sont comptés dans [le rapport de qualification](AI-TEST-REPORT.md). La facture et les crédits promotionnels ne sont pas accessibles par ces mesures.

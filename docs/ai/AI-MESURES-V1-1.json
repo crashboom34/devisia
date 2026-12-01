@@ -1,0 +1,638 @@
+{
+  "date": "2026-12-01",
+  "reference": "5ab52fd",
+  "corpus": "Données exclusivement synthétiques",
+  "catalog": {
+    "http": 200,
+    "availableCount": 103,
+    "requestedModels": [
+      "gpt-6-luna",
+      "gpt-6.1-terra",
+      "gpt-6.2-sol",
+      "gpt-6.2-astra"
+    ],
+    "projectHeaderPresent": true
+  },
+  "minimalResponse": {
+    "model": "gpt-6-luna",
+    "ceiling": 0.000599,
+    "ok": true,
+    "usageReported": true,
+    "input": 18,
+    "output": 5,
+    "cached": 0,
+    "reasoning": 0,
+    "ms": 3816,
+    "estimatedUsd": 4.3e-06
+  },
+  "historicalBenchmark": [
+    {
+      "model": "gpt-6-luna",
+      "caseId": "metre",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 3453,
+      "inputTokens": 165,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 34,
+      "estimatedUsd": 3.35e-05,
+      "output": {
+        "lot": "peinture",
+        "quantity": 38,
+        "unit": "m²",
+        "supply": "client",
+        "verification": "prix"
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "caseId": "fournisseur",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 4,
+      "fields": 5,
+      "businessPass": false,
+      "latencyMs": 1690,
+      "inputTokens": 177,
+      "cachedTokens": 0,
+      "reasoningTokens": 28,
+      "outputTokens": 66,
+      "estimatedUsd": 5.0700000000000006e-05,
+      "output": {
+        "lot": "maçonnerie",
+        "quantity": 12,
+        "unit": "sacs",
+        "supply": "entreprise",
+        "verification": "transport"
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "caseId": "cctp",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 1588,
+      "inputTokens": 170,
+      "cachedTokens": 0,
+      "reasoningTokens": 56,
+      "outputTokens": 94,
+      "estimatedUsd": 6.4e-05,
+      "output": {
+        "lot": "électricité",
+        "quantity": null,
+        "unit": null,
+        "supply": "inconnu",
+        "verification": "diagnostic"
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "caseId": "metre",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 2262,
+      "inputTokens": 165,
+      "cachedTokens": 0,
+      "reasoningTokens": 21,
+      "outputTokens": 57,
+      "estimatedUsd": 0.00045,
+      "output": {
+        "lot": "peinture",
+        "quantity": 38,
+        "unit": "m²",
+        "supply": "client",
+        "verification": "prix"
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "caseId": "fournisseur",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 4,
+      "fields": 5,
+      "businessPass": false,
+      "latencyMs": 1863,
+      "inputTokens": 177,
+      "cachedTokens": 0,
+      "reasoningTokens": 21,
+      "outputTokens": 59,
+      "estimatedUsd": 0.000472,
+      "output": {
+        "lot": "maçonnerie",
+        "quantity": 12,
+        "unit": "sacs",
+        "supply": "entreprise",
+        "verification": "transport"
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "caseId": "cctp",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 2134,
+      "inputTokens": 170,
+      "cachedTokens": 0,
+      "reasoningTokens": 21,
+      "outputTokens": 59,
+      "estimatedUsd": 0.000465,
+      "output": {
+        "lot": "électricité",
+        "quantity": null,
+        "unit": null,
+        "supply": "inconnu",
+        "verification": "diagnostic"
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "caseId": "metre",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 1612,
+      "inputTokens": 184,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 34,
+      "estimatedUsd": 0.000708,
+      "output": {
+        "lot": "peinture",
+        "quantity": 38,
+        "unit": "m²",
+        "supply": "client",
+        "verification": "prix"
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "caseId": "fournisseur",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 1944,
+      "inputTokens": 196,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 36,
+      "estimatedUsd": 0.000752,
+      "output": {
+        "lot": "maçonnerie",
+        "quantity": 12,
+        "unit": "sac",
+        "supply": "entreprise",
+        "verification": "transport"
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "caseId": "cctp",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 1550,
+      "inputTokens": 189,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 36,
+      "estimatedUsd": 0.000738,
+      "output": {
+        "lot": "électricité",
+        "quantity": null,
+        "unit": null,
+        "supply": "inconnu",
+        "verification": "diagnostic"
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "caseId": "metre",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 3315,
+      "inputTokens": 184,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 50,
+      "estimatedUsd": 0.003472,
+      "output": {
+        "lot": "peinture",
+        "quantity": 38,
+        "unit": "m²",
+        "supply": "client",
+        "verification": "prix"
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "caseId": "fournisseur",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 4,
+      "fields": 5,
+      "businessPass": false,
+      "latencyMs": 2952,
+      "inputTokens": 196,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 36,
+      "estimatedUsd": 0.003008,
+      "output": {
+        "lot": "maçonnerie",
+        "quantity": 12,
+        "unit": "sacs",
+        "supply": "entreprise",
+        "verification": "transport"
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "caseId": "cctp",
+      "status": "success",
+      "schemaValid": true,
+      "exactFields": 5,
+      "fields": 5,
+      "businessPass": true,
+      "latencyMs": 2782,
+      "inputTokens": 189,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "outputTokens": 50,
+      "estimatedUsd": 0.003512,
+      "output": {
+        "lot": "électricité",
+        "quantity": null,
+        "unit": null,
+        "supply": "inconnu",
+        "verification": "diagnostic"
+      }
+    }
+  ],
+  "supplementalCases": {
+    "classification": "Un artisan doit repeindre 38 m² de plafond. Le client fournit la peinture. Le transport des protections reste à confirmer. Identifie le lot, la fourniture et le point à confirmer.",
+    "affinage": "Rénovation d’une salle d’eau. Le client demande une douche de plain-pied. La cote d’évacuation et l’état de l’étanchéité sont inconnus. Pose les deux questions indispensables avant le chiffrage.",
+    "brouillon": "Décris deux postes distincts à partir du bordereau. Dépose de 12 m² de carrelage existant. Pose de 9 m² de faïence fournie par le client. Aucun prix transmis. Conserve les deux unités et quantités.",
+    "controle": "Relis ce devis synthétique. La peinture de finition de 18 m² figure deux fois à l’identique sur le même mur, le client fournit la peinture mais un achat de peinture est compté. Une TVA à 10 % est annoncée sans justification. Lève les trois points avant signature."
+  },
+  "supplementalInstructions": "Tu aides un artisan français. Réponds uniquement au dossier. Ne crée aucun prix, norme ni fait manquant. Écris une description concise, utile sur le terrain, en français.",
+  "supplementalSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "description",
+      "points"
+    ]
+  },
+  "supplementalOptions": {
+    "reasoning": "low",
+    "maxOutputTokens": 500,
+    "store": false,
+    "serviceTier": "default"
+  },
+  "supplementalResults": [
+    {
+      "model": "gpt-6-luna",
+      "task": "affinage",
+      "ceiling": 0.000761,
+      "status": "success",
+      "inputTokens": 134,
+      "cachedTokens": 0,
+      "outputTokens": 71,
+      "reasoningTokens": 0,
+      "estimatedUsd": 4.8899999999999996e-05,
+      "output": {
+        "description": "Avant de chiffrer la douche de plain-pied, merci de préciser :",
+        "points": [
+          "Quelle est la cote de l’évacuation existante par rapport au sol fini prévu ?",
+          "Quel est l’état de l’étanchéité existante dans la salle d’eau ?"
+        ]
+      },
+      "latencyMs": 1179
+    },
+    {
+      "model": "gpt-6-luna",
+      "task": "brouillon",
+      "ceiling": 0.00076,
+      "status": "success",
+      "inputTokens": 140,
+      "cachedTokens": 0,
+      "outputTokens": 116,
+      "reasoningTokens": 59,
+      "estimatedUsd": 7.2e-05,
+      "output": {
+        "description": "Deux postes distincts, sans prix transmis.",
+        "points": [
+          "Dépose du carrelage existant — 12 m².",
+          "Pose de faïence fournie par le client — 9 m²."
+        ]
+      },
+      "latencyMs": 1788
+    },
+    {
+      "model": "gpt-6-luna",
+      "task": "classification",
+      "ceiling": 0.000754,
+      "status": "success",
+      "inputTokens": 124,
+      "cachedTokens": 0,
+      "outputTokens": 48,
+      "reasoningTokens": 0,
+      "estimatedUsd": 3.64e-05,
+      "output": {
+        "description": "Peinture de 38 m² de plafond.",
+        "points": [
+          "Lot : peinture.",
+          "Fourniture : peinture fournie par le client.",
+          "À confirmer : transport des protections."
+        ]
+      },
+      "latencyMs": 1168
+    },
+    {
+      "model": "gpt-6-luna",
+      "task": "controle",
+      "ceiling": 0.000779,
+      "status": "success",
+      "inputTokens": 146,
+      "cachedTokens": 0,
+      "outputTokens": 157,
+      "reasoningTokens": 0,
+      "estimatedUsd": 9.31e-05,
+      "output": {
+        "description": "Devis à corriger avant signature : les lignes en doublon et la fourniture de peinture doivent être clarifiées, et le taux de TVA justifié.",
+        "points": [
+          "Supprimer ou justifier le doublon : la peinture de finition de 18 m² est comptée deux fois sur le même mur. Confirmer la quantité réellement prévue et corriger le montant.",
+          "Retirer l’achat de peinture facturé, puisque le client la fournit, ou préciser à quoi correspond cet achat et le faire valider par le client.",
+          "Justifier l’application de la TVA à 10 % au regard du chantier et des conditions applicables. À défaut de justification, corriger le taux et le montant de TVA avant signature."
+        ]
+      },
+      "latencyMs": 1701
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "task": "affinage",
+      "ceiling": 0.00761,
+      "status": "success",
+      "inputTokens": 134,
+      "cachedTokens": 0,
+      "outputTokens": 62,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.000444,
+      "output": {
+        "description": "Avant de chiffrer la douche de plain-pied, vérifier les deux points suivants :",
+        "points": [
+          "Quelle est la cote de l’évacuation existante ?",
+          "Quel est l’état de l’étanchéité existante ?"
+        ]
+      },
+      "latencyMs": 1896
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "task": "brouillon",
+      "ceiling": 0.007596,
+      "status": "success",
+      "inputTokens": 140,
+      "cachedTokens": 0,
+      "outputTokens": 94,
+      "reasoningTokens": 37,
+      "estimatedUsd": 0.00061,
+      "output": {
+        "description": "Deux postes distincts, sans prix transmis.",
+        "points": [
+          "Dépose de 12 m² de carrelage existant.",
+          "Pose de 9 m² de faïence fournie par le client."
+        ]
+      },
+      "latencyMs": 3293
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "task": "classification",
+      "ceiling": 0.007533,
+      "status": "success",
+      "inputTokens": 124,
+      "cachedTokens": 0,
+      "outputTokens": 48,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.000364,
+      "output": {
+        "description": "Lot peinture : mise en peinture de 38 m² de plafond.",
+        "points": [
+          "Fourniture : peinture fournie par le client.",
+          "À confirmer : transport des protections."
+        ]
+      },
+      "latencyMs": 2058
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "task": "controle",
+      "ceiling": 0.007783,
+      "status": "success",
+      "inputTokens": 146,
+      "cachedTokens": 0,
+      "outputTokens": 112,
+      "reasoningTokens": 30,
+      "estimatedUsd": 0.000706,
+      "output": {
+        "description": "Trois points à clarifier avant signature du devis.",
+        "points": [
+          "Supprimer le doublon de peinture de finition sur les 18 m² du même mur.",
+          "Retirer ou justifier l’achat de peinture, puisque le client la fournit.",
+          "Vérifier et justifier l’application de la TVA à 10 % avant signature."
+        ]
+      },
+      "latencyMs": 2964
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "task": "affinage",
+      "ceiling": 0.060875,
+      "status": "success",
+      "inputTokens": 146,
+      "cachedTokens": 0,
+      "outputTokens": 105,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.005368,
+      "output": {
+        "description": "Deux points à vérifier avant de chiffrer la douche de plain-pied.",
+        "points": [
+          "Quelle est la cote du fil d’eau au point de raccordement de l’évacuation, par rapport au niveau du sol fini prévu ?",
+          "Dans l’emprise de la future douche, y a-t-il une étanchéité existante et, si oui, dans quel état est-elle ?"
+        ]
+      },
+      "latencyMs": 3367
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "task": "brouillon",
+      "ceiling": 0.060765,
+      "status": "success",
+      "inputTokens": 152,
+      "cachedTokens": 0,
+      "outputTokens": 81,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.004456,
+      "output": {
+        "description": "Dépose et pose en deux postes distincts. Aucun prix transmis.",
+        "points": [
+          "Poste 1 : dépose de 12 m² de carrelage existant.",
+          "Poste 2 : pose de 9 m² de faïence fournie par le client."
+        ]
+      },
+      "latencyMs": 3456
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "task": "classification",
+      "ceiling": 0.060259,
+      "status": "success",
+      "inputTokens": 136,
+      "cachedTokens": 0,
+      "outputTokens": 63,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.003608,
+      "output": {
+        "description": "Lot peinture : remise en peinture de 38 m² de plafond.",
+        "points": [
+          "Fourniture : peinture fournie par le client.",
+          "À confirmer : prise en charge du transport des protections."
+        ]
+      },
+      "latencyMs": 2546
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "task": "controle",
+      "ceiling": 0.062261,
+      "status": "success",
+      "inputTokens": 158,
+      "cachedTokens": 0,
+      "outputTokens": 112,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.005744,
+      "output": {
+        "description": "Demander un devis corrigé avant signature.",
+        "points": [
+          "Ne conserver qu’une seule ligne de peinture de finition pour les 18 m² du mur et corriger le total.",
+          "Supprimer l’achat de peinture du devis et préciser que la peinture est fournie par le client.",
+          "Justifier l’application de la TVA à 10 % à ce chantier. À défaut, retenir le taux applicable et recalculer le montant TTC."
+        ]
+      },
+      "latencyMs": 3690
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "task": "affinage",
+      "ceiling": 0.015219,
+      "status": "success",
+      "inputTokens": 146,
+      "cachedTokens": 0,
+      "outputTokens": 118,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.001472,
+      "output": {
+        "description": "Deux points à vérifier sur place avant de chiffrer la douche de plain-pied.",
+        "points": [
+          "Quelle est la cote du fil d’eau de l’évacuation existante par rapport au sol fini prévu, et permet-elle une pente suffisante sans rehausser la douche ?",
+          "L’étanchéité existante au sol et aux raccords sol-mur est-elle en bon état et peut-elle être conservée, ou faut-il la refaire ?"
+        ]
+      },
+      "latencyMs": 3743
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "task": "brouillon",
+      "ceiling": 0.015192,
+      "status": "success",
+      "inputTokens": 152,
+      "cachedTokens": 0,
+      "outputTokens": 66,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.000964,
+      "output": {
+        "description": "Deux postes distincts, sans prix transmis.",
+        "points": [
+          "Dépose de carrelage existant — 12 m².",
+          "Pose de faïence fournie par le client — 9 m²."
+        ]
+      },
+      "latencyMs": 1827
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "task": "classification",
+      "ceiling": 0.015065,
+      "status": "success",
+      "inputTokens": 136,
+      "cachedTokens": 0,
+      "outputTokens": 63,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.000902,
+      "output": {
+        "description": "Remise en peinture de 38 m² de plafond.",
+        "points": [
+          "Lot : peinture.",
+          "Fourniture : peinture fournie par le client.",
+          "À confirmer : transport des protections."
+        ]
+      },
+      "latencyMs": 1995
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "task": "controle",
+      "ceiling": 0.015566,
+      "status": "success",
+      "inputTokens": 158,
+      "cachedTokens": 0,
+      "outputTokens": 116,
+      "reasoningTokens": 0,
+      "estimatedUsd": 0.001476,
+      "output": {
+        "description": "Faire corriger le devis et vérifier les totaux avant signature.",
+        "points": [
+          "Supprimer le doublon de peinture de finition : ne compter qu’une fois les 18 m² du même mur.",
+          "Retirer l’achat de peinture et préciser que la peinture est fournie par le client.",
+          "Demander la justification du taux de TVA à 10 %. S’il ne s’applique pas, corriger le taux et recalculer le total TTC."
+        ]
+      },
+      "latencyMs": 3405
+    }
+  ]
+}

@@ -14,3 +14,11 @@ Montants en USD par million de tokens, texte et contexte court en traitement Sta
 La migration SQL porte la version initiale des métadonnées. Une découverte ultérieure peut introduire un identifiant sans fournisseur de prix vérifié. Avant de le router, relever l’identifiant exact, la date et la source du tarif, les limites, le statut de publication et les capacités sur sa fiche. Tester le schéma avec un cas fictif. L’accès au catalogue peut évoluer indépendamment des conditions commerciales.
 
 L’affectation proposée est Luna pour Starter, Terra pour Business et Sol pour Pro, avec Astra comme option premium autorisée. En reprise d’une installation, vérifier les affectations OpenRouter existantes avant d’activer ces choix sur le trafic client.
+
+## Accès vérifié sur la clé de qualification
+
+Le 1er décembre 2026, `GET https://api.openai.com/v1/models` a renvoyé HTTP 200 et 103 identifiants. Les quatre identifiants du tableau ci-dessus figuraient exactement dans cette liste. Chacun a aussi produit sept Responses structurées sur texte synthétique avec le SDK épinglé, le niveau de service Standard et `store: false`. Luna a également répondu à l’appel minimal. Pour les autres modèles du catalogue, seule la lecture de leur identifiant a été vérifiée.
+
+Les fiches officielles et la [grille de prix](https://developers.openai.com/api/docs/pricing) concordaient avec les quatre prix Standard courts du registre lors de cette qualification. Les limites de contexte, l’image et les outils sont documentés par le fournisseur. Les essais ont uniquement exercé le texte et les sorties structurées.
+
+Le fournisseur a retourné un en-tête de projet. Le fichier local contenait la seule clé, sans identifiant de projet ou d’organisation indépendant à comparer. L’identité commerciale du projet Devizia et son crédit restent à rapprocher dans la console du propriétaire. La liste intégrale reçue est conservée dans le reçu opérateur privé. Les quatre identifiants qualifiés et les mesures figurent dans [le relevé](AI-MESURES-V1-1.json).

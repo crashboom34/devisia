@@ -202,3 +202,31 @@ Deno.test('AI gateway stops fallback when usage settlement fails after dispatch'
   assert(providerCalls === 1, 'a second paid provider call must not start after settlement failure');
   assert(calls.filter(([name]) => name === 'reserve_ai_budget').length === 1, 'no fallback reservation expected');
 });
+
+Deno.test('OpenAI project quota exhaustion stops an otherwise authorized paid fallback', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const context = createContext(successfulRpc(calls));
+  context.route.models = [models[0], { ...models[1], provider: 'openrouter' }];
+  const originalFetch = globalThis.fetch;
+  const previousKey = Deno.env.get('OPENAI_API_KEY');
+  Deno.env.set('OPENAI_API_KEY', 'unit-test-only');
+  let dispatches = 0;
+  globalThis.fetch = async (input) => {
+    dispatches++;
+    assert(String(input) === 'https://api.openai.com/v1/responses', 'unexpected secondary provider');
+    return Response.json({ error: { type: 'insufficient_quota', code: 'insufficient_quota', message: 'Unit test' } }, { status: 429 });
+  };
+  let caught: unknown;
+  try {
+    await executeAiRequest(context, { instructions: 'test', input: 'test', maxOutputTokens: 32 });
+  } catch (error) {
+    caught = error;
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey === undefined) Deno.env.delete('OPENAI_API_KEY');
+    else Deno.env.set('OPENAI_API_KEY', previousKey);
+  }
+  assert(caught instanceof AiProviderError && caught.code === 'credit_balance_exhausted', 'expected a credit denial');
+  assert(dispatches === 1 && calls.map(([name]) => name).join(',') === 'reserve_ai_budget,finalize_ai_usage', 'unexpected retry or fallback reservation');
+  assert(calls[1][1].p_actual_cost_usd_micros === 0, 'a definite pre-inference rejection must settle at zero');
+});
