@@ -1270,7 +1270,10 @@ grant select (user_id, tier_id, status) on public.user_subscriptions to service_
 grant select (id, name, ai_model_id, ai_premium_model_id, ai_allow_manual_model,
   ai_max_reasoning_effort, max_projects_per_month, fair_use_limit, is_active)
   on public.subscription_tiers to service_role;
-grant select (id, user_id, created_at) on public.estimates to service_role;
+grant select (id, user_id, organization_id, description, title, client_name)
+  on public.projects to service_role;
+grant select (id, user_id, project_id, organization_id, estimate_kind, scenario_type, total_ttc, created_at)
+  on public.estimates to service_role;
 grant select (id, emergency_stop, default_routing_mode) on public.ai_system_settings to service_role;
 grant select (key, is_active) on public.ai_providers to service_role;
 grant update (connection_status, last_checked_at, last_latency_ms, last_error_code, last_error_message)
@@ -1283,8 +1286,27 @@ grant select on public.plan_ai_policies to service_role;
 grant select (organization_id, user_id, preferred_mode, preferred_profile, preferred_model_id)
   on public.ai_user_preferences to service_role;
 grant select (model_id, status, latency_ms, created_at) on public.ai_usage_events to service_role;
-grant select (id, actor_user_id, entity_type, entity_id, action, created_at)
-  on public.ai_config_audit_log to service_role;
+revoke all on public.ai_config_audit_log from service_role;
+
+-- Historical Edge dependencies are optional in reduced fixtures, but present in
+-- the supported application schema. Grant only the operations used by handlers.
+do $$ begin
+  if to_regclass('public.prompt_templates') is not null then
+    execute 'grant select (prompt_key, version, system_prompt, enabled) on public.prompt_templates to service_role';
+  end if;
+  if to_regclass('public.quote_classifications') is not null then
+    execute 'grant select, insert, update on public.quote_classifications to service_role';
+  end if;
+  if to_regclass('public.project_refinements') is not null then
+    execute 'grant select on public.project_refinements to service_role';
+  end if;
+  if to_regclass('public.estimate_templates') is not null then
+    execute 'grant select on public.estimate_templates to service_role';
+  end if;
+  if to_regclass('public.api_usage_logs') is not null then
+    execute 'grant insert on public.api_usage_logs to service_role';
+  end if;
+end $$;
 
 -- The legacy api_key column is retained for data compatibility but is never exposed to clients.
 revoke all on public.ai_models from anon, authenticated, service_role;

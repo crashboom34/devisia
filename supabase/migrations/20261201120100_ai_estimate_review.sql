@@ -5,11 +5,229 @@
   decision are written in the same transaction protected by the existing
   project/scenario advisory lock.
 */
+
+-- Reserve the last monthly estimate position before an external AI call. The
+-- table stays outside the Data API; only the narrow public RPCs are exposed.
+create table if not exists private.monthly_estimate_slots (
+  id uuid primary key default gen_random_uuid(),
+  request_id uuid not null,
+  lease_token uuid not null default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  period_start date not null,
+  status text not null check (status in ('reserved', 'finalized', 'released', 'expired')),
+  expires_at timestamptz not null,
+  estimate_id uuid references public.estimates(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, request_id)
+);
+
+-- Keep the file replayable over the short-lived pre-lease QA version.
+alter table private.monthly_estimate_slots
+  add column if not exists lease_token uuid;
+update private.monthly_estimate_slots
+set lease_token = gen_random_uuid()
+where lease_token is null;
+alter table private.monthly_estimate_slots
+  alter column lease_token set default gen_random_uuid(),
+  alter column lease_token set not null;
+revoke all on table private.monthly_estimate_slots from public, anon, authenticated, service_role;
+
+-- Remove the pre-lease QA overloads so an older Edge binary cannot bypass
+-- possession-token checks after this migration is replayed.
+drop function if exists public.release_monthly_estimate_slot(uuid, uuid);
+drop function if exists private.finalize_monthly_estimate_slot(uuid, uuid, uuid);
+
+create index if not exists monthly_estimate_slots_active_idx
+  on private.monthly_estimate_slots (user_id, period_start, expires_at)
+  where status = 'reserved';
+
+create or replace function public.reserve_monthly_estimate_slot(
+  p_request_id uuid,
+  p_user_id uuid,
+  p_limit integer,
+  p_ttl_seconds integer default 900
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_period_start date := date_trunc('month', now() at time zone 'UTC')::date;
+  v_existing private.monthly_estimate_slots%rowtype;
+  v_used integer;
+  v_reuse boolean := false;
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    raise exception 'Unauthorized' using errcode = '42501';
+  end if;
+  if p_request_id is null or p_user_id is null or p_limit is null or p_limit <= 0
+     or p_ttl_seconds is null or p_ttl_seconds not between 60 and 3600 then
+    raise exception 'Invalid monthly estimate reservation' using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended('monthly-estimate:' || p_user_id::text || ':' || v_period_start::text, 0)
+  );
+
+  update private.monthly_estimate_slots
+  set status = 'expired', updated_at = now()
+  where user_id = p_user_id and period_start = v_period_start
+    and status = 'reserved' and expires_at <= now();
+
+  select slot.* into v_existing
+  from private.monthly_estimate_slots slot
+  where slot.user_id = p_user_id and slot.request_id = p_request_id
+  for update;
+
+  if found and v_existing.status in ('reserved', 'finalized') then
+    return jsonb_build_object(
+      'allowed', false, 'code', 'DUPLICATE_REQUEST',
+      'reservation_id', v_existing.id, 'status', v_existing.status
+    );
+  end if;
+  v_reuse := found;
+
+  -- One SQL statement means one READ COMMITTED snapshot: a concurrent
+  -- finalization cannot disappear between separate estimate/slot counts.
+  select (
+    (select count(*) from public.estimates estimate
+     where estimate.user_id = p_user_id
+       and estimate.created_at >= (v_period_start::timestamp at time zone 'UTC')
+       and estimate.created_at < ((v_period_start + interval '1 month')::timestamp at time zone 'UTC'))
+    +
+    (select count(*) from private.monthly_estimate_slots slot
+     where slot.user_id = p_user_id and slot.period_start = v_period_start
+       and slot.status = 'reserved' and slot.expires_at > now())
+  )::integer into v_used;
+  if v_used >= p_limit then
+    return jsonb_build_object(
+      'allowed', false, 'code', 'MONTHLY_ESTIMATE_LIMIT',
+      'used', v_used, 'limit', p_limit
+    );
+  end if;
+
+  if v_reuse then
+    update private.monthly_estimate_slots
+    set period_start = v_period_start, status = 'reserved',
+        lease_token = gen_random_uuid(),
+        expires_at = now() + make_interval(secs => p_ttl_seconds),
+        estimate_id = null, updated_at = now()
+    where id = v_existing.id
+    returning * into v_existing;
+  else
+    insert into private.monthly_estimate_slots
+      (request_id, user_id, period_start, status, expires_at)
+    values
+      (p_request_id, p_user_id, v_period_start, 'reserved',
+       now() + make_interval(secs => p_ttl_seconds))
+    returning * into v_existing;
+  end if;
+
+  return jsonb_build_object(
+    'allowed', true, 'reservation_id', v_existing.id,
+    'lease_token', v_existing.lease_token,
+    'status', v_existing.status, 'used', v_used, 'limit', p_limit,
+    'expires_at', v_existing.expires_at
+  );
+end;
+$$;
+
+create or replace function public.release_monthly_estimate_slot(
+  p_request_id uuid,
+  p_user_id uuid,
+  p_lease_token uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_period_start date;
+  v_released boolean;
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    raise exception 'Unauthorized' using errcode = '42501';
+  end if;
+  select slot.period_start into v_period_start
+  from private.monthly_estimate_slots slot
+  where slot.user_id = p_user_id and slot.request_id = p_request_id
+    and slot.lease_token = p_lease_token;
+  if not found then return false; end if;
+
+  perform pg_advisory_xact_lock(
+    hashtextextended('monthly-estimate:' || p_user_id::text || ':' || v_period_start::text, 0)
+  );
+  update private.monthly_estimate_slots
+  set status = 'released', updated_at = now()
+  where user_id = p_user_id and request_id = p_request_id
+    and lease_token = p_lease_token and status = 'reserved'
+  returning true into v_released;
+  return coalesce(v_released, false);
+end;
+$$;
+
+create or replace function private.finalize_monthly_estimate_slot(
+  p_request_id uuid,
+  p_user_id uuid,
+  p_lease_token uuid,
+  p_estimate_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_period_start date;
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    raise exception 'Unauthorized' using errcode = '42501';
+  end if;
+  select slot.period_start into v_period_start
+  from private.monthly_estimate_slots slot
+  where slot.user_id = p_user_id and slot.request_id = p_request_id
+    and slot.lease_token = p_lease_token;
+  if not found then
+    raise exception 'Monthly estimate reservation missing or expired' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(
+    hashtextextended('monthly-estimate:' || p_user_id::text || ':' || v_period_start::text, 0)
+  );
+  if v_period_start is distinct from date_trunc('month', now() at time zone 'UTC')::date then
+    raise exception 'Monthly estimate reservation belongs to a closed period' using errcode = 'P0001';
+  end if;
+
+  update private.monthly_estimate_slots
+  set status = 'finalized', estimate_id = p_estimate_id, updated_at = now()
+  where user_id = p_user_id and request_id = p_request_id
+    and lease_token = p_lease_token
+    and status = 'reserved' and expires_at > now();
+  if not found and not exists (
+    select 1 from private.monthly_estimate_slots
+    where user_id = p_user_id and request_id = p_request_id
+      and lease_token = p_lease_token
+      and status = 'finalized' and estimate_id = p_estimate_id
+  ) then
+    raise exception 'Monthly estimate reservation missing or expired' using errcode = 'P0001';
+  end if;
+end;
+$$;
+
+revoke all on function public.reserve_monthly_estimate_slot(uuid, uuid, integer, integer) from public, anon, authenticated;
+grant execute on function public.reserve_monthly_estimate_slot(uuid, uuid, integer, integer) to service_role;
+revoke all on function public.release_monthly_estimate_slot(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.release_monthly_estimate_slot(uuid, uuid, uuid) to service_role;
+revoke all on function private.finalize_monthly_estimate_slot(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function private.finalize_monthly_estimate_slot(uuid, uuid, uuid, uuid) to service_role;
+
 create or replace function public.replace_active_estimate(p_estimate jsonb)
 returns setof public.estimates
 language plpgsql
-security invoker
-set search_path = public, pg_temp
+security definer
+set search_path = ''
 as $$
 declare
   v_project_id uuid := nullif(p_estimate ->> 'project_id', '')::uuid;
@@ -18,6 +236,8 @@ declare
   v_scenario_type text := p_estimate ->> 'scenario_type';
   v_estimate_kind text := coalesce(nullif(p_estimate ->> 'estimate_kind', ''), 'quote');
   v_source_id uuid := nullif(p_estimate ->> 'regenerated_from_id', '')::uuid;
+  v_slot_request_id uuid := nullif(p_estimate ->> 'monthly_slot_request_id', '')::uuid;
+  v_slot_lease_token uuid := nullif(p_estimate ->> 'monthly_slot_lease_token', '')::uuid;
   v_source public.estimates%rowtype;
   v_regeneration_count integer := 0;
   v_estimate_id uuid;
@@ -108,6 +328,15 @@ begin
     p_estimate ->> 'model_used', p_estimate ->> 'scenario_justification',
     'draft', v_source_id, v_regeneration_count, v_is_active
   ) returning id into v_estimate_id;
+
+  if (v_slot_request_id is null) <> (v_slot_lease_token is null) then
+    raise exception 'Incomplete monthly estimate reservation' using errcode = '22023';
+  end if;
+  if v_slot_request_id is not null then
+    perform private.finalize_monthly_estimate_slot(
+      v_slot_request_id, v_user_id, v_slot_lease_token, v_estimate_id
+    );
+  end if;
 
   return query select estimate.* from public.estimates as estimate where estimate.id = v_estimate_id;
 end;

@@ -91,6 +91,10 @@ create table public.organization_members (
 create table public.projects (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
+  user_id uuid references auth.users(id),
+  title text,
+  description text,
+  client_name text,
   created_at timestamptz not null default now()
 );
 create table public.estimates (

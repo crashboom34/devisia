@@ -23,6 +23,13 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
   if (/^Limite d'utilisation équitable atteinte/.test(message)) {
     return { status: 429, publicMessage: message, logMessage: 'Fair-use estimate limit reached' };
   }
+  if (code === 'monthly_limit_unavailable') {
+    return {
+      status: 503,
+      publicMessage: 'Service IA momentanément indisponible.',
+      logMessage: 'Monthly estimate limit unavailable',
+    };
+  }
   if (['request_budget_exceeded', 'credit_balance_exhausted'].includes(code) || /^Budget IA/.test(message)) {
     return { status: 429, publicMessage: 'Budget ou quota IA atteint.', logMessage: `AI budget blocked: ${code || 'application_budget'}` };
   }

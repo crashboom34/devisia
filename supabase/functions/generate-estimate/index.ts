@@ -6,6 +6,7 @@ import { selectAiRoute, type Complexity } from "../_shared/ai-router.ts";
 import { executeAiRequest } from "../_shared/ai-gateway.ts";
 import { resolveAiRequestId } from "../_shared/ai-usage.ts";
 import { toSafeGenerateEstimateError } from "../_shared/generate-estimate-error.ts";
+import { enforceMonthlyEstimateLimit, releaseMonthlyEstimateSlot } from "../_shared/monthly-estimate-limit.ts";
 import { replaceActiveEstimate } from "../_shared/estimate-persistence.ts";
 import {
   PRELIMINARY_ESTIMATE_RESPONSE_FORMAT,
@@ -76,6 +77,8 @@ Deno.serve(async (req: Request) => {
   let fallbackUsedForLog = false;
   let tokensInput = 0;
   let tokensOutput = 0;
+  let monthlySlotRequestId: string | null = null;
+  let monthlySlotLeaseToken: string | null = null;
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -152,7 +155,9 @@ Deno.serve(async (req: Request) => {
       if (template) templateData = template;
     }
 
-    await enforceMonthlyLimit(supabase, user.id);
+    const monthlySlot = await enforceMonthlyEstimateLimit(supabase, user.id, logicalRequestId);
+    monthlySlotRequestId = logicalRequestId;
+    monthlySlotLeaseToken = monthlySlot.leaseToken;
 
     console.log(`[generate-estimate] Tier resolved: ${route.tier}, complexity: ${complexity}`);
 
@@ -247,6 +252,8 @@ Deno.serve(async (req: Request) => {
         model_used: usedModel.display_name,
         scenario_justification: estimateData.scenario_justification || null,
         regenerated_from_id: body.regeneratedFromId || null,
+        monthly_slot_request_id: logicalRequestId,
+        monthly_slot_lease_token: monthlySlot.leaseToken,
       });
 
     const durationMs = Date.now() - startTime;
@@ -277,6 +284,12 @@ Deno.serve(async (req: Request) => {
     const safeError = toSafeGenerateEstimateError(error);
     console.error("[generate-estimate] Error:", safeError.logMessage);
 
+    if (supabase && userId && monthlySlotRequestId && monthlySlotLeaseToken) {
+      await releaseMonthlyEstimateSlot(supabase, userId, monthlySlotRequestId, monthlySlotLeaseToken).catch(() => {
+        console.error("[generate-estimate] Monthly estimate slot release failed");
+      });
+    }
+
     if (supabase && userId) {
       const durationMs = Date.now() - startTime;
       await logUsage(supabase, {
@@ -293,62 +306,13 @@ Deno.serve(async (req: Request) => {
       JSON.stringify({
         error: safeError.publicMessage,
         code: typeof error === 'object' && error && 'code' in error
-          && ['request_budget_exceeded','credit_balance_exhausted','duplicate_request','rate_limited','timeout'].includes(String((error as any).code))
+          && ['request_budget_exceeded','credit_balance_exhausted','duplicate_request','rate_limited','timeout','monthly_limit_unavailable'].includes(String((error as any).code))
           ? String((error as any).code) : undefined,
       }),
       { status: safeError.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
 });
-
-async function enforceMonthlyLimit(supabase: any, userId: string) {
-  const { data: sub } = await supabase
-    .from("user_subscriptions")
-    .select("tier_id, subscription_tiers(name, max_projects_per_month, fair_use_limit)")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .maybeSingle();
-
-  const tierName: string = sub?.subscription_tiers?.name ?? "starter";
-  const maxPerMonth: number = sub?.subscription_tiers?.max_projects_per_month ?? 10;
-  const fairUse: number = sub?.subscription_tiers?.fair_use_limit ?? 50;
-
-  if (maxPerMonth >= 999999) {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const { count } = await supabase
-      .from("estimates")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .gte("created_at", monthStart);
-
-    const used = count ?? 0;
-    if (used >= fairUse) {
-      console.warn(`[generate-estimate] Fair-use cap reached for plan ${tierName}: ${used}/${fairUse}`);
-      throw new Error(
-        `Limite d'utilisation équitable atteinte (${used}/${fairUse} devis ce mois). Contactez-nous pour un plan Entreprise sur mesure.`
-      );
-    }
-    return;
-  }
-
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const { count } = await supabase
-    .from("estimates")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", monthStart);
-
-  const used = count ?? 0;
-  console.log(`[generate-estimate] Monthly usage: ${used}/${maxPerMonth} (plan: ${tierName})`);
-
-  if (used >= maxPerMonth) {
-    throw new Error(
-      `Limite mensuelle atteinte (${used}/${maxPerMonth} devis). Passez au plan supérieur pour continuer.`
-    );
-  }
-}
 
 function parseEstimateJson(content: string): { data?: any; error?: string } {
   if (!content || (!content.includes("{") && !content.includes("}"))) {

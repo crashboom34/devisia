@@ -135,4 +135,174 @@ describe('persistance atomique des propositions IA', () => {
       [draftProjectId],
     )).rows[0].count).toBe(before);
   });
+
+  it('réserve atomiquement le dernier emplacement, finalise avec le devis et rejette les replays', async () => {
+    const projectId = randomUUID();
+    const firstRequest = randomUUID();
+    const secondRequest = randomUUID();
+    const thirdRequest = randomUUID();
+    await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Quota atomique')", [projectId, ownerId]);
+    const existing = (await db.query<{ count: number }>(
+      `select count(*)::integer as count from estimates
+       where user_id=$1 and created_at >= date_trunc('month', now() at time zone 'UTC')`,
+      [ownerId],
+    )).rows[0].count;
+    const limit = existing + 1;
+    const reserve = async (requestId: string) => (await db.query<{ result: Record<string, unknown> }>(
+      'select reserve_monthly_estimate_slot($1,$2,$3,900) as result',
+      [requestId, ownerId, limit],
+    )).rows[0].result;
+
+    const firstReservation = await reserve(firstRequest);
+    expect(firstReservation).toMatchObject({ allowed: true, used: existing, limit });
+    expect(await reserve(firstRequest)).toMatchObject({ allowed: false, code: 'DUPLICATE_REQUEST', status: 'reserved' });
+    expect(await reserve(secondRequest)).toMatchObject({ allowed: false, code: 'MONTHLY_ESTIMATE_LIMIT', used: limit });
+    expect((await db.query<{ released: boolean }>(
+      'select release_monthly_estimate_slot($1,$2,$3) as released',
+      [firstRequest, ownerId, firstReservation.lease_token],
+    )).rows[0].released).toBe(true);
+    const secondReservation = await reserve(secondRequest);
+    expect(secondReservation).toMatchObject({ allowed: true, used: existing, limit });
+
+    const payload = {
+      user_id: ownerId,
+      project_id: projectId,
+      scenario_type: 'eco',
+      estimate_kind: 'quote',
+      estimate_number: 'ATOMIC-SLOT-1',
+      total_ht: 10,
+      total_tva: 2,
+      total_ttc: 12,
+      total_amount: 12,
+      monthly_slot_request_id: secondRequest,
+      monthly_slot_lease_token: secondReservation.lease_token,
+    };
+    const estimate = (await db.query<{ id: string }>(
+      'select id from replace_active_estimate($1::jsonb)', [JSON.stringify(payload)],
+    )).rows[0];
+    expect((await db.query(`select status, estimate_id from private.monthly_estimate_slots
+      where user_id=$1 and request_id=$2`, [ownerId, secondRequest])).rows).toEqual([
+      { status: 'finalized', estimate_id: estimate.id },
+    ]);
+    expect((await db.query<{ released: boolean }>(
+      'select release_monthly_estimate_slot($1,$2,$3) as released',
+      [secondRequest, ownerId, secondReservation.lease_token],
+    )).rows[0].released).toBe(false);
+    expect(await reserve(secondRequest)).toMatchObject({ allowed: false, code: 'DUPLICATE_REQUEST', status: 'finalized' });
+    expect(await reserve(thirdRequest)).toMatchObject({ allowed: false, code: 'MONTHLY_ESTIMATE_LIMIT', used: limit });
+  });
+
+  it('expire un emplacement abandonné avant de compter la nouvelle admission', async () => {
+    const existing = (await db.query<{ count: number }>(
+      `select count(*)::integer as count from estimates
+       where user_id=$1 and created_at >= date_trunc('month', now() at time zone 'UTC')`,
+      [ownerId],
+    )).rows[0].count;
+    const abandoned = randomUUID();
+    const replacement = randomUUID();
+    const limit = existing + 1;
+    await db.query('select reserve_monthly_estimate_slot($1,$2,$3,900)', [abandoned, ownerId, limit]);
+    await db.query(`update private.monthly_estimate_slots set expires_at=now()-interval '1 second'
+      where user_id=$1 and request_id=$2`, [ownerId, abandoned]);
+    const result = (await db.query<{ result: Record<string, unknown> }>(
+      'select reserve_monthly_estimate_slot($1,$2,$3,900) as result', [replacement, ownerId, limit],
+    )).rows[0].result;
+    expect(result).toMatchObject({ allowed: true, used: existing, limit });
+    expect((await db.query('select status from private.monthly_estimate_slots where request_id=$1', [abandoned])).rows)
+      .toEqual([{ status: 'expired' }]);
+    await db.query('select release_monthly_estimate_slot($1,$2,$3)', [replacement, ownerId, result.lease_token]);
+  });
+
+  it('empêche un ancien worker de libérer ou finaliser une nouvelle tentative du même requestId', async () => {
+    const projectId = randomUUID();
+    const requestId = randomUUID();
+    await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Jeton de possession')", [projectId, ownerId]);
+    const existing = (await db.query<{ count: number }>(
+      `select count(*)::integer as count from estimates
+       where user_id=$1 and created_at >= date_trunc('month', now() at time zone 'UTC')`,
+      [ownerId],
+    )).rows[0].count;
+    const reserve = async () => (await db.query<{ result: Record<string, unknown> }>(
+      'select reserve_monthly_estimate_slot($1,$2,$3,900) as result',
+      [requestId, ownerId, existing + 1],
+    )).rows[0].result;
+
+    const oldReservation = await reserve();
+    expect((await db.query<{ released: boolean }>(
+      'select release_monthly_estimate_slot($1,$2,$3) as released',
+      [requestId, ownerId, oldReservation.lease_token],
+    )).rows[0].released).toBe(true);
+    const currentReservation = await reserve();
+    expect(currentReservation.lease_token).not.toBe(oldReservation.lease_token);
+    expect((await db.query<{ released: boolean }>(
+      'select release_monthly_estimate_slot($1,$2,$3) as released',
+      [requestId, ownerId, oldReservation.lease_token],
+    )).rows[0].released).toBe(false);
+
+    const stalePayload = {
+      user_id: ownerId,
+      project_id: projectId,
+      scenario_type: 'eco',
+      estimate_kind: 'quote',
+      estimate_number: 'STALE-WORKER',
+      total_ht: 10,
+      total_tva: 2,
+      total_ttc: 12,
+      total_amount: 12,
+      monthly_slot_request_id: requestId,
+      monthly_slot_lease_token: oldReservation.lease_token,
+    };
+    await expect(db.query('select id from replace_active_estimate($1::jsonb)', [JSON.stringify(stalePayload)]))
+      .rejects.toThrow('Monthly estimate reservation missing or expired');
+    expect((await db.query<{ count: number }>(
+      "select count(*)::integer as count from estimates where estimate_number='STALE-WORKER'",
+    )).rows[0].count).toBe(0);
+    expect((await db.query('select status from private.monthly_estimate_slots where request_id=$1', [requestId])).rows)
+      .toEqual([{ status: 'reserved' }]);
+    await db.query('select release_monthly_estimate_slot($1,$2,$3)', [requestId, ownerId, currentReservation.lease_token]);
+  });
+
+  it('annule la persistance si une réservation appartient à un mois UTC clos', async () => {
+    const projectId = randomUUID();
+    const requestId = randomUUID();
+    await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Passage de mois')", [projectId, ownerId]);
+    const existing = (await db.query<{ count: number }>(
+      `select count(*)::integer as count from estimates
+       where user_id=$1 and created_at >= date_trunc('month', now() at time zone 'UTC')`,
+      [ownerId],
+    )).rows[0].count;
+    const reservation = (await db.query<{ result: Record<string, unknown> }>(
+      'select reserve_monthly_estimate_slot($1,$2,$3,900) as result', [requestId, ownerId, existing + 1],
+    )).rows[0].result;
+    await db.query(`update private.monthly_estimate_slots
+      set period_start=(period_start - interval '1 month')::date where request_id=$1`, [requestId]);
+    const payload = {
+      user_id: ownerId,
+      project_id: projectId,
+      scenario_type: 'eco',
+      estimate_kind: 'quote',
+      estimate_number: 'CLOSED-MONTH',
+      total_ht: 10,
+      total_tva: 2,
+      total_ttc: 12,
+      total_amount: 12,
+      monthly_slot_request_id: requestId,
+      monthly_slot_lease_token: reservation.lease_token,
+    };
+    await expect(db.query('select id from replace_active_estimate($1::jsonb)', [JSON.stringify(payload)]))
+      .rejects.toThrow('Monthly estimate reservation belongs to a closed period');
+    expect((await db.query<{ count: number }>(
+      "select count(*)::integer as count from estimates where estimate_number='CLOSED-MONTH'",
+    )).rows[0].count).toBe(0);
+  });
+
+  it('rejoue la migration sans supprimer les réservations historiques', async () => {
+    const before = (await db.query<{ count: number }>(
+      'select count(*)::integer as count from private.monthly_estimate_slots',
+    )).rows[0].count;
+    await db.exec(readFileSync('supabase/migrations/20261201120100_ai_estimate_review.sql', 'utf8'));
+    expect((await db.query<{ count: number }>(
+      'select count(*)::integer as count from private.monthly_estimate_slots',
+    )).rows[0].count).toBe(before);
+  });
 });

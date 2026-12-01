@@ -49,7 +49,6 @@ describe('AI Control Center database contracts', () => {
         can_count_estimates: boolean;
         can_read_estimate_payload: boolean;
         authenticated_can_read_admin_role: boolean;
-        can_read_audit_metadata: boolean;
         can_read_audit_payload: boolean;
       }>(`select
           has_column_privilege('service_role', 'ai_models', 'api_key', 'select') as can_read_key,
@@ -67,7 +66,6 @@ describe('AI Control Center database contracts', () => {
           has_column_privilege('service_role', 'estimates', 'created_at', 'select') as can_count_estimates,
           has_column_privilege('service_role', 'estimates', 'estimate_data', 'select') as can_read_estimate_payload,
           has_column_privilege('authenticated', 'admin_users', 'role', 'select') as authenticated_can_read_admin_role,
-          has_column_privilege('service_role', 'ai_config_audit_log', 'action', 'select') as can_read_audit_metadata,
           has_column_privilege('service_role', 'ai_config_audit_log', 'new_values', 'select') as can_read_audit_payload`);
       expect(servicePrivileges.rows[0]).toEqual({
         can_read_key: false,
@@ -85,7 +83,6 @@ describe('AI Control Center database contracts', () => {
         can_count_estimates: true,
         can_read_estimate_payload: false,
         authenticated_can_read_admin_role: true,
-        can_read_audit_metadata: true,
         can_read_audit_payload: false,
       });
       expect((await db.query<{ can_read_name: boolean; can_read_key: boolean }>(`select
