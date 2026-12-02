@@ -54,7 +54,7 @@ export default function AdminModelsPage() {
   const loadModels = async () => {
     const { data, error } = await supabase
       .from('ai_models')
-      .select('*')
+      .select('id,provider,model_id,display_name,description,cost_per_1k_tokens_input,cost_per_1k_tokens_output,is_active,max_tokens,created_at')
       .order('created_at', { ascending: false });
 
     if (error) {

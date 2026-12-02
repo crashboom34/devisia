@@ -5,13 +5,13 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FileText, ArrowLeft, Shield, Database, TrendingUp, Users, Eye } from 'lucide-react';
+import { FileText, ArrowLeft, Shield, Database, TrendingUp, Users, Eye, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import AdminPlanPreview from '@/components/AdminPlanPreview';
 
 export default function AdminDashboard() {
-  const { loading } = useAuthGuard({ requireAdmin: true });
+  const { loading, adminRole } = useAuthGuard({ requireAdmin: true });
   const [stats, setStats] = useState({
     totalUsers: 0,
     activeSubscriptions: 0,
@@ -131,6 +131,19 @@ export default function AdminDashboard() {
             </CardContent>
           </Card>
         </div>
+
+        {adminRole === 'super_admin' && <Card className="mb-8 border-primary/30 bg-gradient-to-br from-primary/10 via-background to-background">
+          <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-primary/10 p-3 text-primary"><Sparkles className="h-6 w-6" /></div>
+              <div>
+                <h2 className="text-xl font-semibold">Intelligence artificielle</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Pilotez les connexions, modèles, abonnements, routage, consommation et budgets.</p>
+              </div>
+            </div>
+            <Button asChild className="shrink-0"><Link href="/admin/ai">Ouvrir le centre IA</Link></Button>
+          </CardContent>
+        </Card>}
 
         <Tabs defaultValue="models" className="space-y-4">
           <TabsList className="flex-wrap">

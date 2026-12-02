@@ -76,6 +76,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   const [isSaving, setIsSaving] = useState(false);
   const [canCreateJob, setCanCreateJob] = useState(false);
   const [canDuplicateQuote, setCanDuplicateQuote] = useState(false);
+  const [showAiModelNames, setShowAiModelNames] = useState(false);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -102,22 +103,20 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
       }
       setProject(data);
 
-      const { data: estimatesData } = await supabase
-        .from('estimates')
-        .select('*')
-        .eq('project_id', projectId)
-        .order('scenario_type', { ascending: true });
-
-      if (estimatesData) {
-        setEstimates(estimatesData);
-      }
-      const [access, membership] = await Promise.all([
+      const [estimatesResult, access, membership, aiSettings] = await Promise.all([
+        supabase.rpc('get_project_estimates_for_client', { p_project_id: projectId }),
         getOrganizationEntitlements(data.organization_id),
         supabase.from('organization_members').select('role')
           .eq('organization_id', data.organization_id).eq('user_id', user.id).maybeSingle(),
+        supabase.rpc('get_ai_client_settings', { p_organization_id: data.organization_id }),
       ]);
+      if (estimatesResult.error) throw estimatesResult.error;
+      const estimatesData = Array.isArray(estimatesResult.data) ? estimatesResult.data : [];
+      setEstimates([...estimatesData].sort((left: any, right: any) =>
+        String(left.scenario_type || '').localeCompare(String(right.scenario_type || ''))));
       setCanCreateJob(hasEntitlement(access.entitlements, 'job_management'));
       setCanDuplicateQuote(!membership.error && ['owner', 'admin'].includes(membership.data?.role));
+      setShowAiModelNames(!aiSettings.error && aiSettings.data?.show_model_names === true);
       const { data: refinement } = await supabase.from('project_refinements').select('version')
         .eq('project_id', projectId).maybeSingle();
       setRefinementVersion(refinement?.version);
@@ -342,7 +341,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
-                <ProjectRefinement projectId={projectId} onEstimateCreated={() => {
+                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} onEstimateCreated={() => {
                   if (user) void loadProject();
                   setActiveTab('devis');
                 }} onStateChanged={onRefinementChanged} />
@@ -451,7 +450,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                             <span className={`px-3 py-1 rounded-full border ${getScenarioColor(estimate.scenario_type)}`}>{getScenarioLabel(estimate.scenario_type)}</span>
                             <span className="font-bold text-base sm:text-lg text-white break-words">{(estimate.estimate_kind === 'preliminary' ? estimate.total_ht : estimateTtcAfterDiscount(estimate)).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} {estimate.estimate_kind === 'preliminary' && <span className="text-xs text-amber-300">HT · préliminaire</span>}</span>
                             {estimate.quote_title && <span className="min-w-0 break-words text-sm text-white">{estimate.quote_title}</span>}
-                            {estimate.model_used && <span className="text-xs text-gray-500 hidden sm:inline">• {estimate.model_used}</span>}
+                            {showAiModelNames && estimate.model_used && <span className="text-xs text-gray-500 hidden sm:inline">• {estimate.model_used}</span>}
                           </span>
                           {isExpanded ? <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" /> : <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />}
                         </button>
@@ -494,6 +493,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                             projectDescription={project.description}
                             onRegenerate={() => user && loadProject()}
                             canCreateJob={canCreateJob}
+                            showAiModelName={showAiModelNames}
                           />}
                         </div>
                       )}
