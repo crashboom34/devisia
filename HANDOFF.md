@@ -1,8 +1,14 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **1er décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **2 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
-## Centre IA V1.1 — qualification connectée
+## Centre IA commercial, 2 décembre
+
+**NO GO production.** La PR #31 reste en brouillon sur `codex/ai-control-center-v1`. Le candidat `929bd9d` applique Starter/Luna, Business/Terra, Pro/Sol, un budget global de 30 USD et aucun secours initial. Sol sur Business demande une autorisation explicite. Astra reste au catalogue administrateur. Les 339 tests du candidat, le navigateur et le retour frontend passent en CI. Sur le clone réel, Chromium a exercé le changement Business Terra → Sol → Terra depuis le panneau, avec audit et refus à l’admin ordinaire. Aucun appel fournisseur du 2 décembre.
+
+La sauvegarde fraîche a été restaurée sur PostgreSQL 17. Le prérequis pour `ai_models.updated_at` précède désormais les deux migrations historiques et le correctif commercial. La cinquième migration corrige le retrait du premium via le RPC Super Admin. Le profil de sortie est `candidate_ai_control_v1_1_commercial_final` à 47, sans phase financière 2. La production observée reste à 42. Le déploiement Vercel de référence est `dpl_5Lf1Pkotz4tmkjefMyCiL2reEfi2`, SHA main `a63e1b84`. La version de production de `llm-proxy` reste irrécupérée. [Répétition sur sauvegarde](docs/ai/AI-REPETITION-20261202.md) · [Rapport courant](docs/ai/AI-TEST-REPORT.md) · [Recette](docs/ai/AI-RECETTE-V1-1.md) · [FinOps](docs/ai/AI-FINOPS.md) · [Runbook et opérations restantes](docs/ai/AI-SETUP.md) · [Fermeture Edge](docs/ai/AI-REPLI-EDGE.md)
+
+## Historique du 1er décembre — qualification connectée
 
 Branche `codex/ai-control-center-v1`, basée sur `a63e1b84`. Le nouveau panneau se trouve dans **Administration → Intelligence artificielle** (`/admin/ai`). Les modèles et les droits se règlent en base. Les migrations ciblées `20261201120000` et `20261201120100` ajoutent le contrôle IA puis protègent la version commerciale active lors d’une proposition de devis. Le budget applicatif initial est de 30 USD. Le benchmark isolé possède une limite de phase de 1 USD.
 

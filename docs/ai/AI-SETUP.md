@@ -1,6 +1,6 @@
 # Livraison du centre IA commercial V1.1
 
-**Décision au 2 décembre 2026 — NO GO production.** Ce runbook commence après l’accord du propriétaire et la levée des blocages documentés. Les contrôles ont lieu sur `fwuwzoxanrmsobwfnbxe`, projet Supabase de Devizia. Le frontend de production se trouve sur `devisia.vercel.app`. Le périmètre comprend cinq migrations, quatre fonctions Edge et le frontend du SHA approuvé. [Résultats de qualification](AI-TEST-REPORT.md) · [Inventaire et repli Edge](AI-REPLI-EDGE.md)
+**Décision au 2 décembre 2026 — NO GO production.** Ce runbook commence après l’accord du propriétaire et la levée des blocages documentés. La cible de la future fenêtre est `fwuwzoxanrmsobwfnbxe`, projet Supabase de Devizia. Le frontend de production se trouve sur `devisia.vercel.app`. Le périmètre comprend cinq migrations, quatre fonctions Edge et le frontend du SHA approuvé. [Résultats de qualification](AI-TEST-REPORT.md) · [Inventaire et repli Edge](AI-REPLI-EDGE.md)
 
 ## 1. Figer le candidat et la cible
 
@@ -73,3 +73,11 @@ supabase functions list --remote=fwuwzoxanrmsobwfnbxe
 3. Revenir à la version Edge compatible qualifiée ou à la réponse de maintenance sur les chemins fournisseurs. La restauration d’une ancienne fonction qui appelle directement OpenRouter requiert le maintien du blocage d’egress ou d’ingress déjà démontré. Garder les RPC et le schéma à 47. Si une seule des quatre fonctions a été livrée, isoler aussi cette version et conserver les autres gardes.
 4. Comparer les données avant et après retour. Garder chaque réservation, usage, brouillon, lignée et devis commercial, y compris ceux créés après le point de sauvegarde. Réconcilier les réservations en vol par request ID et preuve fournisseur. Une reprise complète de base exige un accord distinct, gel des écritures, sauvegarde d’incident, restauration isolée et réconciliation de toutes les écritures postérieures avant décision.
 5. Archiver dans le reçu privé la cible, le SHA, les empreintes des fichiers, le résultat de CI, les comptes du registre, les versions Edge/Vercel, les contrôles métier, les coûts constatés et le motif de clôture. Les reçus publics n’incluent ni identifiant client, ni contenu de devis, ni secret.
+
+## Accord propriétaire groupé pour une future fenêtre
+
+L’opérateur rassemble d’abord les preuves techniques, dont la récupération de `llm-proxy` v6 ou le blocage amont déjà démontré, les cibles et le SHA courant. Le propriétaire vérifie dans ses consoles le projet OpenAI, les crédits et leur expiration, les paramètres de traitement, puis fournit un seul accord avec la fenêtre et l’enveloppe qu’il choisit. Une valeur de zéro réserve la fenêtre aux opérations de livraison et aux contrôles sans inférence. L’ouverture générale et une recette payante doivent apparaître expressément dans l’accord si elles sont souhaitées.
+
+> Après lecture du reçu de fermeture des anciennes fonctions, j’autorise sur Devizia le SHA [SHA complet vérifié], dans la fenêtre [date et heures]. J’autorise les cinq migrations du profil 42 → 47, la vérification ou la saisie de la clé Devizia existante dans Supabase Edge Secrets, les quatre fonctions et le frontend associé. Le projet OpenAI, les crédits et les paramètres de traitement ont été vérifiés. Budget interne mensuel 30 USD. Pour les contrôles du catalogue, j’autorise la liste des modèles. Plafond cumulé de recette synthétique [montant USD]. Fusion de la PR [oui/non]. Ouverture progressive après réussite [oui/non]. Arrêt immédiat au premier écart de sécurité, de version, de coût ou de données.
+
+Ce texte décrit un accord futur. Le NO GO du 2 décembre reste applicable tant que la fermeture de l’ancien proxy manque.
