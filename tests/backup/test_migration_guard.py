@@ -92,6 +92,38 @@ class MigrationGuardTests(unittest.TestCase):
                 profile=profile,
             )
 
+    def test_compatible_commercial_candidate_inserts_the_prerequisite_before_ai_control(self):
+        historical = load_profile(PROFILES, "candidate_ai_control_v1_1_commercial")
+        profile = load_profile(PROFILES, "candidate_ai_control_v1_1_commercial_compatible")
+        expected = (
+            *self.production.versions,
+            "20261201115900",
+            "20261201120000",
+            "20261201120100",
+            "20261202120000",
+        )
+        self.assertEqual(len(historical.versions), 45)
+        self.assertNotIn("20261201115900", historical.versions)
+        self.assertEqual(profile.versions, expected)
+
+        result = validate_migration_state(
+            project=profile.project,
+            identity=parse_identity("postgres|postgres|t|t|t"),
+            versions=expected,
+            profile=profile,
+        )
+        self.assertEqual(result["count"], 46)
+        self.assertEqual(result["last"], "20261202120000")
+
+        for incomplete in (historical.versions, self.production.versions, expected[:-1]):
+            with self.subTest(count=len(incomplete)), self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=profile.project,
+                    identity=parse_identity("postgres|postgres|t|t|t"),
+                    versions=incomplete,
+                    profile=profile,
+                )
+
     def test_pre_release_snapshot_profile_remains_valid_for_the_40_version_archive(self):
         result = validate_migration_state(
             project="fwuwzoxanrmsobwfnbxe",
