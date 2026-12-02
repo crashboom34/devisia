@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
+import { mapDelegatedGenerationFailure } from '../_shared/regenerate-estimate-error.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,13 +19,8 @@ function finiteAmount(value: unknown): number {
 }
 
 function generationFailure(status: number, code?: string): PublicRegenerationError {
-  if (status === 409 || code === 'duplicate_request')
-    return new PublicRegenerationError('Cette régénération est déjà en cours ou terminée.', 409, 'duplicate_request');
-  if (status === 429)
-    return new PublicRegenerationError('Le quota ou le budget IA disponible est atteint.', 429, 'ai_limit_reached');
-  if (status >= 500)
-    return new PublicRegenerationError('Le service IA est temporairement indisponible.', 503, 'ai_unavailable');
-  return new PublicRegenerationError('La nouvelle proposition n’a pas pu être créée.', 400, 'generation_failed');
+  const mapped = mapDelegatedGenerationFailure(status, code);
+  return new PublicRegenerationError(mapped.message, mapped.status, mapped.code);
 }
 
 Deno.serve(async (req: Request) => {

@@ -44,12 +44,19 @@ function roleFrom(request) {
   return token === superToken ? 'super_admin' : token === adminToken ? 'admin' : null;
 }
 
-function model() {
+function model(apiId = 'gpt-6.2-sol') {
+  const identity = {
+    'gpt-6-luna': ['00000000-0000-4000-8000-000000000001', 'GPT-6 Luna'],
+    'gpt-6.1-terra': ['00000000-0000-4000-8000-000000000002', 'GPT-6.1 Terra'],
+    'gpt-6.2-sol': ['00000000-0000-4000-8000-000000000003', 'GPT-6.2 Sol'],
+    'gpt-6.2-astra': ['00000000-0000-4000-8000-000000000004', 'GPT-6.2 Astra'],
+  }[apiId];
+  if (!identity) throw new Error(`Unknown fixture model: ${apiId}`);
   return {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: identity[0],
     provider: 'openai',
-    model_id: 'gpt-test',
-    display_name: 'GPT Test',
+    model_id: apiId,
+    display_name: identity[1],
     description: 'Modèle isolé de test',
     is_active: true,
     availability: 'available',
@@ -114,20 +121,29 @@ const mockApi = http.createServer((request, response) => {
 
   if (url.pathname === '/rest/v1/rpc/admin_list_ai_tier_entitlements') {
     return role === 'super_admin'
-      ? json(response, 200, [{
-        id: '00000000-0000-4000-8000-000000000010',
-        name: 'pro',
-        display_name: 'Pro',
-        price_monthly: 49,
-        ai_default_model_id: model().id,
-        ai_premium_model_id: model().id,
-        ai_max_reasoning_effort: 'medium',
-        ai_monthly_request_limit: 1000,
-        ai_monthly_token_limit: 1_000_000,
-        ai_monthly_budget_usd_micros: 10_000_000,
-        ai_allow_manual_model: true,
-        allowed_model_ids: [model().id],
-      }])
+      ? json(response, 200, [
+        {
+          id: '00000000-0000-4000-8000-000000000010', name: 'starter', display_name: 'Starter', price_monthly: 9.99,
+          ai_default_model_id: model('gpt-6-luna').id, ai_premium_model_id: null,
+          ai_max_reasoning_effort: 'low', ai_monthly_request_limit: 10, ai_monthly_token_limit: 100_000,
+          ai_monthly_budget_usd_micros: 1_000_000, ai_allow_manual_model: false,
+          allowed_model_ids: [model('gpt-6-luna').id],
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000011', name: 'business', display_name: 'Business', price_monthly: 19.99,
+          ai_default_model_id: model('gpt-6.1-terra').id, ai_premium_model_id: null,
+          ai_max_reasoning_effort: 'medium', ai_monthly_request_limit: 100, ai_monthly_token_limit: 500_000,
+          ai_monthly_budget_usd_micros: 5_000_000, ai_allow_manual_model: true,
+          allowed_model_ids: [model('gpt-6.1-terra').id],
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000012', name: 'pro', display_name: 'Pro', price_monthly: 29.99,
+          ai_default_model_id: model('gpt-6.2-sol').id, ai_premium_model_id: null,
+          ai_max_reasoning_effort: 'high', ai_monthly_request_limit: 999999, ai_monthly_token_limit: 1_000_000,
+          ai_monthly_budget_usd_micros: 10_000_000, ai_allow_manual_model: false,
+          allowed_model_ids: [model('gpt-6.2-sol').id],
+        },
+      ])
       : json(response, 403, { code: '42501', message: 'super_admin required' });
   }
 
@@ -140,8 +156,26 @@ const mockApi = http.createServer((request, response) => {
       last_checked_at: null, last_latency_ms: null, last_error_code: null,
     }]);
   }
-  if (url.pathname === '/rest/v1/ai_models') return json(response, 200, [model()]);
-  if (url.pathname === '/rest/v1/plan_ai_policies') return json(response, 200, []);
+  if (url.pathname === '/rest/v1/ai_models') return json(response, 200, [
+    model('gpt-6-luna'), model('gpt-6.1-terra'), model('gpt-6.2-sol'), model('gpt-6.2-astra'),
+  ]);
+  if (url.pathname === '/rest/v1/plan_ai_policies') return json(response, 200, [
+    {
+      id: 'policy-starter', tier_id: '00000000-0000-4000-8000-000000000010', task_type: 'quote_generation',
+      routing_mode: 'automatic', primary_model_id: model('gpt-6-luna').id, fallback_model_id: null,
+      reasoning_effort: 'low', max_output_tokens: 2048, max_cost_usd_micros: 50_000, enabled: true,
+    },
+    {
+      id: 'policy-business', tier_id: '00000000-0000-4000-8000-000000000011', task_type: 'quote_generation',
+      routing_mode: 'automatic', primary_model_id: model('gpt-6.1-terra').id, fallback_model_id: null,
+      reasoning_effort: 'medium', max_output_tokens: 4096, max_cost_usd_micros: 250_000, enabled: true,
+    },
+    {
+      id: 'policy-pro', tier_id: '00000000-0000-4000-8000-000000000012', task_type: 'quote_generation',
+      routing_mode: 'automatic', primary_model_id: model('gpt-6.2-sol').id, fallback_model_id: null,
+      reasoning_effort: 'high', max_output_tokens: 6000, max_cost_usd_micros: 500_000, enabled: true,
+    },
+  ]);
   if (url.pathname === '/rest/v1/ai_system_settings') {
     return json(response, 200, [{
       id: true, emergency_stop: false, expose_model_names_to_clients: false,
@@ -275,6 +309,11 @@ try {
   }
   await superPage.getByRole('tab', { name: 'Routage' }).click();
   await superPage.getByText('Ajouter une règle', { exact: true }).waitFor();
+  assert(await superPage.getByText('Configuration commerciale à vérifier', { exact: true }).count() === 0, 'Valid commercial matrix is reported as incoherent.');
+  await superPage.getByRole('tab', { name: 'Abonnements' }).click();
+  for (const plan of ['Starter', 'Business', 'Pro']) {
+    await superPage.getByRole('heading', { name: plan, exact: true }).waitFor();
+  }
   await superPage.getByRole('tab', { name: 'Modèles' }).click();
   await superPage.getByText('Source des métadonnées', { exact: true }).waitFor();
   await superPage.getByRole('tab', { name: 'Consommation' }).click();
@@ -311,7 +350,7 @@ try {
 
   console.log(JSON.stringify({
     ok: true,
-    verified: ['super-admin access', 'non-super redirect', 'seven tabs', 'OpenAI/OpenRouter diagnostics', 'route creation control', 'model metadata controls', 'budget controls', 'stale reservation reconciliation', '1000+ usage pagination', 'mobile overflow'],
+    verified: ['super-admin access', 'non-super redirect', 'seven tabs', 'commercial Starter/Business/Pro matrix', 'OpenAI/OpenRouter diagnostics', 'route creation control', 'model metadata controls', 'budget controls', 'stale reservation reconciliation', '1000+ usage pagination', 'mobile overflow'],
     usageRanges: [...new Set(usageRanges)],
   }));
 } catch (error) {

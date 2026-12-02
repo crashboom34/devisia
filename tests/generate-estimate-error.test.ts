@@ -28,4 +28,14 @@ describe('generate-estimate public errors', () => {
     });
     expect(JSON.stringify(result)).not.toContain('private.secret');
   });
+
+  it('rend explicite une route commerciale sans modèle disponible', () => {
+    expect(toSafeGenerateEstimateError(
+      new Error('Les modèles IA de la politique pro-sol sont indisponibles'),
+    )).toMatchObject({
+      status: 503,
+      publicMessage: 'Service IA momentanément indisponible.',
+      publicCode: 'ai_unavailable',
+    });
+  });
 });

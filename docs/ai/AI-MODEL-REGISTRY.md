@@ -13,7 +13,7 @@ Montants en USD par million de tokens, texte et contexte court en traitement Sta
 
 La migration SQL porte la version initiale des métadonnées. Une découverte ultérieure peut introduire un identifiant sans fournisseur de prix vérifié. Avant de le router, relever l’identifiant exact, la date et la source du tarif, les limites, le statut de publication et les capacités sur sa fiche. Tester le schéma avec un cas fictif. L’accès au catalogue peut évoluer indépendamment des conditions commerciales.
 
-Les affectations initiales de la migration et les décisions commerciales après mesure sont distinctes. Les résultats V1.1 conduisent à recommander Luna pour les tâches simples de Starter, Business et Pro, et Sol pour les dossiers ambigus de Business ou Pro après activation de leurs droits. Terra et Astra restent des options de test. Vérifier les règles et les affectations existantes avant toute activation client. [Recommandations par offre et fonction](AI-FINOPS.md)
+La politique commerciale propriétaire du 2 décembre 2026 affecte Luna seul à Starter, Terra seul au démarrage de Business et Sol seul à Pro. Le Super Administrateur peut ajouter Sol à l’allowlist Business pour une fonctionnalité complexe. Astra reste disponible dans le catalogue pour les expérimentations et benchmarks autorisés et n’appartient à aucun abonnement initial. [Règles d’admission](AI-ROUTING.md)
 
 ## Accès vérifié sur la clé de qualification
 

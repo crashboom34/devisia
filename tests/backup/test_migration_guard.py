@@ -62,6 +62,36 @@ class MigrationGuardTests(unittest.TestCase):
         with self.assertRaises(MigrationGuardError):
             self._validate_production(expected)
 
+    def test_commercial_ai_candidate_requires_the_corrective_45th_version(self):
+        historical = load_profile(PROFILES, "candidate_ai_control_v1")
+        profile = load_profile(PROFILES, "candidate_ai_control_v1_1_commercial")
+        expected = (*historical.versions, "20261202120000")
+        self.assertEqual(profile.versions, expected)
+        identity = parse_identity("postgres|postgres|t|t|t")
+
+        result = validate_migration_state(
+            project=profile.project,
+            identity=identity,
+            versions=expected,
+            profile=profile,
+        )
+        self.assertEqual(result["count"], 45)
+        self.assertEqual(result["last"], "20261202120000")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=profile.project,
+                identity=identity,
+                versions=historical.versions,
+                profile=profile,
+            )
+        with self.assertRaisesRegex(MigrationGuardError, "forbidden"):
+            validate_migration_state(
+                project=profile.project,
+                identity=identity,
+                versions=sorted((*expected, "20261123140000")),
+                profile=profile,
+            )
+
     def test_pre_release_snapshot_profile_remains_valid_for_the_40_version_archive(self):
         result = validate_migration_state(
             project="fwuwzoxanrmsobwfnbxe",

@@ -2,6 +2,7 @@ export interface SafeGenerateEstimateError {
   status: number;
   publicMessage: string;
   logMessage: string;
+  publicCode?: string;
 }
 
 export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimateError {
@@ -30,8 +31,16 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
       logMessage: 'Monthly estimate limit unavailable',
     };
   }
-  if (['request_budget_exceeded', 'credit_balance_exhausted'].includes(code) || /^Budget IA/.test(message)) {
-    return { status: 429, publicMessage: 'Budget ou quota IA atteint.', logMessage: `AI budget blocked: ${code || 'application_budget'}` };
+  if ([
+    'request_budget_exceeded', 'credit_balance_exhausted', 'rate_limited',
+    'ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap',
+  ].includes(code) || /^Budget IA/.test(message)) {
+    return {
+      status: 429,
+      publicMessage: 'Budget ou quota IA atteint.',
+      logMessage: `AI budget blocked: ${code || 'application_budget'}`,
+      publicCode: 'ai_limit_reached',
+    };
   }
   if (code === 'duplicate_request') {
     return { status: 409, publicMessage: 'Cette demande IA est déjà en cours ou terminée.', logMessage: 'Duplicate AI request' };
@@ -40,13 +49,30 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
     return { status: 400, publicMessage: 'Le contenu à analyser est trop volumineux.', logMessage: 'AI context window exceeded' };
   }
   if (['authentication_error', 'provider_error', 'provider_unavailable', 'model_unavailable', 'timeout'].includes(code)) {
-    return { status: 503, publicMessage: 'Service IA momentanément indisponible.', logMessage: `AI provider unavailable: ${code}` };
+    return { status: 503, publicMessage: 'Service IA momentanément indisponible.', logMessage: `AI provider unavailable: ${code}`, publicCode: 'ai_unavailable' };
+  }
+  if (/non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
+    return {
+      status: 403,
+      publicMessage: 'Cette fonction ou ce modèle IA n’est pas inclus dans votre abonnement.',
+      logMessage: 'AI route not entitled',
+      publicCode: 'ai_not_entitled',
+    };
+  }
+  if (/Aucun modèle IA actif|modèles IA .* indisponibles|modèle .* indisponible|capacités requises|effort de raisonnement/i.test(message)) {
+    return {
+      status: 503,
+      publicMessage: 'Service IA momentanément indisponible.',
+      logMessage: 'AI route unavailable',
+      publicCode: 'ai_unavailable',
+    };
   }
   if (/^Service IA momentanément indisponible|^All models failed/.test(message)) {
     return {
       status: 503,
       publicMessage: 'Service IA momentanément indisponible.',
       logMessage: 'AI models unavailable',
+      publicCode: 'ai_unavailable',
     };
   }
   if (/^(Missing required fields|Invalid scenario type|Version du dossier ou scénario invalide|Identifiant de requête IA invalide)/.test(message)) {

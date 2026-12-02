@@ -43,6 +43,7 @@ const AI_MODEL_SAFE_COLUMNS = [
 const DEFAULT_TASK_CAPABILITIES: Partial<Record<AiTaskType, string[]>> = {
   classification: ['structured_outputs'],
   quote_generation: ['structured_outputs'],
+  quote_review: ['structured_outputs'],
 };
 
 function isRoutingMode(value: unknown): value is AiRoutingMode {
@@ -188,6 +189,13 @@ function normalizeRequiredCapabilities(value: unknown): string[] {
   return [];
 }
 
+function requiredCapabilitiesForTask(taskType: AiTaskType, configured: unknown): string[] {
+  return [...new Set([
+    ...(DEFAULT_TASK_CAPABILITIES[taskType] ?? []),
+    ...normalizeRequiredCapabilities(configured),
+  ])];
+}
+
 function boundedReasoningEffort(requested: string, maximum?: string): string {
   const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   const requestedIndex = Math.max(0, efforts.indexOf(requested));
@@ -270,8 +278,9 @@ export async function selectAiRoute(supabase: any, userId: string, request: AiRo
   const policy = Array.isArray(policies) ? policies[0] : null;
   if (!policy) {
     const featureLimits = feature.limits && typeof feature.limits === 'object' ? feature.limits : {};
-    const requiredCapabilities = normalizeRequiredCapabilities(
-      featureLimits.required_capabilities ?? DEFAULT_TASK_CAPABILITIES[request.taskType] ?? [],
+    const requiredCapabilities = requiredCapabilitiesForTask(
+      request.taskType,
+      featureLimits.required_capabilities,
     );
     const selectedReasoningEffort = boundedReasoningEffort(
       typeof featureLimits.reasoning_effort === 'string' ? featureLimits.reasoning_effort : 'low',
@@ -309,7 +318,7 @@ export async function selectAiRoute(supabase: any, userId: string, request: AiRo
 
   const primary = await loadAllowedModel(supabase, tier.id, policy.primary_model_id);
   const fallback = await loadAllowedModel(supabase, tier.id, policy.fallback_model_id);
-  const requiredCapabilities = normalizeRequiredCapabilities(policy.required_capabilities);
+  const requiredCapabilities = requiredCapabilitiesForTask(request.taskType, policy.required_capabilities);
   const selectedReasoningEffort = boundedReasoningEffort(policy.reasoning_effort, tier.ai_max_reasoning_effort);
   const candidates = [primary, fallback].filter(Boolean).filter((model, index, all) =>
     all.findIndex((candidate) => candidate.id === model.id) === index

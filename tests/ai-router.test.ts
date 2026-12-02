@@ -151,6 +151,32 @@ describe('AI router', () => {
     expect(route.maxOutputTokens).toBe(3000);
   });
 
+  it.each(['classification', 'quote_review', 'quote_generation'] as const)(
+    'impose structured_outputs à %s même si une politique administrateur vide la liste',
+    async (taskType) => {
+      const policy = {
+        ...policies[0],
+        task_type: taskType,
+        required_capabilities: {},
+      };
+      const feature = { id: `feature-${taskType}`, tier_id: 'pro', feature_key: taskType, enabled: true };
+      const withoutStructuredOutput = models.map((model) => model.id === 'luna'
+        ? { ...model, supports_structured_outputs: false, capabilities: {} }
+        : model);
+      await expect(selectAiRoute(fakeDb('pro', undefined, {
+        plan_ai_policies: [policy],
+        feature_entitlements: [feature],
+        ai_models: withoutStructuredOutput,
+      }), 'user', { taskType, complexity: 1, organizationId: 'org' })).rejects.toThrow('indisponibles');
+
+      const route = await selectAiRoute(fakeDb('pro', undefined, {
+        plan_ai_policies: [policy],
+        feature_entitlements: [feature],
+      }), 'user', { taskType, complexity: 1, organizationId: 'org' });
+      expect(route.requiredCapabilities).toContain('structured_outputs');
+    },
+  );
+
   it('utilise le plan du propriétaire de l’organisation pour un membre', async () => {
     const route = await selectAiRoute(fakeDb('business'), 'user', {
       taskType: 'cost_analysis', complexity: 1, organizationId: 'org',
@@ -182,5 +208,131 @@ describe('AI router', () => {
     });
     expect(regularAdmin.tier).toBe('starter');
     expect(superAdmin.tier).toBe('pro');
+  });
+
+  it.each(['automatic', 'economic', 'performance'] as const)
+    ('maintient Starter sur Luna en mode %s', async (aiMode) => {
+      const commercialStarter = {
+        ...tiers.find((tier) => tier.name === 'starter')!,
+        ai_allow_manual_model: false,
+      };
+      const route = await selectAiRoute(fakeDb('starter', undefined, {
+        subscription_tiers: [commercialStarter],
+        plan_ai_policies: [{
+          ...policies[0], tier_id: 'starter', primary_model_id: 'luna',
+          fallback_model_id: null, routing_mode: 'automatic',
+        }],
+        subscription_tier_ai_models: [
+          { tier_id: 'starter', model_id: 'luna', enabled: true, is_premium: false },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org', aiMode,
+      });
+      expect(route.models.map((model) => model.id)).toEqual(['luna']);
+    });
+
+  it('refuse à Starter une préférence manuelle Terra, Sol ou Astra', async () => {
+    const starter = { ...tiers.find((tier) => tier.name === 'starter')!, ai_allow_manual_model: false };
+    for (const requestedModelId of ['terra', 'sol', 'astra']) {
+      await expect(selectAiRoute(fakeDb('starter', undefined, {
+        subscription_tiers: [starter],
+        plan_ai_policies: [],
+        subscription_tier_ai_models: [
+          { tier_id: 'starter', model_id: 'luna', enabled: true, is_premium: false },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org',
+        aiMode: 'manual', requestedModelId,
+      })).rejects.toThrow('Choix manuel non autorisé');
+    }
+  });
+
+  it.each(['automatic', 'economic', 'performance'] as const)
+    ('maintient Business sur Terra en mode %s et ignore un fallback Luna falsifié', async (aiMode) => {
+      const business = {
+        ...tiers.find((tier) => tier.name === 'business')!,
+        ai_allow_manual_model: true,
+      };
+      const route = await selectAiRoute(fakeDb('business', undefined, {
+        subscription_tiers: [business],
+        plan_ai_policies: [{
+          ...policies[0], tier_id: 'business', primary_model_id: 'terra',
+          fallback_model_id: 'luna', routing_mode: 'automatic',
+        }],
+        subscription_tier_ai_models: [
+          { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
+        ],
+        feature_entitlements: [
+          { id: 'bg', tier_id: 'business', feature_key: 'quote_generation', enabled: true },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org', aiMode,
+      });
+      expect(route.models.map((model) => model.id)).toEqual(['terra']);
+    });
+
+  it('autorise Sol dans Business uniquement après activation administrateur', async () => {
+    const business = {
+      ...tiers.find((tier) => tier.name === 'business')!,
+      ai_allow_manual_model: true,
+    };
+    const request = {
+      taskType: 'quote_generation', complexity: 1, organizationId: 'org',
+      aiMode: 'manual', requestedModelId: 'sol',
+    } as const;
+    const base = {
+      subscription_tiers: [business],
+      plan_ai_policies: [],
+      feature_entitlements: [
+        { id: 'bg', tier_id: 'business', feature_key: 'quote_generation', enabled: true },
+      ],
+    };
+    await expect(selectAiRoute(fakeDb('business', undefined, {
+      ...base,
+      subscription_tier_ai_models: [
+        { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
+      ],
+    }), 'user', request)).rejects.toThrow('Modèle non autorisé');
+    expect((await selectAiRoute(fakeDb('business', undefined, {
+      ...base,
+      subscription_tier_ai_models: [
+        { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
+        { tier_id: 'business', model_id: 'sol', enabled: true, is_premium: true },
+      ],
+    }), 'user', request)).models.map((model) => model.id)).toEqual(['sol']);
+  });
+
+  it.each(['automatic', 'economic', 'performance'] as const)
+    ('maintient Pro exclusivement sur Sol en mode %s', async (aiMode) => {
+      const pro = { ...tiers.find((tier) => tier.name === 'pro')!, ai_allow_manual_model: false };
+      const route = await selectAiRoute(fakeDb('pro', undefined, {
+        subscription_tiers: [pro],
+        plan_ai_policies: [{
+          ...policies[0], tier_id: 'pro', primary_model_id: 'sol',
+          fallback_model_id: 'terra', routing_mode: 'automatic',
+        }],
+        subscription_tier_ai_models: [
+          { tier_id: 'pro', model_id: 'sol', enabled: true, is_premium: false },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org', aiMode,
+      });
+      expect(route.models.map((model) => model.id)).toEqual(['sol']);
+    });
+
+  it('refuse toute sélection manuelle sur la configuration Pro initiale', async () => {
+    const pro = { ...tiers.find((tier) => tier.name === 'pro')!, ai_allow_manual_model: false };
+    for (const requestedModelId of ['luna', 'terra', 'sol', 'astra', 'other-model']) {
+      await expect(selectAiRoute(fakeDb('pro', undefined, {
+        subscription_tiers: [pro],
+        plan_ai_policies: [],
+        subscription_tier_ai_models: [
+          { tier_id: 'pro', model_id: 'sol', enabled: true, is_premium: false },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org',
+        aiMode: 'manual', requestedModelId,
+      })).rejects.toThrow('Choix manuel non autorisé');
+    }
   });
 });

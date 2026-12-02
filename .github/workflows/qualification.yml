@@ -39,6 +39,8 @@ jobs:
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
       - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,generate-estimate,refine-project,regenerate-estimate}/index.ts
       - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env supabase/functions/_tests/
+      - run: deno check --no-config scripts/release/edge-maintenance/index.ts
+      - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"
       - run: npm run build
       - name: Vérifier les bundles navigateur
         run: |

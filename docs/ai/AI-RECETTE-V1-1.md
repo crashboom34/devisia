@@ -116,3 +116,42 @@ Risque résiduel connu : l’arrêt d’urgence central ne protège pas nécessa
 ## Modifications et traçabilité
 
 Le seul fichier de rapport ajouté au dépôt par cette recette est `docs/ai/AI-RECETTE-V1-1.md`. Les harnais et captures restent hors dépôt. Le commit de code `7a29b46` identifie le candidat exercé.
+
+## Complément commercial du 2 décembre 2026
+
+Ce complément concerne la configuration commerciale V1.1. Il ne remplace pas la qualification historique ci-dessus et n'autorise aucun nouvel appel fournisseur.
+
+### Matrice initiale attendue
+
+| Abonnement | Modèle initial | Choix manuel | Extension administrable |
+|---|---|---:|---|
+| Starter | Luna | non | aucune dans la configuration initiale |
+| Business | Terra | oui | Sol, après ajout explicite par Super Admin |
+| Pro | Sol | non | aucune dans la configuration initiale |
+
+Astra reste visible dans le catalogue administrateur mais n'est autorisé par aucun abonnement initial. L'interface signale un abonnement sans modèle, un modèle inactif ou indisponible, une route hors liste autorisée et tout écart avec cette matrice. Les sélecteurs de routage n'affichent que les modèles actifs et autorisés pour l'abonnement choisi. Le serveur demeure l'autorité finale : une route hors droit doit être refusée avant tout fournisseur.
+
+### Vérifications sans fournisseur
+
+- **VALIDÉ — tests ciblés :** 19 tests Vitest, dont la matrice Luna/Terra/Sol, les combinaisons interdites, l'absence de modèle disponible et le filtrage des sélecteurs.
+- **VALIDÉ — lint ciblé :** page `/admin/ai`, règles commerciales et tests associés, sans erreur.
+- **PARTIEL — typecheck global :** les fichiers de ce complément ne produisent pas d'erreur, mais la commande globale est rouge sur `scripts/release/edge-maintenance/index.ts` (`Deno` non déclaré), fichier concurrent hors de ce périmètre.
+- **BLOQUÉ — recette navigateur locale au premier essai :** Next a démarré sur le port isolé `3312`, mais la compilation de `/auth/login` n'a pas terminé dans la fenêtre de 300 secondes sur la machine partagée. Aucune requête n'a atteint le serveur REST synthétique. Un rejeu est requis avant de déclarer ce parcours vert.
+- **BLOQUÉ — QA privée réelle :** `http://127.0.0.1:55121` est indisponible au moment de ce complément. La seule restauration active contient une sauvegarde fraîche de production et est explicitement exclue de cette recette. La migration commerciale ne doit être appliquée que sur un clone synthétique neuf de la QA de la veille.
+- **NON MESURÉ :** aucun appel OpenAI ou OpenRouter, aucune inférence et aucun coût fournisseur dans ce complément.
+
+### Rejeu CI public sans secret
+
+Le workflow installe Playwright dans le répertoire temporaire du runner, lance Chromium contre Auth/PostgREST synthétiques en loopback et n'utilise aucune clé fournisseur :
+
+```bash
+npm ci
+npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
+npm install --prefix "$RUNNER_TEMP/qa-browser" --no-audit --no-fund playwright@1.65.1
+export PLAYWRIGHT_PATH="$RUNNER_TEMP/qa-browser/node_modules/playwright"
+node "$PLAYWRIGHT_PATH/cli.js" install --with-deps chromium
+export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
+node tests/ai-control-center.e2e.mjs
+```
+
+Le harnais génère uniquement des JWT de fixture en mémoire. Il vérifie le Super Admin, le refus d'un administrateur ordinaire, les trois abonnements, les sept onglets, la pagination de plus de 1 000 événements et l'absence de débordement mobile. Les boutons de diagnostic sont présents mais ne sont pas déclenchés.

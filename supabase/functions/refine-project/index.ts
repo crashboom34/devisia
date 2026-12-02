@@ -1,15 +1,14 @@
-import { CLASSIFICATION_INSTRUCTIONS, QUESTION_INSTRUCTIONS, QUESTION_SCHEMA, resolveAiPrompt } from '../_shared/ai-prompts.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
-import {
-  applyAnswers, fallbackQuestions,
-  normalizeQuestions, type AnswerInput, type RefinementQuestion, type RefinementState,
-} from '../_shared/btp-refinement.ts';
-import { selectAiRoute, type Complexity } from '../_shared/ai-router.ts';
-import { QUOTE_CLASSIFICATION_SCHEMA, validateQuoteClassification } from '../_shared/quote-classification.ts';
+import { applyAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
 import { resolveAiRequestId } from '../_shared/ai-usage.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
-import type { AiRouteRequest } from '../_shared/ai-router.ts';
+import {
+  ensureProjectClassification,
+  generateRefinementQuestions,
+  type RefinementAiPreferences,
+} from '../_shared/refinement-ai.ts';
+import { toSafeRefinementError } from '../_shared/refinement-error.ts';
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -18,104 +17,8 @@ const headers = {
   'Content-Type': 'application/json',
 };
 
-interface AiRequestPreferences {
-  aiMode?: AiRouteRequest['aiMode'];
-  routingProfile?: AiRouteRequest['routingProfile'];
-  requestedModelId?: string;
-  requestId: string;
-}
-
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers });
-}
-
-async function generateQuestions(
-  supabase: any, project: { id: string; title: string; description: string; organization_id: string },
-  state: RefinementState, userId: string, complexity: Complexity, preferences: AiRequestPreferences,
-): Promise<{ questions: RefinementQuestion[]; source: 'assistant' | 'rules' }> {
-  const previous = state.questions;
-  if (previous.length >= 18) return { questions: [], source: 'rules' };
-
-  try {
-    const route = await selectAiRoute(supabase, userId, {
-      taskType: 'quote_review', complexity,
-      organizationId: project.organization_id,
-      aiMode: preferences.aiMode, routingProfile: preferences.routingProfile,
-      requestedModelId: preferences.requestedModelId,
-    });
-    const template = await resolveAiPrompt(supabase, 'quote-review', QUESTION_INSTRUCTIONS);
-    let normalized: RefinementQuestion[] = [];
-    await executeAiRequest({
-      supabase, requestId: `${preferences.requestId}:questions`, organizationId: project.organization_id,
-      userId, featureKey: 'quote_review', route,
-    }, {
-      instructions: template.instructions,
-      responseFormat: QUESTION_SCHEMA,
-      input: JSON.stringify({ project: { title: project.title, description: project.description }, answers: state.facts, history: previous.map((q) => ({ id: q.id, text: q.text, answer: q.answer ?? null })) }),
-      temperature: 0.2, maxOutputTokens: Math.min(route.maxOutputTokens, 1600),
-      reasoningEffort: route.reasoningEffort,
-    }, (content) => {
-      const payload = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''));
-      if (!Array.isArray(payload.questions)) throw new Error('INVALID_AI_RESPONSE');
-      normalized = normalizeQuestions(payload.questions, previous);
-    });
-    return { questions: normalized, source: 'assistant' };
-  } catch (error) {
-    console.warn('[refine-project] Questions fallback');
-  }
-  return { questions: fallbackQuestions(project.description || project.title, previous), source: 'rules' };
-}
-
-async function ensureClassification(
-  supabase: any,
-  project: { id: string; title: string; description: string; organization_id: string },
-  userId: string,
-  preferences: AiRequestPreferences,
-): Promise<Complexity> {
-  const { data: stored } = await supabase.from('quote_classifications').select('complexity')
-    .eq('project_id', project.id).maybeSingle();
-  if ([1, 2, 3].includes(Number(stored?.complexity))) return Number(stored.complexity) as Complexity;
-
-  const route = await selectAiRoute(supabase, userId, {
-    taskType: 'classification', complexity: 1,
-    organizationId: project.organization_id,
-    aiMode: preferences.aiMode, routingProfile: preferences.routingProfile,
-    requestedModelId: preferences.requestedModelId,
-  });
-  try {
-    const template = await resolveAiPrompt(supabase, 'quote-classification', CLASSIFICATION_INSTRUCTIONS);
-    const gatewayResult = await executeAiRequest({
-      supabase, requestId: `${preferences.requestId}:classification`, organizationId: project.organization_id,
-      userId, featureKey: 'classification', route,
-    }, {
-      instructions: template.instructions,
-      input: JSON.stringify({ title: project.title, description: project.description }),
-      temperature: 0, maxOutputTokens: Math.min(route.maxOutputTokens, 3000),
-      reasoningEffort: route.reasoningEffort,
-      responseFormat: QUOTE_CLASSIFICATION_SCHEMA,
-    }, (content) => { validateQuoteClassification(JSON.parse(content)); });
-    const classification = validateQuoteClassification(JSON.parse(gatewayResult.content));
-    const { error } = await supabase.from('quote_classifications').upsert({
-      project_id: project.id,
-      organization_id: project.organization_id,
-      project_type: classification.projectType,
-      trades: classification.trades,
-      lots: classification.lots,
-      complexity: classification.complexity,
-      detected_measurements: classification.detectedMeasurements,
-      missing_critical_inputs: classification.missingCriticalInputs,
-      recommended_quote_structure: classification.recommendedQuoteStructure,
-      vat_context: classification.vatContext,
-      confidence: classification.confidence,
-      prompt_version: template.version,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'project_id' });
-    if (error) throw error;
-    return classification.complexity;
-  } catch (error) {
-    console.warn('[refine-project] Classification fallback');
-  }
-  return 1;
 }
 
 Deno.serve(async (req) => {
@@ -147,13 +50,19 @@ Deno.serve(async (req) => {
     } catch {
       return response({ error: 'Identifiant de requête IA invalide.' }, 400);
     }
-    const preferences: AiRequestPreferences = {
+    const preferences: RefinementAiPreferences = {
       aiMode: body.aiMode,
       routingProfile: body.routingProfile,
       requestedModelId: body.requestedModelId,
       requestId,
     };
-    const complexity = await ensureClassification(supabase, project, user.id, preferences);
+    const complexity = await ensureProjectClassification(
+      supabase,
+      project,
+      user.id,
+      preferences,
+      { executeRequest: executeAiRequest },
+    );
 
     const { data: stored, error: readError } = await supabase.from('project_refinements').select('*')
       .eq('project_id', project.id).eq('user_id', user.id).maybeSingle();
@@ -177,7 +86,15 @@ Deno.serve(async (req) => {
     const open = state.questions.filter((q) => q.status === 'OPEN');
     let source: 'assistant' | 'rules' | 'existing' = 'existing';
     if (!open.length) {
-      const generated = await generateQuestions(supabase, project, state, user.id, complexity, preferences);
+      const generated = await generateRefinementQuestions(
+        supabase,
+        project,
+        state,
+        user.id,
+        complexity,
+        preferences,
+        { executeRequest: executeAiRequest },
+      );
       state.questions = [...state.questions, ...generated.questions];
       source = generated.source;
     }
@@ -193,10 +110,8 @@ Deno.serve(async (req) => {
     }
     return response({ refinement: saved, questionSource: source, complexity });
   } catch (error) {
-    if (error instanceof Error && /Question inconnue|Réponse vide|Répondez à/.test(error.message)) {
-      return response({ error: error.message }, 400);
-    }
+    const safe = toSafeRefinementError(error);
     console.error('[refine-project] Analyse interrompue');
-    return response({ error: 'Analyse momentanément indisponible.' }, 500);
+    return response({ error: safe.publicMessage, code: safe.publicCode }, safe.status);
   }
 });

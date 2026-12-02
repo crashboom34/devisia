@@ -305,9 +305,9 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         error: safeError.publicMessage,
-        code: typeof error === 'object' && error && 'code' in error
+        code: safeError.publicCode ?? (typeof error === 'object' && error && 'code' in error
           && ['request_budget_exceeded','credit_balance_exhausted','duplicate_request','rate_limited','timeout','monthly_limit_unavailable'].includes(String((error as any).code))
-          ? String((error as any).code) : undefined,
+          ? String((error as any).code) : undefined),
       }),
       { status: safeError.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
@@ -448,7 +448,7 @@ async function logUsage(supabase: any, params: UsageLogParams) {
       fallback_used: params.fallbackUsed,
       prompt_version: params.promptVersion,
     });
-  } catch (e) {
-    console.error("[generate-estimate] Failed to log usage:", e);
+  } catch {
+    console.error("[generate-estimate] Usage log failed");
   }
 }

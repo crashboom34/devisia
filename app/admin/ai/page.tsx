@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   Bot,
   CircleDollarSign,
@@ -33,6 +34,11 @@ import {
   type AiUsageBreakdown,
   type RoutingMode,
 } from '@/lib/ai-control-center';
+import {
+  activeModelsAllowedForTier,
+  policyConfigurationWarnings,
+  tierConfigurationWarnings,
+} from '@/lib/ai-commercial-policy';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -374,6 +380,19 @@ export default function AiControlCenterPage() {
     () => models.filter((model) => model.is_active && model.availability === 'available'),
     [models],
   );
+  const tierWarnings = useMemo(
+    () => new Map(tiers.map((tier) => [tier.id, tierConfigurationWarnings(tier, models)])),
+    [models, tiers],
+  );
+  const policyWarnings = useMemo(
+    () => new Map(policies.map((policy) => [
+      policy.id,
+      policyConfigurationWarnings(policy, tiers.find((tier) => tier.id === policy.tier_id), models),
+    ])),
+    [models, policies, tiers],
+  );
+  const configurationWarningCount = Array.from(tierWarnings.values()).concat(Array.from(policyWarnings.values()))
+    .filter((warnings) => warnings.length > 0).length;
 
   const filteredUsage = useMemo(() => {
     const since = usageReferenceTime - Number(usagePeriod) * 86_400_000;
@@ -553,6 +572,15 @@ export default function AiControlCenterPage() {
   }
 
   async function savePolicy(policy: PlanAiPolicy) {
+    const blockingWarning = policyConfigurationWarnings(
+      policy,
+      tiers.find((tier) => tier.id === policy.tier_id),
+      models,
+    ).find((warning) => warning.includes('n’est pas autorisé') || warning.includes('inactif ou indisponible'));
+    if (blockingWarning) {
+      toast.error(blockingWarning);
+      return;
+    }
     setBusyAction(`policy:${policy.id}`);
     const { error } = await supabase.from('plan_ai_policies').update({
       routing_mode: policy.routing_mode,
@@ -572,6 +600,17 @@ export default function AiControlCenterPage() {
     const maxCost = usdInputToMicros(policyDraft.maxCostUsd);
     if (!policyDraft.tierId || !policyDraft.taskType || !policyDraft.primaryModelId || !maxCost) {
       toast.error('Renseignez le plan, la fonctionnalité, le modèle et le plafond');
+      return;
+    }
+    const draftWarning = policyConfigurationWarnings({
+      tier_id: policyDraft.tierId,
+      primary_model_id: policyDraft.primaryModelId,
+      fallback_model_id: policyDraft.fallbackModelId || null,
+      enabled: true,
+    }, tiers.find((tier) => tier.id === policyDraft.tierId), models)
+      .find((warning) => warning.includes('n’est pas autorisé') || warning.includes('inactif ou indisponible'));
+    if (draftWarning) {
+      toast.error(draftWarning);
       return;
     }
     setBusyAction('create-policy');
@@ -761,6 +800,16 @@ export default function AiControlCenterPage() {
           </Alert>
         )}
 
+        {configurationWarningCount > 0 && (
+          <Alert className="mb-6 border-amber-500/60 bg-amber-50 text-amber-950">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>Configuration commerciale à vérifier</AlertTitle>
+            <AlertDescription>
+              {configurationWarningCount} abonnement(s) ou règle(s) s’écartent de la configuration commerciale initiale ou ne peuvent pas router vers un modèle disponible. Les détails figurent dans Abonnements et Routage.
+            </AlertDescription>
+          </Alert>
+        )}
+
         <Tabs defaultValue="connections" className="space-y-6">
           <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4 lg:grid-cols-7">
             <TabsTrigger value="connections"><CloudCog className="mr-1.5 h-4 w-4" />Connexions</TabsTrigger>
@@ -856,6 +905,9 @@ export default function AiControlCenterPage() {
                 <Card key={tier.id}>
                   <CardHeader><CardTitle>{tier.display_name}</CardTitle><CardDescription>{tier.name}</CardDescription></CardHeader>
                   <CardContent className="space-y-4">
+                    {(tierWarnings.get(tier.id)?.length ?? 0) > 0 && (
+                      <ConfigurationWarnings warnings={tierWarnings.get(tier.id) ?? []} />
+                    )}
                     <PlanQuotaSummary tier={tier} events={monthlyUsage.filter((event) => event.tier_id === tier.id)} reservations={reservations.filter((reservation) => reservation.tier_id === tier.id && reservation.status === 'reserved')} />
                     <ModelSelect label="Modèle par défaut" value={tier.ai_model_id} models={activeModels} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_model_id: value } : item))} />
                     <ModelSelect label="Modèle premium" value={tier.ai_premium_model_id} models={activeModels} allowNone onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_premium_model_id: value } : item))} />
@@ -874,20 +926,25 @@ export default function AiControlCenterPage() {
 
           <TabsContent value="routing" className="space-y-4">
             <SectionHeading title="Routage par fonctionnalité" description="La passerelle applique ensuite les droits, capacités, quotas et budgets les plus restrictifs." />
-            <Card><CardHeader><CardTitle>Ajouter une règle</CardTitle><CardDescription>Crée une route manquante pour un abonnement et une fonctionnalité.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><div className="space-y-2"><Label>Abonnement</Label><Select value={policyDraft.tierId} onValueChange={(tierId) => setPolicyDraft((current) => ({ ...current, tierId }))}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{tiers.map((tier) => <SelectItem key={tier.id} value={tier.id}>{tier.display_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="new-feature">Fonctionnalité</Label><Input id="new-feature" list="ai-feature-keys" value={policyDraft.taskType} onChange={(event) => setPolicyDraft((current) => ({ ...current, taskType: event.target.value }))} /><datalist id="ai-feature-keys">{Object.entries(AI_FEATURE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</datalist></div><ModelSelect label="Modèle principal" value={policyDraft.primaryModelId || null} models={activeModels} onChange={(primaryModelId) => setPolicyDraft((current) => ({ ...current, primaryModelId: primaryModelId ?? '' }))} /><ModelSelect label="Modèle de secours" value={policyDraft.fallbackModelId || null} models={activeModels} allowNone onChange={(fallbackModelId) => setPolicyDraft((current) => ({ ...current, fallbackModelId: fallbackModelId ?? '' }))} /><div className="space-y-2"><Label>Mode</Label><Select value={policyDraft.routingMode} onValueChange={(routingMode) => setPolicyDraft((current) => ({ ...current, routingMode: routingMode as RoutingMode }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policyDraft.reasoningEffort} onChange={(reasoningEffort) => setPolicyDraft((current) => ({ ...current, reasoningEffort }))} /></div><NumberField label="Tokens sortie" value={policyDraft.maxOutputTokens} onChange={(maxOutputTokens) => setPolicyDraft((current) => ({ ...current, maxOutputTokens: maxOutputTokens ?? 0 }))} /><div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={policyDraft.maxCostUsd} onChange={(event) => setPolicyDraft((current) => ({ ...current, maxCostUsd: event.target.value }))} /></div><Button onClick={() => void createPolicy()} disabled={busyAction === 'create-policy'}>Ajouter la règle</Button></CardContent></Card>
+            <Card><CardHeader><CardTitle>Ajouter une règle</CardTitle><CardDescription>Crée une route manquante pour un abonnement et une fonctionnalité.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><div className="space-y-2"><Label>Abonnement</Label><Select value={policyDraft.tierId} onValueChange={(tierId) => setPolicyDraft((current) => ({ ...current, tierId, primaryModelId: '', fallbackModelId: '' }))}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{tiers.map((tier) => <SelectItem key={tier.id} value={tier.id}>{tier.display_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="new-feature">Fonctionnalité</Label><Input id="new-feature" list="ai-feature-keys" value={policyDraft.taskType} onChange={(event) => setPolicyDraft((current) => ({ ...current, taskType: event.target.value }))} /><datalist id="ai-feature-keys">{Object.entries(AI_FEATURE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</datalist></div><ModelSelect label="Modèle principal" value={policyDraft.primaryModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels)} onChange={(primaryModelId) => setPolicyDraft((current) => ({ ...current, primaryModelId: primaryModelId ?? '' }))} /><ModelSelect label="Modèle de secours" value={policyDraft.fallbackModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels)} allowNone onChange={(fallbackModelId) => setPolicyDraft((current) => ({ ...current, fallbackModelId: fallbackModelId ?? '' }))} /><div className="space-y-2"><Label>Mode</Label><Select value={policyDraft.routingMode} onValueChange={(routingMode) => setPolicyDraft((current) => ({ ...current, routingMode: routingMode as RoutingMode }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policyDraft.reasoningEffort} onChange={(reasoningEffort) => setPolicyDraft((current) => ({ ...current, reasoningEffort }))} /></div><NumberField label="Tokens sortie" value={policyDraft.maxOutputTokens} onChange={(maxOutputTokens) => setPolicyDraft((current) => ({ ...current, maxOutputTokens: maxOutputTokens ?? 0 }))} /><div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={policyDraft.maxCostUsd} onChange={(event) => setPolicyDraft((current) => ({ ...current, maxCostUsd: event.target.value }))} /></div><Button onClick={() => void createPolicy()} disabled={busyAction === 'create-policy'}>Ajouter la règle</Button></CardContent></Card>
             <div className="space-y-4">
               {policies.map((policy, index) => (
                 <Card key={policy.id}>
-                  <CardContent className="grid gap-4 pt-6 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 xl:items-end">
+                  <CardContent className="space-y-4 pt-6">
+                  {(policyWarnings.get(policy.id)?.length ?? 0) > 0 && (
+                    <ConfigurationWarnings warnings={policyWarnings.get(policy.id) ?? []} />
+                  )}
+                  <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 xl:items-end">
                     <div><p className="font-semibold">{AI_FEATURE_LABELS[policy.task_type] ?? policy.task_type}</p><p className="text-xs text-muted-foreground">{tiers.find((tier) => tier.id === policy.tier_id)?.display_name ?? 'Plan'}</p></div>
                     <div className="space-y-2"><Label>Mode</Label><Select value={policy.routing_mode} onValueChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, routing_mode: value as RoutingMode } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
-                    <ModelSelect label="Principal" value={policy.primary_model_id} models={activeModels} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, primary_model_id: value ?? '' } : item))} />
-                    <ModelSelect label="Secours" value={policy.fallback_model_id} models={activeModels} allowNone onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fallback_model_id: value } : item))} />
+                    <ModelSelect label="Principal" value={policy.primary_model_id} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policy.tier_id), activeModels)} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, primary_model_id: value ?? '' } : item))} />
+                    <ModelSelect label="Secours" value={policy.fallback_model_id} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policy.tier_id), activeModels)} allowNone onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fallback_model_id: value } : item))} />
                     <div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policy.reasoning_effort} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reasoning_effort: value } : item))} /></div>
                     <NumberField label="Tokens sortie" value={policy.max_output_tokens} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, max_output_tokens: value ?? 0 } : item))} />
                     <div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={usdMicrosToInput(policy.max_cost_usd_micros)} onChange={(event) => { const micros = usdInputToMicros(event.target.value); if (micros !== null) setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, max_cost_usd_micros: micros } : item)); }} /></div>
                     <div className="flex h-10 items-center justify-between gap-2 rounded-lg border px-3"><Label htmlFor={`policy-${policy.id}`}>Active</Label><Switch id={`policy-${policy.id}`} checked={policy.enabled} onCheckedChange={(checked) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: checked } : item))} /></div>
                     <Button size="icon" onClick={() => void savePolicy(policy)} disabled={busyAction === `policy:${policy.id}`} aria-label="Enregistrer la règle"><Save className="h-4 w-4" /></Button>
+                  </div>
                   </CardContent>
                 </Card>
               ))}
@@ -942,6 +999,20 @@ export default function AiControlCenterPage() {
 
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return <div><h2 className="text-2xl font-bold tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>;
+}
+
+function ConfigurationWarnings({ warnings }: { warnings: string[] }) {
+  return (
+    <Alert className="border-amber-500/60 bg-amber-50 text-amber-950">
+      <AlertTriangle className="h-4 w-4" />
+      <AlertTitle>Configuration à vérifier</AlertTitle>
+      <AlertDescription>
+        <ul className="list-disc space-y-1 pl-4">
+          {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {
