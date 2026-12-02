@@ -1,0 +1,54 @@
+name: Qualification Devizia
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54331
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: public-test-fixture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+        with:
+          deno-version: v2.9.8
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
+      - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env supabase/functions/_tests/
+      - run: npm run build
+      - name: Vérifier les bundles navigateur
+        run: |
+          if grep -REl 'OPENAI_API_KEY|OPENROUTER_API_KEY|SUPABASE_SERVICE_ROLE_KEY' .next/static --include='*.js'; then exit 1; fi
+      - name: Recette Chromium sur services synthétiques
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa-browser" --no-audit --no-fund playwright@1.65.1
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/qa-browser/node_modules/playwright"
+          node "$PLAYWRIGHT_PATH/cli.js" install --with-deps chromium
+          export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
+          node tests/ai-control-center.e2e.mjs
+      - run: npm audit --audit-level=high
+      - run: deno audit --lock=deno.lock
