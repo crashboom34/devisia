@@ -26,6 +26,8 @@ La production a encore deux adaptateurs OpenRouter directs et un ancien proxy ac
 
 Le nom `OPENAI_API_KEY` est présent dans Vercel Preview et Production. Le connecteur a été interrogé sans déchiffrement. Le coffre cible pour les fonctions est Supabase Edge Secrets. Le reçu privé d’identité du 1er décembre ne démontre ni les crédits restants ni la configuration de conservation du projet. Les sorties structurées protègent le format. Les champs de texte et les valeurs métier exigent toujours validation et relecture. Aucune donnée restaurée n’a servi à une requête fournisseur.
 
+Le lockfile du candidat passe les audits npm et Deno. Sur le lockfile historique du déploiement Vercel `a63e1b84`, `npm audit --omit=dev` relève une alerte critique sur `cross-spawn` pour la création de processus batch sous Windows. L’audit signale une dépendance affectée. L’exploitabilité dans le frontend Vercel servi reste non mesurée. Utiliser le retour à l’artefact historique uniquement pendant l’incident et limiter sa durée. [Avis de sécurité](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+
 ## Contrôles de livraison
 
 Vérifier le refus d’une identité interentreprises, le refus d’une modification par un administrateur ordinaire, l’absence des colonnes sensibles dans la réponse du catalogue, le rejet d’un modèle hors plan, les quotas concurrents et les erreurs réseau ambiguës. Les preuves exécutées et les limites sont consignées dans [le rapport](AI-TEST-REPORT.md).

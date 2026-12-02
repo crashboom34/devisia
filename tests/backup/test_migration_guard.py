@@ -124,6 +124,29 @@ class MigrationGuardTests(unittest.TestCase):
                     profile=profile,
                 )
 
+    def test_final_commercial_candidate_adds_the_null_premium_rpc_correction(self):
+        historical = load_profile(PROFILES, "candidate_ai_control_v1_1_commercial_compatible")
+        profile = load_profile(PROFILES, "candidate_ai_control_v1_1_commercial_final")
+        expected = (*historical.versions, "20261202130000")
+        self.assertEqual(len(historical.versions), 46)
+        self.assertEqual(profile.versions, expected)
+
+        result = validate_migration_state(
+            project=profile.project,
+            identity=parse_identity("postgres|postgres|t|t|t"),
+            versions=expected,
+            profile=profile,
+        )
+        self.assertEqual(result["count"], 47)
+        self.assertEqual(result["last"], "20261202130000")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=profile.project,
+                identity=parse_identity("postgres|postgres|t|t|t"),
+                versions=historical.versions,
+                profile=profile,
+            )
+
     def test_pre_release_snapshot_profile_remains_valid_for_the_40_version_archive(self):
         result = validate_migration_state(
             project="fwuwzoxanrmsobwfnbxe",
