@@ -10,6 +10,7 @@ const models = [
   { id: 'luna', model_id: 'openai/gpt-5.6-luna', provider: 'openrouter', is_active: true, input_cost_usd_per_million: 0.2, supports_structured_outputs: true },
   { id: 'terra', model_id: 'openai/gpt-5.6-terra', provider: 'openrouter', is_active: true, input_cost_usd_per_million: 2, supports_structured_outputs: true },
   { id: 'sol', model_id: 'openai/gpt-5.6-sol', provider: 'openrouter', is_active: true, input_cost_usd_per_million: 10, supports_structured_outputs: true },
+  { id: 'astra', model_id: 'openai/gpt-5.6-astra', provider: 'openrouter', is_active: true, input_cost_usd_per_million: 20, supports_structured_outputs: true },
 ];
 const policies = [
   { id: 'p1', tier_id: 'pro', task_type: 'quote_generation', complexity_min: 1, complexity_max: 1, primary_model_id: 'luna', fallback_model_id: null, reasoning_effort: 'low', max_output_tokens: 6000, priority: 10, enabled: true },
@@ -301,6 +302,28 @@ describe('AI router', () => {
       ],
     }), 'user', request)).models.map((model) => model.id)).toEqual(['sol']);
   });
+
+  it.each(['astra', 'openai/gpt-5.6-astra', 'openrouter/openai/gpt-5.6-terra'])(
+    'refuse à Business Astra ou un alias fournisseur non admis (%s)',
+    async (requestedModelId) => {
+      const business = {
+        ...tiers.find((tier) => tier.name === 'business')!,
+        ai_allow_manual_model: true,
+      };
+      await expect(selectAiRoute(fakeDb('business', undefined, {
+        subscription_tiers: [business],
+        subscription_tier_ai_models: [
+          { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
+        ],
+        feature_entitlements: [
+          { id: 'bg', tier_id: 'business', feature_key: 'quote_generation', enabled: true },
+        ],
+      }), 'user', {
+        taskType: 'quote_generation', complexity: 1, organizationId: 'org',
+        aiMode: 'manual', requestedModelId,
+      })).rejects.toThrow('Modèle non autorisé');
+    },
+  );
 
   it.each(['automatic', 'economic', 'performance'] as const)
     ('maintient Pro exclusivement sur Sol en mode %s', async (aiMode) => {

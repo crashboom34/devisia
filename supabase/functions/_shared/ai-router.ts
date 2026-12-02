@@ -190,10 +190,10 @@ function normalizeRequiredCapabilities(value: unknown): string[] {
 }
 
 function requiredCapabilitiesForTask(taskType: AiTaskType, configured: unknown): string[] {
-  return [...new Set([
+  return Array.from(new Set([
     ...(DEFAULT_TASK_CAPABILITIES[taskType] ?? []),
     ...normalizeRequiredCapabilities(configured),
-  ])];
+  ]));
 }
 
 function boundedReasoningEffort(requested: string, maximum?: string): string {

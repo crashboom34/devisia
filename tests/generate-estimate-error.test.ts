@@ -38,4 +38,13 @@ describe('generate-estimate public errors', () => {
       publicCode: 'ai_unavailable',
     });
   });
+
+  it('rend explicites les refus d’admission apparus entre routage et réservation', () => {
+    expect(toSafeGenerateEstimateError(
+      Object.assign(new Error('internal entitlement detail'), { code: 'ai_model_not_entitled' }),
+    )).toMatchObject({ status: 403, publicCode: 'ai_not_entitled' });
+    expect(toSafeGenerateEstimateError(
+      Object.assign(new Error('internal availability detail'), { code: 'ai_model_unavailable' }),
+    )).toMatchObject({ status: 503, publicCode: 'ai_unavailable' });
+  });
 });

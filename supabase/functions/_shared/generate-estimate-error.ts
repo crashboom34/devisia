@@ -48,10 +48,11 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
   if (code === 'context_window_exceeded') {
     return { status: 400, publicMessage: 'Le contenu à analyser est trop volumineux.', logMessage: 'AI context window exceeded' };
   }
-  if (['authentication_error', 'provider_error', 'provider_unavailable', 'model_unavailable', 'timeout'].includes(code)) {
+  if (['authentication_error', 'provider_error', 'provider_unavailable', 'model_unavailable', 'ai_model_unavailable', 'timeout'].includes(code)) {
     return { status: 503, publicMessage: 'Service IA momentanément indisponible.', logMessage: `AI provider unavailable: ${code}`, publicCode: 'ai_unavailable' };
   }
-  if (/non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
+  if (code === 'ai_model_not_entitled'
+      || /non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
     return {
       status: 403,
       publicMessage: 'Cette fonction ou ce modèle IA n’est pas inclus dans votre abonnement.',

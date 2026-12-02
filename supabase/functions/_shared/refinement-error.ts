@@ -34,7 +34,8 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'ai_limit_reached',
     };
   }
-  if (/non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
+  if (code === 'ai_model_not_entitled'
+      || /non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
     return {
       status: 403,
       publicMessage: 'Cette fonction ou ce modèle IA n’est pas inclus dans votre abonnement.',
@@ -43,6 +44,7 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
   }
   if ([
     'authentication_error', 'provider_error', 'provider_unavailable', 'model_unavailable',
+    'ai_model_unavailable',
     'timeout', 'pricing_unverified', 'usage_settlement_failed', 'provider_usage_missing',
   ].includes(code) || /Aucun modèle IA actif|modèles IA .* indisponibles|modèle .* indisponible|capacités requises|effort de raisonnement/i.test(message)) {
     return {
