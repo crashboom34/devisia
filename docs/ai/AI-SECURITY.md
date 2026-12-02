@@ -18,6 +18,14 @@ L’adaptateur envoie `store: false` pour les Responses synchrones. Ce choix lim
 
 OpenRouter dispose de ses propres conditions et de fournisseurs sous-jacents. Une affectation à OpenRouter engage ce chemin de traitement. Les journaux, fichiers de recette et exports CSV doivent suivre la durée de conservation et les habilitations décidées par l’exploitant.
 
+## Vérifications du 2 décembre 2026
+
+La restriction commerciale porte sur l’UUID de l’entrée fournisseur, avec une seconde vérification lors de la réservation SQL. Les règles et préférences reçues du navigateur restent soumises aux habilitations serveur. Les refus d’admission et erreurs de modèle, budget ou quota sont rendus sous forme de codes. Le diagnostic d’échec d’écriture du journal de génération utilise une indication fixe.
+
+La production a encore deux adaptateurs OpenRouter directs et un ancien proxy actif dont le paquet exact est indisponible. Un changement du frontend ou du drapeau d’urgence du nouveau système laisse ces chemins accessibles. La mise en service reste bloquée jusqu’à la fermeture vérifiée des entrées natives et à la disponibilité d’un repli compatible. [Inventaire et décisions par fonction](AI-REPLI-EDGE.md)
+
+Le nom `OPENAI_API_KEY` est présent dans Vercel Preview et Production. Le connecteur a été interrogé sans déchiffrement. Le coffre cible pour les fonctions est Supabase Edge Secrets. Le reçu privé d’identité du 1er décembre ne démontre ni les crédits restants ni la configuration de conservation du projet. Les sorties structurées protègent le format. Les champs de texte et les valeurs métier exigent toujours validation et relecture. Aucune donnée restaurée n’a servi à une requête fournisseur.
+
 ## Contrôles de livraison
 
 Vérifier le refus d’une identité interentreprises, le refus d’une modification par un administrateur ordinaire, l’absence des colonnes sensibles dans la réponse du catalogue, le rejet d’un modèle hors plan, les quotas concurrents et les erreurs réseau ambiguës. Les preuves exécutées et les limites sont consignées dans [le rapport](AI-TEST-REPORT.md).

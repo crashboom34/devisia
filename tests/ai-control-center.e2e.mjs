@@ -311,11 +311,20 @@ try {
   await superPage.getByText('Ajouter une règle', { exact: true }).waitFor();
   assert(await superPage.getByText('Configuration commerciale à vérifier', { exact: true }).count() === 0, 'Valid commercial matrix is reported as incoherent.');
   await superPage.getByRole('tab', { name: 'Abonnements' }).click();
-  for (const plan of ['Starter', 'Business', 'Pro']) {
-    await superPage.getByRole('heading', { name: plan, exact: true }).waitFor();
+  const commercialModels = { Starter: 'GPT-6 Luna', Business: 'GPT-6.1 Terra', Pro: 'GPT-6.2 Sol' };
+  const catalogueModels = [...Object.values(commercialModels), 'GPT-6.2 Astra'];
+  for (const [plan, expected] of Object.entries(commercialModels)) {
+    const card = superPage.getByRole('region', { name: plan, exact: true });
+    await card.getByRole('heading', { name: plan, exact: true }).waitFor();
+    for (const name of catalogueModels) {
+      assert(await card.getByRole('checkbox', { name, exact: true }).isChecked() === (name === expected),
+        `Unexpected entitlement for ${plan} / ${name}.`);
+    }
   }
   await superPage.getByRole('tab', { name: 'Modèles' }).click();
-  await superPage.getByText('Source des métadonnées', { exact: true }).waitFor();
+  const metadataLabels = superPage.getByText('Source des métadonnées', { exact: true });
+  await metadataLabels.first().waitFor();
+  assert(await metadataLabels.count() === 4, 'Expected one metadata source per catalogue model.');
   await superPage.getByRole('tab', { name: 'Consommation' }).click();
   await superPage.getByText('Coût facturé vérifié : indisponible', { exact: true }).waitFor();
   await superPage.getByLabel('Taux manuel : 1 EUR en USD').waitFor();

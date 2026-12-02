@@ -902,7 +902,7 @@ export default function AiControlCenterPage() {
             <SectionHeading title="Droits IA par abonnement" description="Les prix commerciaux restent hors de ce panneau. Les droits sont contrôlés côté serveur." />
             <div className="grid gap-4 lg:grid-cols-3">
               {tiers.map((tier, index) => (
-                <Card key={tier.id}>
+                <Card key={tier.id} role="region" aria-label={tier.display_name}>
                   <CardHeader><CardTitle>{tier.display_name}</CardTitle><CardDescription>{tier.name}</CardDescription></CardHeader>
                   <CardContent className="space-y-4">
                     {(tierWarnings.get(tier.id)?.length ?? 0) > 0 && (

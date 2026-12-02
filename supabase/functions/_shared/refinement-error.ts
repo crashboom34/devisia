@@ -34,7 +34,7 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'ai_limit_reached',
     };
   }
-  if (code === 'ai_model_not_entitled'
+  if (['ai_model_not_entitled', 'ai_feature_not_entitled', 'ai_policy_changed'].includes(code)
       || /non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
     return {
       status: 403,

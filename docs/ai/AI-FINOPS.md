@@ -230,11 +230,13 @@ Les sorties sont cinq fois plus chères que les entrées pour chaque modèle ret
 
 ## 11. Risque Pro et fair-use
 
-| Usage Pro sur un mois | Coût Sol | Part du plafond global 30 USD | Contribution simulée après paiement et IA* |
+| Un auteur Pro, 400 versions admises | Coût Sol | Part de 30 USD | Contribution après paiement et IA* |
 |---|---:|---:|---:|
-| 400 dossiers, aucune régénération | 19,20 USD | 64,0 % | 9,97 € |
-| 400 dossiers, 50 % régénérés | 25,60 USD | 85,3 % | 4,15 € |
-| 400 dossiers, 100 % régénérés | 32,00 USD | 106,7 % | -1,67 € avant blocage |
+| 400 dossiers + 0 régénération | 19,20 USD | 64,0 % | 9,97 € |
+| 267 dossiers + 133 régénérations | 17,072 USD | 56,9 % | 11,90 € |
+| 200 dossiers + 200 régénérations | 16,00 USD | 53,3 % | 12,88 € |
+
+**Demande excédentaire.** Pour un même auteur et un même mois, 400 dossiers plus 200 régénérations demanderaient 600 places et 25,60 USD. Avec 400 régénérations, il faudrait 800 places et 32,00 USD. Ces volumes excèdent le quota existant. Les parts de portefeuille de la section 6 chiffrent la demande avant application des plafonds.
 
 \* Revenu Pro du scénario intensif, avec 30 % d'annuel. Les autres coûts d'exploitation restent exclus.
 
@@ -248,7 +250,7 @@ Un seul Pro intensif peut donc absorber la majorité du budget global et empêch
 - une file d'attente ou un refus explicite lorsque l'enveloppe est atteinte ;
 - une réserve globale de 20 % pour les rapprochements ambigus et incidents.
 
-La table chiffre la demande avant admission. Le compteur SQL par auteur inclut chaque version enregistrée et les places réservées. Avec 400 places, le mix servi par un auteur donne 400 dossiers seuls pour 19,20 USD, 267 dossiers + 133 régénérations pour 17,072 USD, ou 200 + 200 pour 16,00 USD. Ces montants supposent des dossiers complets aux volumes de tokens indiqués. Des affinages indépendants et tentatives facturables sans devis peuvent consommer davantage. Le plafond budgétaire global reste partagé entre entreprises et utilisateurs. Le chiffre de 400 est une limite interne existante. Sa présentation commerciale et son articulation avec « sans limite » doivent être validées avant le lancement. Cette étude ne modifie pas les conditions contractuelles.
+Le compteur SQL par auteur inclut chaque version enregistrée et les places réservées. Avec 400 places, le mix servi par un auteur donne 400 dossiers seuls pour 19,20 USD, 267 dossiers + 133 régénérations pour 17,072 USD, ou 200 + 200 pour 16,00 USD. Ces montants supposent des dossiers complets aux volumes de tokens indiqués. Des affinages indépendants et tentatives facturables sans devis peuvent consommer davantage. Le plafond budgétaire global reste partagé entre entreprises et utilisateurs. Le chiffre de 400 est une limite interne existante. Sa présentation commerciale et son articulation avec « sans limite » doivent être validées avant le lancement. Cette étude ne modifie pas les conditions contractuelles.
 
 ## 12. Garde-fous et décisions de montée en charge
 

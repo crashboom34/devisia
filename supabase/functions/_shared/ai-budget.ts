@@ -90,6 +90,9 @@ export async function reserveAiBudget(supabase: any, params: {
     p_policy_id: params.policyId || null,
     p_ttl_seconds: 300,
   });
+  if (error?.code === '42501' && error.message === 'AI policy mismatch') {
+    throw new AiBudgetError('AI_POLICY_CHANGED');
+  }
   if (error) throw new AiBudgetError('AI_BUDGET_RPC_ERROR');
   if (data?.allowed === false) throw new AiBudgetError(String(data.code || 'AI_BUDGET_DENIED'));
   if (!data?.reservation_id) throw new AiBudgetError('AI_BUDGET_DENIED');

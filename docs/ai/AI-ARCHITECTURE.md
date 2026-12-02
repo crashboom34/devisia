@@ -1,5 +1,11 @@
 # Architecture du centre IA
 
+## Configuration commerciale du 2 décembre 2026
+
+Le routeur résout le plan de l’entreprise puis filtre le registre par les UUID autorisés. La migration `20261202120000` associe ces UUID aux entrées du fournisseur OpenAI. Starter utilise Luna, Business Terra, Pro Sol. Le secours initial est vide pour les trois offres. Un Super Administrateur peut autoriser explicitement Sol sur Business puis l’affecter à une règle compatible. Une modification côté client ne crée aucun droit. Les analyses de plans et le futur assistant demeurent des emplacements de configuration. [Routage et limites](AI-ROUTING.md)
+
+Le routeur exige les sorties structurées pour la classification, l’affinage et la génération, y compris si une règle personnalisée omet cette capacité. PostgreSQL revérifie le droit au modèle lors de la réservation. Quota de devis et budget doivent être admis avant l’envoi. Chaque tentative payante, y compris un secours autorisé, nécessite sa propre admission. L’affinage s’arrête si le modèle requis est indisponible. [Repli Edge](AI-REPLI-EDGE.md)
+
 ## Point de départ vérifié
 
 Le dossier initial sur C: était un dépôt sans commit avec deux entrées non suivies. La branche de travail provient de `crashboom34/devisia@a63e1b84`. La PR 19, fusionnée le 29 septembre 2026 à `503f3d6e`, est un ancêtre de cette référence. Les PR 26 et 27 ont livré puis stabilisé les contrats financiers et la duplication de devis. La PR 30 porte sur la reprise des sauvegardes. Le handoff de production du 29 novembre décrit la phase 1. La phase SQL 2 reste indépendante. [PR 19](https://github.com/crashboom34/devisia/pull/19) · [PR 27](https://github.com/crashboom34/devisia/pull/27) · [PR 30](https://github.com/crashboom34/devisia/pull/30)

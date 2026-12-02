@@ -54,3 +54,16 @@ jobs:
           node tests/ai-control-center.e2e.mjs
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
+      - name: Récupérer le frontend servi le 2 décembre
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a63e1b84fe4d5e2506de3d810a7cc7e3caab7b04
+          path: .rollback-baseline
+          persist-credentials: false
+      - name: Compiler le prédécesseur avec son lockfile
+        working-directory: .rollback-baseline
+        run: |
+          npm ci
+          npm run build
+      - name: Répéter candidat, retour, réouverture sur la même origine locale
+        run: node scripts/release/frontend-rollback.mjs .rollback-baseline .

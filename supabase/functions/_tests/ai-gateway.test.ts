@@ -230,3 +230,22 @@ Deno.test('OpenAI project quota exhaustion stops an otherwise authorized paid fa
   assert(dispatches === 1 && calls.map(([name]) => name).join(',') === 'reserve_ai_budget,finalize_ai_usage', 'unexpected retry or fallback reservation');
   assert(calls[1][1].p_actual_cost_usd_micros === 0, 'a definite pre-inference rejection must settle at zero');
 });
+
+Deno.test('a policy changed after routing rejects admission without dispatch or fallback', async () => {
+  let attempts = 0;
+  let providerCalls = 0;
+  const context = createContext(async () => {
+    attempts++;
+    return { data: null, error: { code: '42501', message: 'AI policy mismatch' } };
+  });
+  let code = '';
+  try {
+    await executeAiRequest(context, { instructions: 'i', input: 'x', maxOutputTokens: 200 }, undefined, async () => {
+      providerCalls++;
+      throw new Error('unexpected dispatch');
+    });
+  } catch (error) {
+    if (error instanceof AiProviderError) code = error.code;
+  }
+  assert(code === 'ai_policy_changed' && attempts === 1 && providerCalls === 0, 'policy change must stop admission');
+});

@@ -324,6 +324,10 @@ export async function selectAiRoute(supabase: any, userId: string, request: AiRo
     all.findIndex((candidate) => candidate.id === model.id) === index
   ).filter((model) => modelSupports(model, requiredCapabilities) && supportsReasoningEffort(model, selectedReasoningEffort));
   if (!candidates.length && mode !== 'manual') throw new Error(`Les modèles IA de la politique ${policy.id} sont indisponibles`);
+  if (mode === 'manual' && tier.ai_allow_manual_model && request.requestedModelId
+      && ![policy.primary_model_id, policy.fallback_model_id].includes(request.requestedModelId)) {
+    throw new Error('Modèle non autorisé pour cette fonctionnalité');
+  }
   const unorderedModels = mode === 'manual'
     ? [await loadManualModel(supabase, tier, request.requestedModelId)]
     : candidates;

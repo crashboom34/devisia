@@ -61,6 +61,15 @@ function fakeDb(tierId = 'pro', adminRole?: 'admin' | 'super_admin', overrides: 
   }};
 }
 
+function commercialDb(tierId: string, overrides: Record<string, any[]>) {
+  const apiIds = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'];
+  return fakeDb(tierId, undefined, {
+    ai_models: models.map((model, index) => ({ ...model, provider: 'openai', model_id: apiIds[index] })),
+    ai_providers: [{ key: 'openai', is_active: true }],
+    ...overrides,
+  });
+}
+
 describe('AI router', () => {
   it.each([[1,'openai/gpt-5.6-luna'],[2,'openai/gpt-5.6-terra'],[3,'openai/gpt-5.6-sol']] as const)
     ('route le Pro selon la complexité %s', async (complexity, expected) => {
@@ -186,12 +195,12 @@ describe('AI router', () => {
     expect(route.models[0].id).toBe('terra');
   });
 
-  it('borne le choix manuel à la liste du plan', async () => {
-    const route = await selectAiRoute(fakeDb(), 'user', {
-      taskType: 'quote_generation', complexity: 3, organizationId: 'org',
-      aiMode: 'manual', requestedModelId: 'luna',
-    });
-    expect(route.models.map(model => model.id)).toEqual(['luna']);
+  it('borne le choix manuel aux modèles autorisés pour la fonctionnalité', async () => {
+    const request = { taskType: 'quote_generation', complexity: 3, organizationId: 'org', aiMode: 'manual' } as const;
+    await expect(selectAiRoute(fakeDb(), 'user', { ...request, requestedModelId: 'luna' }))
+      .rejects.toThrow('Modèle non autorisé pour cette fonctionnalité');
+    const route = await selectAiRoute(fakeDb(), 'user', { ...request, requestedModelId: 'terra' });
+    expect(route.models.map(model => model.id)).toEqual(['terra']);
   });
 
   it('refuse une organisation dont l’utilisateur n’est pas membre', async () => {
@@ -217,7 +226,7 @@ describe('AI router', () => {
         ...tiers.find((tier) => tier.name === 'starter')!,
         ai_allow_manual_model: false,
       };
-      const route = await selectAiRoute(fakeDb('starter', undefined, {
+      const route = await selectAiRoute(commercialDb('starter', {
         subscription_tiers: [commercialStarter],
         plan_ai_policies: [{
           ...policies[0], tier_id: 'starter', primary_model_id: 'luna',
@@ -235,7 +244,7 @@ describe('AI router', () => {
   it('refuse à Starter une préférence manuelle Terra, Sol ou Astra', async () => {
     const starter = { ...tiers.find((tier) => tier.name === 'starter')!, ai_allow_manual_model: false };
     for (const requestedModelId of ['terra', 'sol', 'astra']) {
-      await expect(selectAiRoute(fakeDb('starter', undefined, {
+      await expect(selectAiRoute(commercialDb('starter', {
         subscription_tiers: [starter],
         plan_ai_policies: [],
         subscription_tier_ai_models: [
@@ -254,7 +263,7 @@ describe('AI router', () => {
         ...tiers.find((tier) => tier.name === 'business')!,
         ai_allow_manual_model: true,
       };
-      const route = await selectAiRoute(fakeDb('business', undefined, {
+      const route = await selectAiRoute(commercialDb('business', {
         subscription_tiers: [business],
         plan_ai_policies: [{
           ...policies[0], tier_id: 'business', primary_model_id: 'terra',
@@ -288,13 +297,13 @@ describe('AI router', () => {
         { id: 'bg', tier_id: 'business', feature_key: 'quote_generation', enabled: true },
       ],
     };
-    await expect(selectAiRoute(fakeDb('business', undefined, {
+    await expect(selectAiRoute(commercialDb('business', {
       ...base,
       subscription_tier_ai_models: [
         { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
       ],
     }), 'user', request)).rejects.toThrow('Modèle non autorisé');
-    expect((await selectAiRoute(fakeDb('business', undefined, {
+    expect((await selectAiRoute(commercialDb('business', {
       ...base,
       subscription_tier_ai_models: [
         { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
@@ -303,14 +312,14 @@ describe('AI router', () => {
     }), 'user', request)).models.map((model) => model.id)).toEqual(['sol']);
   });
 
-  it.each(['astra', 'openai/gpt-5.6-astra', 'openrouter/openai/gpt-5.6-terra'])(
+  it.each(['astra', 'openai/gpt-6.2-astra', 'openrouter/openai/gpt-6.1-terra'])(
     'refuse à Business Astra ou un alias fournisseur non admis (%s)',
     async (requestedModelId) => {
       const business = {
         ...tiers.find((tier) => tier.name === 'business')!,
         ai_allow_manual_model: true,
       };
-      await expect(selectAiRoute(fakeDb('business', undefined, {
+      await expect(selectAiRoute(commercialDb('business', {
         subscription_tiers: [business],
         subscription_tier_ai_models: [
           { tier_id: 'business', model_id: 'terra', enabled: true, is_premium: false },
@@ -328,7 +337,7 @@ describe('AI router', () => {
   it.each(['automatic', 'economic', 'performance'] as const)
     ('maintient Pro exclusivement sur Sol en mode %s', async (aiMode) => {
       const pro = { ...tiers.find((tier) => tier.name === 'pro')!, ai_allow_manual_model: false };
-      const route = await selectAiRoute(fakeDb('pro', undefined, {
+      const route = await selectAiRoute(commercialDb('pro', {
         subscription_tiers: [pro],
         plan_ai_policies: [{
           ...policies[0], tier_id: 'pro', primary_model_id: 'sol',
@@ -346,7 +355,7 @@ describe('AI router', () => {
   it('refuse toute sélection manuelle sur la configuration Pro initiale', async () => {
     const pro = { ...tiers.find((tier) => tier.name === 'pro')!, ai_allow_manual_model: false };
     for (const requestedModelId of ['luna', 'terra', 'sol', 'astra', 'other-model']) {
-      await expect(selectAiRoute(fakeDb('pro', undefined, {
+      await expect(selectAiRoute(commercialDb('pro', {
         subscription_tiers: [pro],
         plan_ai_policies: [],
         subscription_tier_ai_models: [
