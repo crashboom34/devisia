@@ -24,7 +24,7 @@ export async function createPlansRequestClient(request: Request): Promise<{ clie
   return { client, user: data.user };
 }
 
-function assertPlansBackendTarget(url: string): void {
+export function assertPlansBackendTarget(url: string): void {
   if (process.env.PLAN_MEASUREMENTS_BACKEND_ENABLED !== 'true') throw new PlansApiError(503, 'Module de qualification désactivé.');
   const host = new URL(url).hostname;
   const projectRef = host.endsWith('.supabase.co') ? host.slice(0, -'.supabase.co'.length) : host;
@@ -36,8 +36,6 @@ function assertPlansBackendTarget(url: string): void {
 
 export function plansApiError(error: unknown): Response {
   if (error instanceof PlansApiError) return Response.json({ error: error.message }, { status: error.status });
-  if (error instanceof Error && ['Commande invalide.', 'Commande inconnue.'].includes(error.message)) return Response.json({ error: error.message }, { status: 400 });
-  if (error instanceof Error && /invalide|refus|requis|dupliqu/i.test(error.message)) return Response.json({ error: error.message }, { status: 422 });
-  console.error('Plans API failure', error instanceof Error ? error.message : 'unknown');
+  console.error('Plans API failure', error instanceof Error ? error.name : 'unknown');
   return Response.json({ error: 'Opération impossible.' }, { status: 500 });
 }

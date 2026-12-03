@@ -8,6 +8,7 @@ import {
   type PlansCommand,
   type SaveMeasurementInput,
 } from './types';
+import { calculateQuantity, type PageCalibration } from './geometry';
 
 const MAX_FILE_NAME_LENGTH = 180;
 const MAX_LABEL_LENGTH = 240;
@@ -82,14 +83,46 @@ function parseMeasurement(value: Record<string, unknown>): SaveMeasurementInput 
 
 function isMeasurementSource(value: unknown): value is MeasurementSource {
   if (!isRecord(value) || !Number.isInteger(value.page) || Number(value.page) < 1 || !Array.isArray(value.normalizedPoints) || value.normalizedPoints.length > 2000) return false;
+  if (value.lot !== undefined && (typeof value.lot !== 'string' || !/^[\p{L}0-9 _'&./-]{1,80}$/u.test(value.lot.trim()))) return false;
   if (!isRecord(value.pageSize) || typeof value.pageSize.width !== 'number' || typeof value.pageSize.height !== 'number' ||
       !Number.isFinite(value.pageSize.width) || !Number.isFinite(value.pageSize.height) || value.pageSize.width <= 0 || value.pageSize.height <= 0 ||
       !['pt', 'px'].includes(String(value.pageSize.unit))) return false;
   if (!value.normalizedPoints.every(point => isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return false;
   if (value.scale !== undefined) {
     if (!isRecord(value.scale) || typeof value.scale.drawingUnits !== 'number' || typeof value.scale.realUnits !== 'number' || value.scale.drawingUnits <= 0 || value.scale.realUnits <= 0 || !['mm', 'cm', 'm'].includes(String(value.scale.unit))) return false;
+    if (!Array.isArray(value.scale.referencePoints) || value.scale.referencePoints.length !== 2 || !value.scale.referencePoints.every(point => isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return false;
   }
   return value.explicitText === undefined || (typeof value.explicitText === 'string' && value.explicitText.length <= 500);
+}
+
+export function verifyGeometricQuantity(input: SaveMeasurementInput): number {
+  if (input.method !== 'geometric') return input.quantity;
+  const scale = input.source.scale;
+  if (!scale) throw new Error('Calibration géométrique requise.');
+  const pageSize = input.source.pageSize;
+  const referenceLength = Math.hypot(
+    (scale.referencePoints[1].x - scale.referencePoints[0].x) * pageSize.width,
+    (scale.referencePoints[1].y - scale.referencePoints[0].y) * pageSize.height,
+  );
+  if (!closeEnough(referenceLength, scale.drawingUnits, 1e-6)) throw new Error('Calibration géométrique incohérente.');
+  const factor = scale.unit === 'mm' ? 0.001 : scale.unit === 'cm' ? 0.01 : 1;
+  const calibration: PageCalibration = {
+    page: input.pageNumber,
+    points: scale.referencePoints,
+    knownDistance: scale.realUnits * factor,
+    unit: 'm',
+    pageSize: { width: pageSize.width, height: pageSize.height },
+  };
+  if ((input.kind === 'length' && input.unit !== 'm') || (input.kind === 'area' && input.unit !== 'm²') || input.kind === 'count') {
+    throw new Error('Unité géométrique invalide.');
+  }
+  const quantity = calculateQuantity(input.kind, input.source.normalizedPoints, calibration);
+  if (!closeEnough(quantity, input.quantity, 1e-5)) throw new Error('La quantité ne correspond pas à la géométrie source.');
+  return quantity;
+}
+
+function closeEnough(actual: number, claimed: number, tolerance: number): boolean {
+  return Number.isFinite(actual) && Number.isFinite(claimed) && Math.abs(actual - claimed) <= Math.max(tolerance, Math.abs(actual) * tolerance);
 }
 
 export interface InspectedPlanFile {

@@ -305,7 +305,7 @@ create or replace function private.audit_plan_measurement()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   insert into public.plan_measurement_audit_log(measurement_id,organization_id,project_id,action,actor_user_id,old_values,new_values)
-  values(new.id,new.organization_id,new.project_id,lower(tg_op),auth.uid(),case when tg_op='UPDATE' then to_jsonb(old) else null end,to_jsonb(new));
+  values(new.id,new.organization_id,new.project_id,lower(tg_op),coalesce(auth.uid(),new.updated_by),case when tg_op='UPDATE' then to_jsonb(old) else null end,to_jsonb(new));
   return new;
 end;
 $$;
@@ -321,13 +321,15 @@ begin
     raise exception 'Validated document source required' using errcode = '23514';
   end if;
   if tg_op='INSERT' then
-    new.created_by := auth.uid(); new.updated_by := auth.uid(); new.created_at := now(); new.updated_at := now();
+    if coalesce(auth.jwt()->>'role','') <> 'service_role' then new.created_by := auth.uid(); new.updated_by := auth.uid(); end if;
+    new.created_at := now(); new.updated_at := now();
   else
     if (new.id,new.organization_id,new.project_id,new.document_version_id,new.created_by,new.created_at)
        is distinct from (old.id,old.organization_id,old.project_id,old.document_version_id,old.created_by,old.created_at) then
       raise exception 'Measurement identity is immutable' using errcode = '55000';
     end if;
-    new.updated_by := auth.uid(); new.updated_at := now();
+    if coalesce(auth.jwt()->>'role','') <> 'service_role' then new.updated_by := auth.uid(); end if;
+    new.updated_at := now();
     if old.status='validated' and row(new.page_number,new.kind,new.label,new.quantity,new.unit,new.method,new.source,new.assumptions)
        is distinct from row(old.page_number,old.kind,old.label,old.quantity,old.unit,old.method,old.source,old.assumptions) then
       if new.status <> 'needs_review' then raise exception 'A corrected validated measurement must be reviewed again' using errcode = '55000'; end if;
@@ -335,8 +337,8 @@ begin
     end if;
   end if;
   if new.status='validated' and (tg_op='INSERT' or old.status <> 'validated') then
-    if not private.is_org_admin(new.organization_id) then raise exception 'An organization administrator must validate measurements' using errcode = '42501'; end if;
-    new.validated_by := auth.uid(); new.validated_at := now();
+    if coalesce(auth.jwt()->>'role','') <> 'service_role' and not private.is_org_admin(new.organization_id) then raise exception 'An organization administrator must validate measurements' using errcode = '42501'; end if;
+    new.validated_by := coalesce(auth.uid(),new.updated_by); new.validated_at := now();
   elsif new.status <> 'validated' then
     new.validated_by := null; new.validated_at := null;
   end if;
@@ -350,6 +352,58 @@ for each row execute function private.guard_plan_measurement();
 drop trigger if exists audit_plan_measurement on public.plan_measurements;
 create trigger audit_plan_measurement after insert or update on public.plan_measurements
 for each row execute function private.audit_plan_measurement();
+
+create or replace function public.save_plan_measurement_service(
+  p_actor_user_id uuid,p_project_id uuid,p_measurement_id uuid,p_document_version_id uuid,p_page_number integer,
+  p_kind text,p_label text,p_quantity numeric,p_unit text,p_method text,p_source jsonb,p_assumptions jsonb
+)
+returns public.plan_measurements language plpgsql security definer set search_path=public,private,pg_temp as $$
+declare
+  v_org uuid; v_measurement public.plan_measurements%rowtype;
+begin
+  if coalesce(auth.jwt()->>'role','') <> 'service_role' then raise exception 'Service role required' using errcode='42501'; end if;
+  if not private.plan_measurement_enabled() then raise exception 'Plans and measurements are disabled' using errcode='55000'; end if;
+  select organization_id into v_org from public.projects where id=p_project_id;
+  if v_org is null or not exists(select 1 from public.organization_members where organization_id=v_org and user_id=p_actor_user_id) then
+    raise exception 'Project access denied' using errcode='42501';
+  end if;
+  if p_measurement_id is null then
+    insert into public.plan_measurements(organization_id,project_id,document_version_id,page_number,kind,label,quantity,unit,method,source,assumptions,status,created_by,updated_by)
+    values(v_org,p_project_id,p_document_version_id,p_page_number,p_kind,btrim(p_label),p_quantity,btrim(p_unit),p_method,p_source,p_assumptions,'needs_review',p_actor_user_id,p_actor_user_id)
+    returning * into v_measurement;
+  else
+    update public.plan_measurements set page_number=p_page_number,kind=p_kind,label=btrim(p_label),quantity=p_quantity,unit=btrim(p_unit),
+      method=p_method,source=p_source,assumptions=p_assumptions,status='needs_review',updated_by=p_actor_user_id
+    where id=p_measurement_id and organization_id=v_org and project_id=p_project_id and document_version_id=p_document_version_id
+    returning * into v_measurement;
+    if v_measurement.id is null then raise exception 'Measurement not found' using errcode='P0002'; end if;
+  end if;
+  return v_measurement;
+end;
+$$;
+
+create or replace function public.validate_plan_measurement_service(p_actor_user_id uuid,p_project_id uuid,p_measurement_id uuid,p_accepted boolean)
+returns public.plan_measurements language plpgsql security definer set search_path=public,private,pg_temp as $$
+declare
+  v_org uuid; v_measurement public.plan_measurements%rowtype;
+begin
+  if coalesce(auth.jwt()->>'role','') <> 'service_role' then raise exception 'Service role required' using errcode='42501'; end if;
+  if not private.plan_measurement_enabled() then raise exception 'Plans and measurements are disabled' using errcode='55000'; end if;
+  select organization_id into v_org from public.projects where id=p_project_id;
+  if v_org is null or not exists(select 1 from public.organization_members where organization_id=v_org and user_id=p_actor_user_id and role in ('owner','admin')) then
+    raise exception 'Project administration required' using errcode='42501';
+  end if;
+  update public.plan_measurements set status=case when p_accepted then 'validated' else 'rejected' end,updated_by=p_actor_user_id
+  where id=p_measurement_id and organization_id=v_org and project_id=p_project_id returning * into v_measurement;
+  if v_measurement.id is null then raise exception 'Measurement not found' using errcode='P0002'; end if;
+  return v_measurement;
+end;
+$$;
+
+revoke all on function public.save_plan_measurement_service(uuid,uuid,uuid,uuid,integer,text,text,numeric,text,text,jsonb,jsonb) from public,anon,authenticated;
+revoke all on function public.validate_plan_measurement_service(uuid,uuid,uuid,boolean) from public,anon,authenticated;
+grant execute on function public.save_plan_measurement_service(uuid,uuid,uuid,uuid,integer,text,text,numeric,text,text,jsonb,jsonb) to service_role;
+grant execute on function public.validate_plan_measurement_service(uuid,uuid,uuid,boolean) to service_role;
 
 create or replace function public.create_plan_quote_proposal(p_project_id uuid,p_measurement_ids uuid[],p_operation_key uuid)
 returns public.plan_quote_proposals language plpgsql security definer set search_path = public, private, pg_temp as $$
@@ -367,10 +421,18 @@ begin
   end if;
   insert into public.plan_quote_proposals(organization_id,project_id,operation_key,created_by)
   values(v_org,p_project_id,p_operation_key,v_user) returning * into v_proposal;
-  insert into public.plan_quote_proposal_items(proposal_id,measurement_id,organization_id,project_id,label,quantity,unit,source)
+  insert into public.plan_quote_proposal_items(proposal_id,measurement_id,organization_id,project_id,label,quantity,unit,category,source)
   select v_proposal.id,m.id,v_org,p_project_id,m.label,m.quantity,m.unit,
-    jsonb_build_object('documentVersionId',m.document_version_id,'page',m.page_number,'method',m.method,'geometry',m.source,'assumptions',m.assumptions)
-  from public.plan_measurements m where m.id=any(p_measurement_ids) order by m.created_at,m.id;
+    coalesce(nullif(btrim(m.source->>'lot'),''),'Autre'),
+    jsonb_build_object(
+      'documentVersionId',m.document_version_id,'documentId',v.document_id,
+      'documentFileName',d.original_file_name,'documentVersion',v.version_number,
+      'page',m.page_number,'method',m.method,'geometry',m.source,'assumptions',m.assumptions
+    )
+  from public.plan_measurements m
+  join public.plan_document_versions v on v.id=m.document_version_id
+  join public.plan_documents d on d.id=v.document_id
+  where m.id=any(p_measurement_ids) order by m.created_at,m.id;
   return v_proposal;
 end;
 $$;
@@ -378,12 +440,12 @@ $$;
 revoke all on function public.create_plan_quote_proposal(uuid,uuid[],uuid) from public, anon;
 grant execute on function public.create_plan_quote_proposal(uuid,uuid[],uuid) to authenticated;
 
-create or replace function public.apply_plan_quote_proposal(p_proposal_id uuid,p_operation_key uuid)
+create or replace function public.apply_plan_quote_proposal(p_project_id uuid,p_proposal_id uuid,p_operation_key uuid)
 returns public.estimates language plpgsql security definer set search_path = public, private, pg_temp as $$
 declare
   v_user uuid := auth.uid(); v_proposal public.plan_quote_proposals%rowtype; v_estimate public.estimates%rowtype; v_categories jsonb;
 begin
-  select * into v_proposal from public.plan_quote_proposals where id=p_proposal_id for update;
+  select * into v_proposal from public.plan_quote_proposals where id=p_proposal_id and project_id=p_project_id for update;
   if v_user is null or v_proposal.id is null or not private.is_org_admin(v_proposal.organization_id) then raise exception 'Proposal administration required' using errcode='42501'; end if;
   if not private.plan_measurement_enabled() then raise exception 'Plans and measurements are disabled' using errcode='55000'; end if;
   if v_proposal.status='applied' then
@@ -394,21 +456,35 @@ begin
   if exists(
     select 1 from public.plan_quote_proposal_items i
     join public.plan_measurements m on m.id=i.measurement_id
+    join public.plan_document_versions v on v.id=m.document_version_id
+    join public.plan_documents d on d.id=v.document_id
     where i.proposal_id=v_proposal.id and (
       m.status <> 'validated' or m.project_id <> v_proposal.project_id or m.organization_id <> v_proposal.organization_id
       or row(m.label,m.quantity,m.unit) is distinct from row(i.label,i.quantity,i.unit)
-      or jsonb_build_object('documentVersionId',m.document_version_id,'page',m.page_number,'method',m.method,'geometry',m.source,'assumptions',m.assumptions) is distinct from i.source
+      or i.category is distinct from coalesce(nullif(btrim(m.source->>'lot'),''),'Autre')
+      or jsonb_build_object(
+        'documentVersionId',m.document_version_id,'documentId',v.document_id,
+        'documentFileName',d.original_file_name,'documentVersion',v.version_number,
+        'page',m.page_number,'method',m.method,'geometry',m.source,'assumptions',m.assumptions
+      ) is distinct from i.source
     )
   ) then raise exception 'Proposal measurements changed and must be regenerated' using errcode='55000'; end if;
-  select jsonb_build_array(jsonb_build_object(
-    'name','Metres valides','description','Quantites validees issues des plans. Prix a completer.',
-    'subtotal_ht',0,'subtotal_tva',0,'subtotal_ttc',0,
-    'items',coalesce(jsonb_agg(jsonb_build_object(
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'name',grouped.category,
+    'description','Quantites validees issues des plans. Prix a completer.',
+    'subtotal_ht',0,'subtotal_tva',0,'subtotal_ttc',0,'items',grouped.items
+  ) order by grouped.category),'[]'::jsonb) into v_categories
+  from (
+    select i.category,jsonb_agg(jsonb_build_object(
+      'cost_line_key',i.measurement_id::text,
+      'reference',concat(i.source->>'documentFileName',' - v',i.source->>'documentVersion',' - p.',i.source->>'page'),
       'poste',i.label,'description','Source tracee dans Plans et Metres','quantity',i.quantity,'unit',i.unit,
       'unit_price_ht',0,'amount_ht',0,'tva_percent',i.vat_percent,'tva_amount',0,'amount_ttc',0,
       'plan_measurement_id',i.measurement_id,'plan_source',i.source
-    ) order by i.id),'[]'::jsonb)
-  )) into v_categories from public.plan_quote_proposal_items i where i.proposal_id=v_proposal.id;
+    ) order by i.id) as items
+    from public.plan_quote_proposal_items i where i.proposal_id=v_proposal.id
+    group by i.category
+  ) grouped;
   insert into public.estimates(project_id,organization_id,user_id,estimate_kind,scenario_type,quote_status,is_active,
     estimate_data,categories,line_items,total_amount,total_ht,total_tva,total_ttc,quote_title,scenario_justification)
   values(v_proposal.project_id,v_proposal.organization_id,v_user,'quote','standard','draft',false,
@@ -421,8 +497,8 @@ begin
 end;
 $$;
 
-revoke all on function public.apply_plan_quote_proposal(uuid,uuid) from public, anon;
-grant execute on function public.apply_plan_quote_proposal(uuid,uuid) to authenticated;
+revoke all on function public.apply_plan_quote_proposal(uuid,uuid,uuid) from public, anon;
+grant execute on function public.apply_plan_quote_proposal(uuid,uuid,uuid) to authenticated;
 
 create or replace function private.prevent_unpriced_plan_quote_progression()
 returns trigger language plpgsql set search_path = public, pg_temp as $$
@@ -483,49 +559,44 @@ revoke all on public.plan_documents,public.plan_document_versions,public.plan_me
   public.plan_quote_proposals,public.plan_quote_proposal_items from public,anon;
 grant select on public.plan_documents,public.plan_document_versions,public.plan_measurements,public.plan_measurement_audit_log,
   public.plan_quote_proposals,public.plan_quote_proposal_items to authenticated;
-grant insert,update on public.plan_measurements to authenticated;
+revoke insert,update,delete on public.plan_measurements from authenticated;
 grant select on public.plan_documents,public.plan_document_versions,public.plan_measurements,public.plan_measurement_audit_log,
   public.plan_quote_proposals,public.plan_quote_proposal_items to service_role;
 
+do $$
+begin
+  if (select count(*) from information_schema.columns
+      where table_schema='storage' and table_name='buckets'
+        and column_name in ('public','file_size_limit','allowed_mime_types')) <> 3 then
+    raise exception 'Storage schema lacks private bucket upload limits; upgrade Storage before installing project-plans'
+      using errcode='55000';
+  end if;
+end;
+$$;
+
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('project-plans','project-plans',false,20971520,array['application/pdf','image/png','image/jpeg']::text[])
-on conflict (id) do nothing;
+on conflict (id) do update set public=false,file_size_limit=excluded.file_size_limit,allowed_mime_types=excluded.allowed_mime_types;
 
 do $$
 begin
+  if not exists(
+    select 1 from pg_class target
+    join pg_namespace namespace on namespace.oid=target.relnamespace
+    where namespace.nspname='storage' and target.relname='objects' and target.relrowsecurity
+  ) then raise exception 'RLS must be enabled on storage.objects before installing project-plans' using errcode='55000'; end if;
   if exists(
     select 1 from pg_policy policy
     join pg_class target on target.oid=policy.polrelid
     join pg_namespace namespace on namespace.oid=target.relnamespace
     where namespace.nspname='storage' and target.relname='objects'
-      and policy.polname not in ('Members read validated project plans','Uploaders insert quarantined project plans','Uploaders remove quarantined project plans')
-      and (policy.polroles='{0}'::oid[] or (select oid from pg_roles where rolname='authenticated')=any(policy.polroles))
-      and position('bucket_id' in coalesce(pg_get_expr(policy.polqual,policy.polrelid),'')||coalesce(pg_get_expr(policy.polwithcheck,policy.polrelid),''))=0
-  ) then raise exception 'Unscoped authenticated storage policy must be reviewed before installing project-plans' using errcode='55000'; end if;
+      and (policy.polroles='{0}'::oid[]
+        or (select oid from pg_roles where rolname='authenticated')=any(policy.polroles)
+        or (select oid from pg_roles where rolname='anon')=any(policy.polroles))
+  ) then raise exception 'Client storage policies require an independent review before installing service-only project-plans' using errcode='55000'; end if;
 end;
 $$;
 
-drop policy if exists "Members read validated project plans" on storage.objects;
-drop policy if exists "Uploaders insert quarantined project plans" on storage.objects;
-drop policy if exists "Uploaders remove quarantined project plans" on storage.objects;
-create policy "Members read validated project plans" on storage.objects for select to authenticated using (
-  bucket_id='project-plans' and private.plan_measurement_enabled() and exists(
-    select 1 from public.plan_document_versions v where v.storage_path=name and v.deleted_at is null
-      and private.is_org_member(v.organization_id)
-      and (v.validation_status='validated' or v.created_by=auth.uid() or private.is_org_admin(v.organization_id))
-  )
-);
-create policy "Uploaders insert quarantined project plans" on storage.objects for insert to authenticated with check (
-  bucket_id='project-plans' and private.plan_measurement_enabled() and exists(
-    select 1 from public.plan_document_versions v where v.storage_path=name and v.validation_status='quarantined'
-      and v.deleted_at is null and v.created_by=auth.uid() and private.is_org_member(v.organization_id)
-  )
-);
-create policy "Uploaders remove quarantined project plans" on storage.objects for delete to authenticated using (
-  bucket_id='project-plans' and private.plan_measurement_enabled() and exists(
-    select 1 from public.plan_document_versions v where v.storage_path=name and (
-      (v.validation_status='quarantined' and v.deleted_at is null and v.created_by=auth.uid())
-      or (v.deleted_at is not null and private.is_org_admin(v.organization_id))
-    )
-  )
-);
+-- No authenticated policy is installed on this bucket. Storage access is
+-- service-only through JWT-scoped Edge functions, so the application migration
+-- does not require ownership of storage.objects (owned by supabase_storage_admin).

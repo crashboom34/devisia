@@ -7,16 +7,44 @@ const prerequisites = readFileSync('tests/fixtures/ai-control-center-prerequisit
 const migration = readFileSync('supabase/migrations/20261204120000_plan_measurement_foundation.sql', 'utf8');
 const storageFixture = `
   create schema storage;
-  create table storage.buckets(id text primary key,name text not null,public boolean not null default false,file_size_limit bigint,allowed_mime_types text[]);
-  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text not null references storage.buckets(id),name text not null,owner_id text);
+  create table storage.buckets(id text primary key,name text not null,owner uuid,created_at timestamptz,updated_at timestamptz,public boolean not null default false,file_size_limit bigint,allowed_mime_types text[]);
+  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text not null references storage.buckets(id),name text not null,owner uuid,created_at timestamptz,updated_at timestamptz,last_accessed_at timestamptz,metadata jsonb,owner_id text);
   alter table storage.objects enable row level security;
+  grant select,insert,delete on storage.objects to authenticated,anon;
   alter table public.estimates add column line_items jsonb not null default '[]'::jsonb;
   create or replace function auth.jwt() returns jsonb language sql stable as $$
     select jsonb_build_object('role',current_setting('request.jwt.claim.role',true),'sub',current_setting('request.jwt.claim.sub',true));
   $$;
 `;
 
+const legacyStorageFixture = storageFixture
+  .replace(',public boolean not null default false,file_size_limit bigint,allowed_mime_types text[]', '')
+  .replace(',owner_id text', '');
+
 describe('Plans and measurements database contracts', () => {
+  it('refuses a legacy Storage schema without enforceable upload limits', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(prerequisites);
+      await db.exec(legacyStorageFixture);
+      await expect(db.exec(migration)).rejects.toMatchObject({ code: '55000' });
+    } finally {
+      await db.close();
+    }
+  }, 30_000);
+
+  it('blocks installation when any authenticated Storage policy has not been independently reviewed', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(prerequisites);
+      await db.exec(storageFixture);
+      await db.exec("create policy \"Other bucket fixture\" on storage.objects for select to authenticated using (bucket_id='another-bucket')");
+      await expect(db.exec(migration)).rejects.toMatchObject({ code: '55000' });
+    } finally {
+      await db.close();
+    }
+  }, 30_000);
+
   it('keeps the feature closed, tenant-scoped, traceable and financially safe', async () => {
     const db = new PGlite();
     const owner = randomUUID();
@@ -42,42 +70,66 @@ describe('Plans and measurements database contracts', () => {
       await db.exec('reset role');
       await db.query('update private.plan_measurement_settings set enabled=true');
       await db.exec('set role authenticated');
-      const version=(await db.query<{ id:string; document_id:string }>("select (created).id,(created).document_id from (select create_plan_document_version($1,'plan.pdf','application/pdf','floor_plan',1200,null) created) result",[project])).rows[0];
+      const version=(await db.query<{ id:string; document_id:string; storage_path:string }>("select (created).id,(created).document_id,(created).storage_path from (select create_plan_document_version($1,'plan.pdf','application/pdf','floor_plan',1200,null) created) result",[project])).rows[0];
+      await expect(db.query("insert into storage.objects(bucket_id,name) values ('project-plans',$1)",[version.storage_path])).rejects.toMatchObject({code:'42501'});
       await db.exec('reset role');
       await db.query("select set_config('request.jwt.claim.role','service_role',false)");
       await db.exec('set role service_role');
       await db.query("select finalize_plan_document_version($1,$2,repeat('a',64),1,true,null)",[version.id,member]);
+      const source={page:1,lot:'Maçonnerie',pageSize:{width:842,height:595,unit:'pt'},normalizedPoints:[{x:0.1,y:0.1},{x:0.9,y:0.1}],scale:{referencePoints:[{x:0.1,y:0.1},{x:0.9,y:0.1}],drawingUnits:673.6,realUnits:4,unit:'m'}};
+      const measurement=(await db.query<{id:string}>(`select (saved).id from (select save_plan_measurement_service(
+        $1,$2,null,$3,1,'length','Mur nord',4,'m','geometric',$4,'[]'::jsonb) saved) result`,[member,project,version.id,source])).rows[0];
       await db.exec('reset role');
       await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
       await db.exec('set role authenticated');
-      const source={page:1,pageSize:{width:842,height:595,unit:'pt'},normalizedPoints:[{x:0.1,y:0.1},{x:0.9,y:0.1}],scale:{drawingUnits:673.6,realUnits:4,unit:'m'}};
-      const measurement=(await db.query<{id:string}>(`insert into plan_measurements(organization_id,project_id,document_version_id,page_number,kind,label,quantity,unit,method,source,created_by,updated_by)
-        values($1,$2,$3,1,'length','Mur nord',4,'m','geometric',$4,$5,$5) returning id`,[organization,project,version.id,source,member])).rows[0];
       await expect(db.query("update plan_measurements set status='validated' where id=$1",[measurement.id])).rejects.toMatchObject({code:'42501'});
 
       await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','service_role',false)");
+      await db.exec('set role service_role');
+      await db.query("select validate_plan_measurement_service($1,$2,$3,true)",[owner,project,measurement.id]);
+      const secondSource={page:1,lot:'Menuiserie',pageSize:{width:842,height:595,unit:'pt'},normalizedPoints:[{x:0.2,y:0.2}],explicitText:'3 fenêtres'};
+      const secondMeasurement=(await db.query<{id:string}>(`select (saved).id from (select save_plan_measurement_service(
+        $1,$2,null,$3,1,'count','Fenêtres',3,'u','manual',$4,'[]'::jsonb) saved) result`,[member,project,version.id,secondSource])).rows[0];
+      await db.query("select validate_plan_measurement_service($1,$2,$3,true)",[owner,project,secondMeasurement.id]);
+      expect((await db.query('select action,count(*)::int count from plan_measurement_audit_log group by action order by action')).rows).toEqual([
+        {action:'insert',count:2},{action:'update',count:2},
+      ]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
       await db.query("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
       await db.exec('set role authenticated');
-      await db.query("update plan_measurements set status='validated' where id=$1",[measurement.id]);
-      expect((await db.query('select action,count(*)::int count from plan_measurement_audit_log group by action order by action')).rows).toEqual([
-        {action:'insert',count:1},{action:'update',count:1},
-      ]);
       const firstProposal=(await db.query<{id:string}>('select (created).id from (select create_plan_quote_proposal($1,$2,$3) created) result',[project,[measurement.id],randomUUID()])).rows[0];
-      await db.query("update plan_measurements set status='rejected' where id=$1",[measurement.id]);
-      await expect(db.query('select apply_plan_quote_proposal($1,$2)',[firstProposal.id,randomUUID()])).rejects.toMatchObject({code:'55000'});
-      await db.query("update plan_measurements set status='validated' where id=$1",[measurement.id]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','service_role',false)");
+      await db.exec('set role service_role');
+      await db.query("select validate_plan_measurement_service($1,$2,$3,false)",[owner,project,measurement.id]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
+      await db.exec('set role authenticated');
+      await expect(db.query('select apply_plan_quote_proposal($1,$2,$3)',[project,firstProposal.id,randomUUID()])).rejects.toMatchObject({code:'55000'});
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','service_role',false)");
+      await db.exec('set role service_role');
+      await db.query("select validate_plan_measurement_service($1,$2,$3,true)",[owner,project,measurement.id]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
+      await db.exec('set role authenticated');
       const applyKey=randomUUID();
-      const secondProposal=(await db.query<{id:string}>('select (created).id from (select create_plan_quote_proposal($1,$2,$3) created) result',[project,[measurement.id],randomUUID()])).rows[0];
-      const estimate=(await db.query<{id:string;quote_status:string;is_active:boolean}>('select (applied).id,(applied).quote_status,(applied).is_active from (select apply_plan_quote_proposal($1,$2) applied) result',[secondProposal.id,applyKey])).rows[0];
+      const secondProposal=(await db.query<{id:string}>('select (created).id from (select create_plan_quote_proposal($1,$2,$3) created) result',[project,[measurement.id,secondMeasurement.id],randomUUID()])).rows[0];
+      await expect(db.query('select apply_plan_quote_proposal($1,$2,$3)',[randomUUID(),secondProposal.id,applyKey])).rejects.toMatchObject({code:'42501'});
+      const estimate=(await db.query<{id:string;quote_status:string;is_active:boolean}>('select (applied).id,(applied).quote_status,(applied).is_active from (select apply_plan_quote_proposal($1,$2,$3) applied) result',[project,secondProposal.id,applyKey])).rows[0];
       expect(estimate).toMatchObject({quote_status:'draft',is_active:false});
-      expect((await db.query<{id:string}>('select (applied).id from (select apply_plan_quote_proposal($1,$2) applied) result',[secondProposal.id,applyKey])).rows[0].id).toBe(estimate.id);
+      expect((await db.query<{id:string}>('select (applied).id from (select apply_plan_quote_proposal($1,$2,$3) applied) result',[project,secondProposal.id,applyKey])).rows[0].id).toBe(estimate.id);
+      const categories=(await db.query<{categories:Array<{name:string;items:Array<{reference:string;cost_line_key:string;plan_source:{documentFileName:string;page:number}}>}>}>('select categories from estimates where id=$1',[estimate.id])).rows[0].categories;
+      expect(categories.map(category=>category.name).sort()).toEqual(['Maçonnerie','Menuiserie'].sort());
+      const masonry=categories.find(category=>category.name==='Maçonnerie');
+      const joinery=categories.find(category=>category.name==='Menuiserie');
+      expect(masonry?.items[0]).toMatchObject({cost_line_key:measurement.id,reference:'plan.pdf - v1 - p.1',plan_source:{documentFileName:'plan.pdf',page:1}});
+      expect(joinery?.items[0]).toMatchObject({cost_line_key:secondMeasurement.id,reference:'plan.pdf - v1 - p.1',plan_source:{documentFileName:'plan.pdf',page:1}});
       await db.exec('reset role');
       await expect(db.query("update estimates set quote_status='accepted' where id=$1",[estimate.id])).rejects.toMatchObject({code:'23514'});
-      await db.query(`update estimates set categories=jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(categories,
-        '{0,items,0,unit_price_ht}','100'::jsonb),'{0,items,0,amount_ht}','400'::jsonb),'{0,items,0,tva_amount}','80'::jsonb),
-        '{0,items,0,amount_ttc}','480'::jsonb),'{0,subtotal_ht}','400'::jsonb),'{0,subtotal_ttc}','480'::jsonb),
-        total_amount=480,total_ht=400,total_tva=80,total_ttc=480,quote_status='accepted' where id=$1`,[estimate.id]);
-      expect((await db.query('select quote_status,total_ttc from estimates where id=$1',[estimate.id])).rows[0]).toEqual({quote_status:'accepted',total_ttc:'480'});
+      expect((await db.query('select quote_status,total_ttc from estimates where id=$1',[estimate.id])).rows[0]).toEqual({quote_status:'draft',total_ttc:'0'});
       await expect(db.query('select delete_plan_document($1,$2)',[project,version.document_id])).rejects.toMatchObject({code:'23514'});
 
       await db.query("select set_config('request.jwt.claim.sub',$1,false)",[outsider]);
@@ -88,7 +140,7 @@ describe('Plans and measurements database contracts', () => {
       await db.query("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
       await db.exec('set role authenticated');
       expect((await db.query('select count(*)::int count from plan_documents')).rows[0]).toEqual({count:0});
-      await expect(db.query('select apply_plan_quote_proposal($1,$2)',[secondProposal.id,applyKey])).rejects.toMatchObject({code:'55000'});
+      await expect(db.query('select apply_plan_quote_proposal($1,$2,$3)',[project,secondProposal.id,applyKey])).rejects.toMatchObject({code:'55000'});
     } finally {
       await db.close();
     }

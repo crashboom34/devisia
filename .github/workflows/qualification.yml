@@ -37,8 +37,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,validate-plan-upload,generate-estimate,refine-project,regenerate-estimate}/index.ts
-      - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env supabase/functions/_tests/
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,validate-plan-upload,manage-plan-measurement,manage-plan-storage,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env --allow-read=public/plans-corpus supabase/functions/_tests/
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"
       - run: npm run build
@@ -52,6 +52,12 @@ jobs:
           node "$PLAYWRIGHT_PATH/cli.js" install --with-deps chromium
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
           node tests/ai-control-center.e2e.mjs
+          npx --no-install next start -H 127.0.0.1 -p 3113 > "$RUNNER_TEMP/plans-next.log" 2>&1 &
+          next_pid=$!
+          trap 'kill "$next_pid" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused --fail --silent --output /dev/null http://127.0.0.1:3113/demo/plans
+          node tests/plans-preview.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
+          node tests/plans-corpus.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend servi le 2 décembre
