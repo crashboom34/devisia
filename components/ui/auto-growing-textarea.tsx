@@ -13,7 +13,9 @@ const AutoGrowingTextarea = React.forwardRef<HTMLTextAreaElement, React.Componen
       const element = internalRef.current;
       if (!element) return;
       element.style.height = 'auto';
-      element.style.height = `${element.scrollHeight}px`;
+      const style = window.getComputedStyle(element);
+      const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+      element.style.height = `${element.scrollHeight + borders}px`;
     }, []);
 
     React.useLayoutEffect(resize, [resize, value]);
