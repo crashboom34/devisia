@@ -40,6 +40,7 @@ import {
   type PageCalibration,
 } from '@/lib/plans-metres/geometry';
 import { openPdfPreview, type PdfPagePreview } from '@/lib/plans-metres/pdf';
+import PlanAnalysisHistory from './PlanAnalysisHistory';
 import { readPlanDimensions } from '@/lib/plans-metres/dimensions';
 import {
   createPlanQuoteProposal,
@@ -137,7 +138,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [measurements, setMeasurements] = useState<WorkspaceMeasurement[]>([]);
   const [selectedMeasurementId, setSelectedMeasurementId] = useState<string>();
   const [pageText, setPageText] = useState<string[]>([]);
-  const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string }>; questions: string[] }>();
+  const [selectedExcerptIndices, setSelectedExcerptIndices] = useState<Set<number>>(new Set());
+  const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string; sourceText: string }>; questions: string[] }>();
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string>();
   const [proposalCreated, setProposalCreated] = useState(false);
@@ -156,8 +158,13 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const imageUrlRef = useRef<string | undefined>(undefined);
   const proposalOperationKeyRef = useRef<string | undefined>(undefined);
   const applyOperationKeyRef = useRef<string | undefined>(undefined);
+  const analysisRequestRef = useRef(0);
 
   const selectedDocument = documents.find((document) => document.versionId === selectedDocumentId);
+  const selectedFile = selectedDocument?.file;
+  const selectedPreviewUrl = selectedDocument?.previewUrl;
+  const selectedVersionId = selectedDocument?.versionId;
+  const selectedName = selectedDocument?.name;
   const pageKey = selectedDocument ? `${selectedDocument.versionId}:${page}` : '';
   const calibration = pageKey ? calibrations[pageKey] : undefined;
   const selectedMeasurement = measurements.find((measurement) => measurement.id === selectedMeasurementId);
@@ -186,7 +193,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         error: version.rejectionReason ?? undefined,
         previewUrl: version.previewUrl,
       })));
-      setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: 'À classer' })));
+      setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
       const first = snapshot.documents.find((version) => version.validationStatus === 'validated');
       if (first) setSelectedDocumentId(first.id);
     }).catch((error) => {
@@ -272,7 +279,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   useEffect(() => {
     if (mode !== 'demo' || !initialSampleUrl || documents.length) return;
     let active = true;
-    void fetch(initialSampleUrl, { credentials: 'omit', cache: 'force-cache' })
+    void fetch(initialSampleUrl, { credentials: 'same-origin', cache: 'force-cache' })
       .then(async (response) => {
         if (!response.ok) throw new Error('Échantillon indisponible');
         const blob = await response.blob();
@@ -290,19 +297,28 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setTool('select');
     setAnalysis(undefined);
     setAnalysisError(undefined);
+    setAnalyzing(false);
+    analysisRequestRef.current += 1;
   }, [selectedDocumentId]);
 
   useEffect(() => {
-    if (!selectedDocument || !canvasRef.current) return;
-    if (!selectedDocument.file.size && selectedDocument.previewUrl) {
+    setAnalysis(undefined);
+    setAnalysisError(undefined);
+    setAnalyzing(false);
+    analysisRequestRef.current += 1;
+  }, [page]);
+
+  useEffect(() => {
+    if (!selectedFile || !selectedVersionId || !canvasRef.current) return;
+    if (!selectedFile.size && selectedPreviewUrl) {
       let active = true;
       setLoadingPage(true);
-      void fetch(selectedDocument.previewUrl, { credentials: 'omit', cache: 'no-store' }).then(async (response) => {
+      void fetch(selectedPreviewUrl, { credentials: 'omit', cache: 'no-store' }).then(async (response) => {
         if (!response.ok) throw new Error('Aperçu temporaire expiré. Rechargez la page.');
         const blob = await response.blob();
         if (!active) return;
-        setDocuments((current) => current.map((document) => document.versionId === selectedDocument.versionId
-          ? { ...document, file: new File([blob], document.name, { type: blob.type || document.file.type }) }
+        setDocuments((current) => current.map((document) => document.versionId === selectedVersionId
+          ? { ...document, file: new File([blob], selectedName || document.name, { type: blob.type || selectedFile.type }) }
           : document));
       }).catch((error) => active && setNotice(error instanceof Error ? error.message : "L'aperçu ne peut pas être chargé."))
         .finally(() => active && setLoadingPage(false));
@@ -318,21 +334,21 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     void clearPreviewResources().then(async () => {
       if (!active) return;
       try {
-        if (selectedDocument.file.type === 'application/pdf') {
-          const preview = await openPdfPreview(await selectedDocument.file.arrayBuffer());
+        if (selectedFile.type === 'application/pdf') {
+          const preview = await openPdfPreview(await selectedFile.arrayBuffer());
           if (!active) {
             await preview.destroy();
             return;
           }
           pdfRef.current = preview;
           setDocuments((current) => current.map((document) =>
-            document.versionId === selectedDocument.versionId && document.pageCount !== preview.pageCount
+            document.versionId === selectedVersionId && document.pageCount !== preview.pageCount
               ? { ...document, pageCount: preview.pageCount }
               : document));
           const excerpts = await preview.renderPage(Math.min(page, preview.pageCount), canvas);
           if (active) setPageText(excerpts);
         } else {
-          const url = URL.createObjectURL(selectedDocument.file);
+          const url = URL.createObjectURL(selectedFile);
           imageUrlRef.current = url;
           const image = new Image();
           image.onload = () => {
@@ -353,13 +369,13 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       } catch (error) {
         if (active) setNotice(error instanceof Error ? error.message : "Le document ne peut pas être lu.");
       } finally {
-        if (active && selectedDocument.file.type === 'application/pdf') setLoadingPage(false);
+        if (active && selectedFile.type === 'application/pdf') setLoadingPage(false);
       }
     });
     return () => {
       active = false;
     };
-  }, [clearPreviewResources, page, selectedDocument?.file, selectedDocument?.previewUrl, selectedDocument?.versionId]);
+  }, [clearPreviewResources, page, selectedFile, selectedName, selectedPreviewUrl, selectedVersionId]);
 
   useEffect(() => () => { void clearPreviewResources(); }, [clearPreviewResources]);
 
@@ -368,6 +384,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         measurement.documentVersionId === selectedDocument.versionId && measurement.pageNumber === page)
     : [], [measurements, page, selectedDocument]);
   const dimensionRead = useMemo(() => readPlanDimensions(pageText), [pageText]);
+
+  useEffect(() => {
+    setSelectedExcerptIndices(new Set(dimensionRead.candidates.map((candidate) => candidate.excerptIndex)));
+  }, [dimensionRead]);
 
   async function removeDocument(document: LocalPlanDocument) {
     if (mode === 'project') {
@@ -445,6 +465,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         method,
         source: {
           page,
+          lot: lot.trim() || 'Autre',
           normalizedPoints: draftPoints,
           pageSize: {
             width: canvasRef.current?.width || 1,
@@ -452,9 +473,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             unit: 'px',
           },
           scale: calibration ? {
+            referencePoints: calibration.points,
             drawingUnits: Math.hypot(
-              calibration.points[1].x - calibration.points[0].x,
-              calibration.points[1].y - calibration.points[0].y,
+              (calibration.points[1].x - calibration.points[0].x) * calibration.pageSize.width,
+              (calibration.points[1].y - calibration.points[0].y) * calibration.pageSize.height,
             ),
             realUnits: calibration.knownDistance,
             unit: 'm',
@@ -480,7 +502,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             assumptions: measurement.assumptions,
           })).measurement
         : measurement;
-      const workspaceMeasurement = { ...persisted, lot: measurement.lot };
+      const workspaceMeasurement = { ...persisted, lot: persisted.source.lot || measurement.lot };
       setMeasurements((current) => [...current, workspaceMeasurement]);
       setSelectedMeasurementId(workspaceMeasurement.id);
       setDraftPoints([]);
@@ -503,6 +525,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         : { ...currentMeasurement, status: 'validated' as const, validatedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       setMeasurements((current) => current.map((measurement) => measurement.id === id ? { ...persisted, lot: measurement.lot } : measurement));
       setProposalCreated(false);
+      setNotice('Métré validé.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'La validation a échoué.');
     } finally {
@@ -526,6 +549,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         status: 'needs_review' as const,
         validatedAt: null,
         assumptions: [...selectedMeasurement.assumptions, 'Quantité corrigée manuellement par un utilisateur.'],
+        source: { ...selectedMeasurement.source, lot: selectedMeasurement.lot },
         updatedAt: new Date().toISOString(),
       };
       const persisted = mode === 'project'
@@ -542,7 +566,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             assumptions: corrected.assumptions,
           })).measurement
         : corrected;
-      setMeasurements((current) => current.map((measurement) => measurement.id === corrected.id ? { ...persisted, lot: measurement.lot } : measurement));
+      setMeasurements((current) => current.map((measurement) => measurement.id === corrected.id ? { ...persisted, lot: persisted.source.lot || measurement.lot } : measurement));
       setProposalCreated(false);
       setProposalId(undefined);
       setDraftEstimateId(undefined);
@@ -570,6 +594,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       method: 'explicit_dimension',
       source: {
         page,
+        lot: lot.trim() || 'Autre',
         pageSize: { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' },
         normalizedPoints: [],
         explicitText: candidate.text,
@@ -595,7 +620,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             assumptions: measurement.assumptions,
           })).measurement
         : measurement;
-      setMeasurements((current) => [...current, { ...persisted, lot: measurement.lot }]);
+      setMeasurements((current) => [...current, { ...persisted, lot: persisted.source.lot || measurement.lot }]);
       setNotice('Cote ajoutée comme proposition à vérifier.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "La cote n'a pas pu être ajoutée.");
@@ -616,6 +641,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         setProposalId('demo-proposal');
       }
       setProposalCreated(true);
+      setNotice(undefined);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "La proposition n'a pas pu être créée.");
     } finally {
@@ -634,6 +660,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       } else {
         setDraftEstimateId('demo-draft');
       }
+      setNotice(undefined);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Le brouillon n'a pas pu être créé.");
     } finally {
@@ -642,7 +669,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function analyzeTextExcerpts() {
-    if (!selectedDocument || !pageText.length || mode === 'demo') return;
+    if (!selectedDocument || !selectedExcerptIndices.size || mode === 'demo') return;
+    const requestId = analysisRequestRef.current + 1;
+    analysisRequestRef.current = requestId;
+    const submittedExcerpts = pageText
+      .map((text, index) => ({ text, index }))
+      .filter(({ index }) => selectedExcerptIndices.has(index))
+      .slice(0, 32)
+      .map(({ text }) => text.slice(0, 160));
     setAnalyzing(true);
     setAnalysisError(undefined);
     try {
@@ -651,18 +685,22 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           projectId,
           versionId: selectedDocument.versionId,
           page,
-          excerpts: pageText.slice(0, 32).map((excerpt) => excerpt.slice(0, 160)),
+          excerpts: submittedExcerpts,
         },
       });
       if (error) throw error;
+      if (analysisRequestRef.current !== requestId) return;
       setAnalysis({
-        observations: Array.isArray(data?.observations) ? data.observations : [],
+        observations: Array.isArray(data?.observations) ? data.observations.map((observation: { excerpt: number; label: string }) => ({
+          ...observation,
+          sourceText: submittedExcerpts[observation.excerpt] ?? 'Extrait source indisponible',
+        })) : [],
         questions: Array.isArray(data?.questions) ? data.questions : [],
       });
     } catch {
-      setAnalysisError("L'analyse n'a pas abouti. Aucun métré n'a été modifié.");
+      if (analysisRequestRef.current === requestId) setAnalysisError("L'analyse n'a pas abouti. Aucun métré n'a été modifié.");
     } finally {
-      setAnalyzing(false);
+      if (analysisRequestRef.current === requestId) setAnalyzing(false);
     }
   }
 
@@ -791,7 +829,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 <ToolButton active={tool === 'count'} onClick={() => { setTool('count'); setDraftPoints([]); }} icon={Plus}>Compter</ToolButton>
               </div>
 
-              <div className="relative min-h-[420px] overflow-auto bg-slate-950 p-3 sm:p-5">
+              <div className="relative min-h-[260px] overflow-auto bg-slate-950 p-3 sm:min-h-[420px] sm:p-5">
                 {loadingPage && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70"><Loader2 className="h-7 w-7 animate-spin text-cyan-300" /></div>}
                 <div className={cn('relative mx-auto w-fit max-w-full select-none bg-white shadow-2xl', tool !== 'select' && 'cursor-crosshair')}
                   onClick={handleCanvasClick} data-testid="plan-canvas">
@@ -829,17 +867,22 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             <Card className="border-slate-800 bg-brand-darkCard">
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Lecture documentaire</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                {pageText.length ? <div className="max-h-32 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400">{pageText.slice(0, 8).map((text, index) => <p key={index}>{text}</p>)}</div> : <p className="text-sm text-slate-400">Aucun texte vectoriel lu sur cette page. Les scans restent mesurables manuellement.</p>}
-                <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !pageText.length || analyzing} onClick={() => void analyzeTextExcerpts()}>
+                {pageText.length ? <fieldset className="max-h-40 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400"><legend className="sr-only">Extraits à transmettre à l’analyse</legend>{pageText.slice(0, 32).map((text, index) => <label key={index} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-slate-800"><input type="checkbox" className="mt-0.5" checked={selectedExcerptIndices.has(index)} onChange={(event) => setSelectedExcerptIndices((current) => {
+                  const next = new Set(current);
+                  if (event.target.checked) next.add(index); else next.delete(index);
+                  return next;
+                })} /><span>{text}</span></label>)}</fieldset> : <p className="text-sm text-slate-400">Aucun texte vectoriel lu sur cette page. Les scans restent mesurables manuellement.</p>}
+                <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !selectedExcerptIndices.size || analyzing} onClick={() => void analyzeTextExcerpts()}>
                   {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                   Analyser le texte sélectionné
                 </Button>
                 <p className="text-xs text-slate-500">Envoi explicite des extraits affichés. L’IA décrit des indices et ne crée aucune quantité.</p>
                 {analysisError && <p className="text-xs text-red-300">{analysisError}</p>}
                 {analysis && <div className="space-y-2 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
-                  {analysis.observations.map((observation, index) => <p key={index}>• {observation.label}</p>)}
+                  {analysis.observations.map((observation, index) => <div key={index} className="rounded border border-cyan-500/20 p-2"><p>• {observation.label}</p><p className="mt-1 text-slate-500">Source : {observation.sourceText}</p></div>)}
                   {analysis.questions.map((question, index) => <p className="text-amber-200" key={`q-${index}`}>À confirmer : {question}</p>)}
                 </div>}
+                {mode === 'project' && <PlanAnalysisHistory projectId={projectId} versionId={selectedDocument.versionId} revision={analysis} />}
                 {dimensionRead.candidates.length > 0 && <div className="space-y-2 border-t border-slate-800 pt-3">
                   <p className="text-xs font-medium text-slate-300">Cotes explicites détectées</p>
                   {dimensionRead.warnings.map((warning) => <p key={warning} className="text-xs text-amber-200">{warning}</p>)}

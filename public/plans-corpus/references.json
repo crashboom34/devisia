@@ -61,5 +61,12 @@
       400
     ],
     "calibrated_area_m2": 24
+  },
+  "atelier-scan.jpg": {
+    "pixels": [
+      600,
+      400
+    ],
+    "calibrated_area_m2": 24
   }
 }

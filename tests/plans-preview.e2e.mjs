@@ -16,6 +16,12 @@ const timings = [];
 try {
   for (const width of [1440,390]) {
     const page = await browser.newPage({viewport:{width,height:960},deviceScaleFactor:1});
+  if (process.env.DEVIZIA_PREVIEW_ENTRY) {
+    const entry=new URL(process.env.DEVIZIA_PREVIEW_ENTRY);
+    if(entry.origin!==origin) throw Error('Cible de recette incorrecte.');
+    const auth=await page.goto(entry.href,{waitUntil:'domcontentloaded'});
+    if (!auth?.ok() || new URL(page.url()).origin!==origin) throw Error('Accès à la Preview refusé.');
+  }
     const backendRequests=[];
     const pageErrors=[];
     page.on('pageerror', e => pageErrors.push(e.message));
@@ -23,7 +29,7 @@ try {
       const url = new URL(route.request().url());
       if (url.protocol==='blob:' || url.protocol==='data:') return route.continue();
       if (url.origin!==origin || /\/api\/|\/rest\/v1\/|\/functions\/v1\/|\/auth\/v1\//.test(url.pathname)) {
-        if (!/fonts\.googleapis\.com|fonts\.gstatic\.com|_vercel\/insights/.test(url.href)) backendRequests.push(url.hostname+url.pathname);
+        if (!['fonts.googleapis.com','fonts.gstatic.com','vercel.live'].includes(url.hostname) && !url.pathname.startsWith('/_vercel/insights')) backendRequests.push(url.hostname+url.pathname);
         return route.abort();
       }
       return route.continue();
@@ -60,6 +66,8 @@ try {
     await page.getByRole('button',{name:'Valider ce métré'}).click();
     await useQuote.click();
     await page.getByRole('button',{name:/Créer (?:le|un) brouillon/i}).click();
+    await page.getByText('Brouillon synthétique créé localement.',{exact:true}).waitFor();
+    assert(await page.getByText('Sol de l’atelier',{exact:false}).count() >= 2);
     await page.screenshot({path:join(directory,'plans-devis-'+width+'.png'),fullPage:true});
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
     assert.equal(overflow,false,'débordement horizontal');

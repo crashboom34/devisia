@@ -18,7 +18,7 @@ def main():
         started = perf_counter()
         path = ROOT / name
         row = {"file":name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
-        if name.endswith(".png"):
+        if name.endswith((".png",".jpg")):
             with Image.open(path) as im:
                 assert list(im.size) == reference["pixels"]
                 row["pixels"] = im.size

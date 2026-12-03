@@ -18,7 +18,7 @@ it(
         await db.exec(readFileSync(file, 'utf8'));
       }
       await db.exec(
-        "update ai_models set is_active=true, availability='available' where model_id in ('gpt-6-luna','gpt-6.1-terra','gpt-6.2-sol'); create table plan_document_versions(id uuid primary key,deleted_at timestamptz)",
+        "update ai_models set is_active=true, availability='available' where model_id in ('gpt-6-luna','gpt-6.1-terra','gpt-6.2-sol'); create table plan_document_versions(id uuid primary key,project_id uuid,validation_status text default 'validated',deleted_at timestamptz); create function private.plan_measurement_enabled() returns boolean language sql as 'select true'",
       );
       await db.exec(
         readFileSync(
@@ -51,8 +51,9 @@ it(
         project,
         org,
       ]);
-      await db.query('insert into plan_document_versions(id) values($1)', [
-        version,
+      await db.query("insert into organization_members(organization_id,user_id) values($1,$2),($1,$3)", [org, actor, other]);
+      await db.query('insert into plan_document_versions(id,project_id) values($1,$2)', [
+        version, project,
       ]);
       const claim = (user: string, page: number) =>
         db.query<{ receipt: { id: string; result: unknown } }>(
@@ -76,6 +77,12 @@ it(
         questions: [],
       });
       await expect(claim(other, 2)).rejects.toThrow(/PLAN_PAGE_LIMIT/);
+      await db.exec('reset role; set role authenticated');
+      const history = () => db.query('select page, observation_count, question_count from list_plan_page_reviews($1,$2)', [project, version]);
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+      expect((await history()).rows).toEqual([{page: 1, observation_count: 0, question_count: 0}]);
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [other]);
+      expect((await history()).rows).toEqual([]);
       await db.exec('reset role');
       await db.query(
         'update plan_document_versions set deleted_at=now() where id=$1',

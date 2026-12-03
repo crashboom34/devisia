@@ -87,3 +87,19 @@ end;
 $$;
 revoke all on function public.finish_plan_page_review(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.finish_plan_page_review(uuid,jsonb) to service_role;
+
+-- Only return receipt metadata for the requesting member's completed analyses.
+create function public.list_plan_page_reviews(p_project uuid,p_version uuid)
+returns table(id uuid,page integer,reviewed_at timestamptz,observation_count integer,question_count integer)
+language sql stable security definer set search_path='' as $$
+  select c.id,c.page,c.created_at,jsonb_array_length(c.result->'observations'),jsonb_array_length(c.result->'questions')
+  from public.plan_page_analysis_cache c
+  join public.plan_document_versions v on v.id=c.version_id and v.project_id=c.project_id
+  join public.projects p on p.id=c.project_id
+  where c.project_id=p_project and c.version_id=p_version and c.actor_id=auth.uid()
+    and private.is_org_member(p.organization_id) and private.plan_measurement_enabled()
+    and v.deleted_at is null and v.validation_status='validated' and c.result is not null
+  order by c.created_at desc,c.id limit 20
+$$;
+revoke all on function public.list_plan_page_reviews(uuid,uuid) from public,anon;
+grant execute on function public.list_plan_page_reviews(uuid,uuid) to authenticated;

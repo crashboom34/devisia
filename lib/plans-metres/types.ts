@@ -17,6 +17,7 @@ export interface NormalizedPoint {
 
 export interface MeasurementSource {
   page: number;
+  lot?: string;
   pageSize: {
     width: number;
     height: number;
@@ -24,6 +25,7 @@ export interface MeasurementSource {
   };
   normalizedPoints: NormalizedPoint[];
   scale?: {
+    referencePoints: [NormalizedPoint, NormalizedPoint];
     drawingUnits: number;
     realUnits: number;
     unit: 'mm' | 'cm' | 'm';
