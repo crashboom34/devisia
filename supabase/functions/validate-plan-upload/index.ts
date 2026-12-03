@@ -44,9 +44,10 @@ Deno.serve(async (request) => {
       "plan_document_versions",
     )
       .select(
-        "id,project_id,storage_path,file_size_bytes,validation_status,plan_documents!inner(media_type)",
+        "id,project_id,storage_path,file_size_bytes,validation_status,created_by,plan_documents!inner(media_type)",
       )
-      .eq("id", body.versionId).eq("project_id", body.projectId).single();
+      .eq("id", body.versionId).eq("project_id", body.projectId)
+      .eq("created_by", identity.user.id).single();
     if (versionError || !version) {
       return json({ error: "Version access denied" }, 403);
     }

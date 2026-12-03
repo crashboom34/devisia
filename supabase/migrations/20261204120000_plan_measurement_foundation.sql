@@ -591,8 +591,11 @@ begin
     join pg_namespace namespace on namespace.oid=target.relnamespace
     where namespace.nspname='storage' and target.relname='objects'
       and (policy.polroles='{0}'::oid[]
-        or (select oid from pg_roles where rolname='authenticated')=any(policy.polroles)
-        or (select oid from pg_roles where rolname='anon')=any(policy.polroles))
+        or exists(
+          select 1 from unnest(policy.polroles) assigned(role_oid)
+          where pg_has_role('authenticated',assigned.role_oid,'member')
+             or pg_has_role('anon',assigned.role_oid,'member')
+        ))
   ) then raise exception 'Client storage policies require an independent review before installing service-only project-plans' using errcode='55000'; end if;
 end;
 $$;
