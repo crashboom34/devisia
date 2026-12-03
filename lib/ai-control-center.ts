@@ -47,6 +47,31 @@ export interface EstimatedAiMargin {
   marginPercent: number | null;
 }
 
+export interface AiFailureDiagnostic {
+  id: string;
+  endpoint: string;
+  created_at: string;
+  correlationId: string;
+  code: string;
+}
+
+export function parseAiFailureDiagnostic(row: {
+  id: string;
+  endpoint: string;
+  created_at: string;
+  error_message: string | null;
+}): AiFailureDiagnostic | null {
+  const match = /^AIREF:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\|([a-z0-9_]{1,64})\|/i
+    .exec(row.error_message || '');
+  return match ? {
+    id: row.id,
+    endpoint: row.endpoint,
+    created_at: row.created_at,
+    correlationId: match[1],
+    code: match[2],
+  } : null;
+}
+
 const CSV_COLUMNS: Array<[keyof AiUsageEvent, string]> = [
   ['created_at', 'date'],
   ['request_id', 'request_id'],

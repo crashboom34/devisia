@@ -26,6 +26,141 @@ export interface AiRequestPreference {
   requestedModelId?: string;
 }
 
+export type AiPublicErrorCode =
+  | 'ai_emergency_stop'
+  | 'ai_budget_reached'
+  | 'ai_quota_reached'
+  | 'ai_limit_reached'
+  | 'ai_unavailable'
+  | 'ai_control_unavailable'
+  | 'ai_connection_failed'
+  | 'ai_auth_required'
+  | 'duplicate_request'
+  | 'incomplete_data'
+  | 'persistence_failed'
+  | 'ai_not_entitled'
+  | 'ai_failed';
+
+export class AiClientError extends Error {
+  constructor(
+    message: string,
+    public readonly code: AiPublicErrorCode,
+    public readonly retryable: boolean,
+    public readonly correlationId?: string,
+  ) {
+    super(correlationId ? `${message} Référence : ${correlationId}.` : message);
+    this.name = 'AiClientError';
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+const AI_ERROR_COPY: Record<AiPublicErrorCode, { message: string; retryable: boolean }> = {
+  ai_emergency_stop: {
+    message: 'Le service IA est temporairement suspendu. Vos données sont conservées. Réessayez après sa réouverture.',
+    retryable: true,
+  },
+  ai_budget_reached: {
+    message: 'La limite de consommation IA est atteinte. Consultez votre administrateur.',
+    retryable: false,
+  },
+  ai_quota_reached: {
+    message: 'Le nombre de devis autorisés est atteint. Réessayez après le renouvellement du quota.',
+    retryable: false,
+  },
+  ai_limit_reached: {
+    message: 'Une limite de consommation ou de fréquence IA est atteinte. Consultez votre administrateur ou réessayez plus tard.',
+    retryable: false,
+  },
+  ai_unavailable: {
+    message: 'Le service IA est momentanément indisponible. Vos données sont conservées. Réessayez dans quelques instants.',
+    retryable: true,
+  },
+  ai_control_unavailable: {
+    message: 'Le contrôle de consommation IA est momentanément indisponible. Réessayez plus tard.',
+    retryable: true,
+  },
+  ai_connection_failed: {
+    message: 'Impossible de joindre le service IA. Vérifiez votre connexion puis réessayez.',
+    retryable: true,
+  },
+  ai_auth_required: {
+    message: 'Votre session a expiré. Reconnectez-vous avant de réessayer.',
+    retryable: false,
+  },
+  duplicate_request: {
+    message: 'Une demande identique est déjà en cours. Attendez son résultat avant de réessayer.',
+    retryable: true,
+  },
+  incomplete_data: {
+    message: 'Certaines informations sont incomplètes. Complétez le chantier avant de réessayer.',
+    retryable: true,
+  },
+  persistence_failed: {
+    message: 'Le résultat n’a pas pu être enregistré. Vos données sont conservées. Réessayez.',
+    retryable: true,
+  },
+  ai_not_entitled: {
+    message: 'Cette fonction IA n’est pas incluse dans votre abonnement.',
+    retryable: false,
+  },
+  ai_failed: {
+    message: 'La demande IA n’a pas abouti. Vos données sont conservées. Réessayez.',
+    retryable: true,
+  },
+};
+
+const knownAiCodes = new Set<AiPublicErrorCode>(Object.keys(AI_ERROR_COPY) as AiPublicErrorCode[]);
+const correlationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function aiErrorFromResponse(status: number, payload: unknown): AiClientError {
+  const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const rawCode = typeof body.code === 'string' ? body.code.toLowerCase() : '';
+  const aliases: Record<string, AiPublicErrorCode> = {
+    invalid_answer: 'incomplete_data',
+    monthly_limit_unavailable: 'ai_control_unavailable',
+    request_budget_exceeded: 'ai_limit_reached',
+    credit_balance_exhausted: 'ai_limit_reached',
+    rate_limited: 'ai_limit_reached',
+    timeout: 'ai_unavailable',
+    analysis_failed: 'ai_failed',
+    generation_failed: 'ai_failed',
+  };
+  const code = aliases[rawCode] ?? (knownAiCodes.has(rawCode as AiPublicErrorCode)
+    ? rawCode as AiPublicErrorCode
+    : status === 401
+      ? 'ai_auth_required'
+      : status === 409
+        ? 'duplicate_request'
+        : status === 429
+          ? 'ai_limit_reached'
+          : status >= 500
+            ? 'ai_unavailable'
+            : 'ai_failed');
+  const correlationId = typeof body.correlationId === 'string' && correlationIdPattern.test(body.correlationId)
+    ? body.correlationId
+    : undefined;
+  const copy = AI_ERROR_COPY[code];
+  return new AiClientError(copy.message, code, copy.retryable, correlationId);
+}
+
+export function connectionAiError(): AiClientError {
+  const copy = AI_ERROR_COPY.ai_connection_failed;
+  return new AiClientError(copy.message, 'ai_connection_failed', copy.retryable);
+}
+
+export function parseAiRegenerationResult(payload: unknown): {
+  newEstimateId: string;
+  newTotal: number;
+} | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const result = payload as Record<string, unknown>;
+  const newTotal = result.newTotal;
+  return typeof result.newEstimateId === 'string' && result.newEstimateId.length > 0
+    && typeof newTotal === 'number' && Number.isFinite(newTotal)
+    ? { newEstimateId: result.newEstimateId, newTotal }
+    : null;
+}
+
 const modes = new Set<AiRoutingMode>(['automatic', 'economic', 'performance', 'manual']);
 const profiles = new Set<AiRoutingProfile>(['automatic', 'fast', 'balanced', 'advanced']);
 
@@ -114,4 +249,14 @@ export function remainingQuota(limit: number | undefined, used: number): number 
 
 export function createAiRequestId(): string {
   return globalThis.crypto.randomUUID();
+}
+
+export function beginAiOperation(inFlight: Set<string>, operationKey: string): boolean {
+  if (inFlight.has(operationKey)) return false;
+  inFlight.add(operationKey);
+  return true;
+}
+
+export function endAiOperation(inFlight: Set<string>, operationKey: string): void {
+  inFlight.delete(operationKey);
 }
