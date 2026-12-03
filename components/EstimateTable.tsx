@@ -143,6 +143,9 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     preserveStoredAmounts: estimate.quote_status === 'accepted',
   });
   const isLegacyAcceptedQuote = estimate.quote_status === 'accepted' && !documentSettingsLoading && !hasFrozenDocumentSettings;
+  const historicalMissingInformation = isLegacyAcceptedQuote
+    ? Array.from(new Set(clientExport.missingInformation))
+    : [];
 
   useEffect(() => {
     if (!isEditing) setViewMode(initialView);
@@ -412,7 +415,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   const displayEstimate = isEditing ? editedEstimate : normalizedEstimate;
 
   return (
-    <Card className="w-full bg-brand-darkCard border-gray-800">
+    <Card className="estimate-workspace w-full bg-brand-darkCard border-gray-800">
       <CardHeader className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-2">
@@ -548,9 +551,9 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
               <TabsTrigger value="detailed" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Chiffrage</TabsTrigger>
               <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>
             </TabsList>
-            <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting || documentSettingsLoading || isLegacyAcceptedQuote} onClick={() => { if (clientExport.missingInformation.length) toast.warning('Le document contient des informations à compléter avant envoi.'); setIsPrinting(true); }} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
+            <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting || documentSettingsLoading} onClick={() => { if (isLegacyAcceptedQuote) toast.warning('Copie historique reconstituée : elle ne remplace pas l’original signé.'); else if (clientExport.missingInformation.length) toast.warning('Le document contient des informations à compléter avant envoi.'); setIsPrinting(true); }} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
               <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-              {documentSettingsLoading ? 'Chargement du document…' : isLegacyAcceptedQuote ? 'Historique à compléter' : 'Exporter PDF'}
+              {documentSettingsLoading ? 'Chargement du document…' : isLegacyAcceptedQuote ? 'Imprimer la copie historique' : 'Exporter PDF'}
             </Button>
           </div>
         </Tabs>
@@ -566,7 +569,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
         {viewMode === 'client' && isLegacyAcceptedQuote && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100" role="status">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div><p className="font-semibold">Devis historique à compléter</p><p className="mt-1 text-xs text-amber-100/80">Les paramètres d’entreprise n’avaient pas été figés lors de son acceptation. L’export est désactivé pour ne pas inventer d’informations.</p></div>
+            <div><p className="font-semibold">Copie historique reconstituée</p><p className="mt-1 text-xs text-amber-100/80">Cette copie utilise uniquement les données conservées et ne constitue pas l’original signé. Les mentions absentes restent explicitement non renseignées.</p></div>
           </div>
         )}
         <div className={viewMode === 'client' ? 'hidden' : 'contents'}>
@@ -823,12 +826,13 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
         aria-label={viewMode === 'client' ? 'Aperçu du devis client' : undefined}
         aria-hidden={!isPrinting && viewMode !== 'client'}
       >
+        {isLegacyAcceptedQuote && <div className="client-estimate-historical-copy mb-5 border border-amber-700 bg-amber-50 p-3 text-xs text-amber-950"><strong>Copie historique reconstituée — ne constitue pas l’original signé.</strong><span className="mt-1 block">Données ou mentions non conservées : {historicalMissingInformation.length ? historicalMissingInformation.join(' · ') : 'aucune identifiée'}.</span></div>}
         {!isLegacyAcceptedQuote && clientExport.missingInformation.length > 0 && <div className="client-estimate-draft mb-5 border border-amber-700 bg-amber-50 p-3 text-xs text-amber-950"><strong>Brouillon à compléter avant envoi.</strong> {clientExport.missingInformation.join(' · ')}</div>}
         <header className="client-estimate-header mb-8 border-b-2 border-slate-900 pb-5" style={{ borderBottomColor: clientExport.brandColor || undefined }}>
           <div className="flex items-start justify-between gap-6">
             <div className="flex items-start gap-3">
               {clientExport.companyLogoUrl && <img src={clientExport.companyLogoUrl} alt="" className="h-14 w-14 object-contain" />}
-              <div><p className="text-2xl font-bold">{clientExport.companyName || (isLegacyAcceptedQuote ? 'Entreprise non renseignée' : 'Entreprise à compléter')}</p>{!isLegacyAcceptedQuote && <p className="text-sm text-slate-600">{clientExport.companyAddress || 'Adresse à compléter'}</p>}{(clientExport.companyPhone || clientExport.companyWebsite) && <p className="text-[10px] text-slate-500">{[clientExport.companyPhone, clientExport.companyWebsite].filter(Boolean).join(' · ')}</p>}{clientExport.companyLegalDetails && <p className="mt-1 text-[10px] text-slate-500">{clientExport.companyLegalDetails}</p>}{clientExport.companyVatNumber && <p className="text-[10px] text-slate-500">TVA intracommunautaire : {clientExport.companyVatNumber}</p>}</div>
+              <div><p className="text-2xl font-bold">{clientExport.companyName || (isLegacyAcceptedQuote ? 'Identité de l’entreprise non conservée' : 'Entreprise à compléter')}</p><p className="text-sm text-slate-600">{clientExport.companyAddress || (isLegacyAcceptedQuote ? 'Adresse de l’entreprise non conservée' : 'Adresse à compléter')}</p>{(clientExport.companyPhone || clientExport.companyWebsite) && <p className="text-[10px] text-slate-500">{[clientExport.companyPhone, clientExport.companyWebsite].filter(Boolean).join(' · ')}</p>}{clientExport.companyLegalDetails && <p className="mt-1 text-[10px] text-slate-500">{clientExport.companyLegalDetails}</p>}{clientExport.companyVatNumber && <p className="text-[10px] text-slate-500">TVA intracommunautaire : {clientExport.companyVatNumber}</p>}</div>
             </div>
             <div className="text-right text-sm">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Devis</p>
@@ -840,9 +844,9 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
           <div className="mt-6 grid grid-cols-2 gap-8 text-sm">
             <div><p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Chantier</p><p className="font-semibold">{estimate.quote_title || clientExport.projectTitle || 'Travaux'}</p>
               {estimate.quote_title && clientExport.projectTitle && <p className="break-words text-slate-600">{clientExport.projectTitle}</p>}
-              {!isLegacyAcceptedQuote && <p className="text-slate-600">{clientExport.projectAddress || 'Adresse du chantier à compléter'}</p>}
+              <p className="text-slate-600">{clientExport.projectAddress || (isLegacyAcceptedQuote ? 'Adresse du chantier non conservée dans ce devis historique' : 'Adresse du chantier à compléter')}</p>
             </div>
-            <div><p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Client</p><p className="font-semibold">{clientExport.clientName || 'Nom à compléter'}</p>{!isLegacyAcceptedQuote && <p className="text-slate-600">{clientExport.clientAddress || 'Adresse à compléter'}</p>}</div>
+            <div><p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Client</p><p className="font-semibold">{clientExport.clientName || (isLegacyAcceptedQuote ? 'Nom du client non conservé' : 'Nom à compléter')}</p><p className="text-slate-600">{clientExport.clientAddress || (isLegacyAcceptedQuote ? 'Adresse du client non conservée' : 'Adresse à compléter')}</p></div>
           </div>
         </header>
 
@@ -875,7 +879,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
           {clientExport.companyInsuranceDetails && <p><strong>Assurance professionnelle :</strong> {clientExport.companyInsuranceDetails}</p>}
           <div className="mt-8 grid grid-cols-2 gap-12"><div><p className="border-t border-slate-400 pt-2">Date et signature de l’entreprise</p></div><div><p className="border-t border-slate-400 pt-2">Bon pour accord, date et signature du client</p></div></div>
         </div>
-        <footer className="client-estimate-page-footer">Document généré avec Devisia · {clientExport.estimateNumber || 'Brouillon'}</footer>
+        <footer className="client-estimate-page-footer">{isLegacyAcceptedQuote ? 'Copie historique reconstituée · ' : 'Document généré avec Devisia · '}{clientExport.estimateNumber || (isLegacyAcceptedQuote ? 'Numéro non conservé' : 'Brouillon')}</footer>
       </section>
 
     </Card>
