@@ -19,6 +19,7 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, Idempotency-Key",
+  "Access-Control-Expose-Headers": "X-Correlation-Id",
 };
 
 interface EstimateRequest {
@@ -79,6 +80,7 @@ Deno.serve(async (req: Request) => {
   let tokensOutput = 0;
   let monthlySlotRequestId: string | null = null;
   let monthlySlotLeaseToken: string | null = null;
+  let correlationId: string = crypto.randomUUID();
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -96,6 +98,7 @@ Deno.serve(async (req: Request) => {
 
     const body: EstimateRequest = await req.json();
     const logicalRequestId = resolveAiRequestId(body.requestId || req.headers.get("Idempotency-Key"));
+    correlationId = logicalRequestId;
     const { projectDescription, scenarioType, temperature, templateId } = body;
     projectId = body.projectId;
 
@@ -277,12 +280,17 @@ Deno.serve(async (req: Request) => {
         success: true,
         estimate: sanitizeEstimateForClient(estimate),
       }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      { headers: { ...corsHeaders, "Content-Type": "application/json", "X-Correlation-Id": correlationId } }
     );
 
   } catch (error) {
     const safeError = toSafeGenerateEstimateError(error);
-    console.error("[generate-estimate] Error:", safeError.logMessage);
+    const rawCode = typeof error === 'object' && error && 'code' in error ? String(error.code || '') : '';
+    const internalCode = /^[a-z0-9_]{1,64}$/i.test(rawCode) ? rawCode : 'unknown';
+    const errorType = error instanceof Error && /^[a-z0-9_]+$/i.test(error.name) ? error.name : 'unknown';
+    console.error(
+      `[generate-estimate] ${correlationId} ${safeError.publicCode || 'internal_error'} ${errorType}/${internalCode}: ${safeError.logMessage}`,
+    );
 
     if (supabase && userId && monthlySlotRequestId && monthlySlotLeaseToken) {
       await releaseMonthlyEstimateSlot(supabase, userId, monthlySlotRequestId, monthlySlotLeaseToken).catch(() => {
@@ -297,7 +305,8 @@ Deno.serve(async (req: Request) => {
         provider: "ai-gateway", modelUsed: usedModelName, modelId: usedModelId,
         endpoint: "generate-estimate",
         tokensInput, tokensOutput, cost: 0, durationMs,
-        status: "error", errorMessage: safeError.logMessage,
+        status: "error",
+        errorMessage: `AIREF:${correlationId}|${safeError.publicCode || 'internal_error'}|${safeError.logMessage}`,
         taskType: "quote_generation", planName: resolvedTier, fallbackUsed: fallbackUsedForLog, promptVersion,
       }).catch(() => {});
     }
@@ -305,11 +314,12 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         error: safeError.publicMessage,
+        correlationId,
         code: safeError.publicCode ?? (typeof error === 'object' && error && 'code' in error
           && ['request_budget_exceeded','credit_balance_exhausted','duplicate_request','rate_limited','timeout','monthly_limit_unavailable'].includes(String((error as any).code))
           ? String((error as any).code) : undefined),
       }),
-      { status: safeError.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      { status: safeError.status, headers: { ...corsHeaders, "Content-Type": "application/json", "X-Correlation-Id": correlationId } }
     );
   }
 });

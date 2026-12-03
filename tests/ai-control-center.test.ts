@@ -4,6 +4,7 @@ import {
   createAiUsageCsv,
   estimateAiMargin,
   groupAiUsage,
+  parseAiFailureDiagnostic,
   summarizeAiUsage,
   usdInputToMicros,
   usdMicrosToInput,
@@ -63,6 +64,23 @@ describe('createAiUsageCsv', () => {
 
     expect(csv).toContain('"\'=HYPERLINK(""bad"")"');
     expect(csv).toContain('"request-1"');
+  });
+});
+
+describe('parseAiFailureDiagnostic', () => {
+  it('extrait uniquement une référence et un code structurés', () => {
+    expect(parseAiFailureDiagnostic({
+      id: 'log-1',
+      endpoint: 'generate-estimate',
+      created_at: '2026-12-03T08:00:00Z',
+      error_message: 'AIREF:4bf92f35-fd8f-4ca4-bbbe-9f130f3dadc0|ai_emergency_stop|internal detail',
+    })).toMatchObject({
+      correlationId: '4bf92f35-fd8f-4ca4-bbbe-9f130f3dadc0',
+      code: 'ai_emergency_stop',
+    });
+    expect(parseAiFailureDiagnostic({
+      id: 'log-2', endpoint: 'generate-estimate', created_at: '', error_message: 'raw database detail',
+    })).toBeNull();
   });
 });
 

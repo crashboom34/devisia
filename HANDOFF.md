@@ -1,6 +1,24 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **2 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## Admissions IA ouvertes le 3 décembre 2026 à 21 h 11, heure de Paris
+
+Le propriétaire a autorisé l’ouverture à toutes les entreprises éligibles. La production a levé l’arrêt global à 20:11:49 UTC. Les 65 règles, les affectations Luna / Terra / Sol, les alertes et les plafonds sont identiques à la configuration commerciale qualifiée. Le plafond global bloquant reste de 30 USD. Le registre contient 47 migrations et le proxy historique reste en maintenance HTTP 503.
+
+Une seule génération synthétique en production a utilisé GPT-6.2 Sol via OpenAI direct. Le brouillon de cinq postes inclut la quantité demandée de 12 m². Les totaux vérifiés sont de 342,00 € HT et 410,40 € TTC. La réservation et le créneau mensuel sont finalisés. Le coût calculé est de 0,012200 USD pour 2 312 tokens, soit 0,041034 USD de recette cumulée. Le rapprochement porte sur le devis et le journal persistants. Les preuves privées comprennent l’empreinte du chantier réel relevée avant ouverture et le rapprochement après la fenêtre.
+
+La [PR 32](https://github.com/crashboom34/devisia/pull/32) livre les messages d’erreur et la protection des nouvelles tentatives. Les trois sources Edge du lot sont en production aux versions 45 pour la génération, 10 pour l’affinage et 15 pour la régénération. La version 8 du proxy reste neutralisée. Les trois paquets précédents ont été récupérés. Une sauvegarde chiffrée locale couvre le profil à 47 migrations.
+
+Le rapport opérateur `D:/Devisia-v12-ouverture/ALL_IN_ONE.md` rassemble le SHA réellement servi, les résultats des 30 premières minutes, le contrôle du prochain jour ouvré et les reçus de retour arrière. La [PR 33](https://github.com/crashboom34/devisia/pull/33) et sa [démonstration synthétique](https://devisia-rhoq56iqw-alexs-projects-8cfc52b5.vercel.app/demonstration.html) attendent la validation visuelle du propriétaire.
+
+## V1.2 — admission et erreurs IA, 3 décembre 2026
+
+La version V1.1 est en production sur la fusion de la PR #31, commit `10c76b070cc37757291a85dbe1324348d95be760`. Le profil Supabase comporte 47 migrations. L’arrêt d’urgence est actif. Les réservations sont refusées avant le fournisseur. Les 65 règles, les limites par organisation et les plafonds cumulés sont configurés. Le proxy historique reste neutralisé.
+
+Cette branche rend la suspension, les limites et les erreurs d’enregistrement compréhensibles dans le parcours chantier. Une référence de corrélation relie le message à un diagnostic Super Admin. La modification concerne les fonctions Edge de génération, d’affinage et de régénération et leurs clients. La mise en service de la version déjà déployée et la publication de ces corrections sont deux décisions distinctes.
+
+Sur une copie isolée du commit de production, trois générations synthétiques ont créé trois devis. Trois réservations ont été finalisées pour un total calculé de 0,018884 USD. Les modèles observés sont Luna, Terra et Sol pour Starter, Business et Pro. La classification et l’affinage ont également été enregistrés pour les trois offres. Business a conservé la question du modèle. Starter et Pro ont utilisé les questions de secours du moteur métier. Les neuf appels OpenAI totalisent 10 870 tokens et 0,028834 USD calculés. Les neuf réservations sont finalisées et visibles dans l’historique Super Admin. Toute ouverture en production requiert la décision du propriétaire et la surveillance de la fenêtre.
 
 ## Centre IA commercial, 2 décembre
 

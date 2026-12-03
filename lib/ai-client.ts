@@ -26,6 +26,204 @@ export interface AiRequestPreference {
   requestedModelId?: string;
 }
 
+export type AiPublicErrorCode =
+  | 'ai_emergency_stop'
+  | 'ai_budget_reached'
+  | 'ai_quota_reached'
+  | 'ai_limit_reached'
+  | 'ai_unavailable'
+  | 'ai_control_unavailable'
+  | 'ai_connection_failed'
+  | 'ai_auth_required'
+  | 'duplicate_request'
+  | 'stale_data'
+  | 'incomplete_data'
+  | 'persistence_failed'
+  | 'ai_not_entitled'
+  | 'ai_failed';
+
+export class AiClientError extends Error {
+  constructor(
+    message: string,
+    public readonly code: AiPublicErrorCode,
+    public readonly retryable: boolean,
+    public readonly correlationId?: string,
+  ) {
+    super(correlationId ? `${message} Référence : ${correlationId}.` : message);
+    this.name = 'AiClientError';
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+const AI_ERROR_COPY: Record<AiPublicErrorCode, { message: string; retryable: boolean }> = {
+  ai_emergency_stop: {
+    message: 'Le service IA est temporairement suspendu. Vos données sont conservées. Réessayez après sa réouverture.',
+    retryable: true,
+  },
+  ai_budget_reached: {
+    message: 'La limite de consommation IA est atteinte. Consultez votre administrateur.',
+    retryable: false,
+  },
+  ai_quota_reached: {
+    message: 'Le nombre de devis autorisés est atteint. Réessayez après le renouvellement du quota.',
+    retryable: false,
+  },
+  ai_limit_reached: {
+    message: 'Une limite de consommation ou de fréquence IA est atteinte. Consultez votre administrateur ou réessayez plus tard.',
+    retryable: false,
+  },
+  ai_unavailable: {
+    message: 'Le service IA est momentanément indisponible. Vos données sont conservées. Réessayez dans quelques instants.',
+    retryable: true,
+  },
+  ai_control_unavailable: {
+    message: 'Le contrôle de consommation IA est momentanément indisponible. Réessayez plus tard.',
+    retryable: true,
+  },
+  ai_connection_failed: {
+    message: 'Impossible de joindre le service IA. Vérifiez votre connexion puis réessayez.',
+    retryable: true,
+  },
+  ai_auth_required: {
+    message: 'Votre session a expiré. Reconnectez-vous avant de réessayer.',
+    retryable: false,
+  },
+  duplicate_request: {
+    message: 'Une demande identique est déjà en cours. Attendez son résultat avant de réessayer.',
+    retryable: true,
+  },
+  stale_data: {
+    message: 'Le dossier a changé. Les dernières données ont été rechargées avant une nouvelle demande.',
+    retryable: false,
+  },
+  incomplete_data: {
+    message: 'Certaines informations sont incomplètes. Complétez le chantier avant de réessayer.',
+    retryable: true,
+  },
+  persistence_failed: {
+    message: 'Le résultat n’a pas pu être enregistré. Vos données sont conservées. Réessayez.',
+    retryable: true,
+  },
+  ai_not_entitled: {
+    message: 'Cette fonction IA n’est pas incluse dans votre abonnement.',
+    retryable: false,
+  },
+  ai_failed: {
+    message: 'La demande IA n’a pas abouti. Vos données sont conservées. Réessayez.',
+    retryable: true,
+  },
+};
+
+const knownAiCodes = new Set<AiPublicErrorCode>(Object.keys(AI_ERROR_COPY) as AiPublicErrorCode[]);
+const correlationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function aiErrorFromResponse(status: number, payload: unknown): AiClientError {
+  const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+  const rawCode = typeof body.code === 'string' ? body.code.toLowerCase() : '';
+  const safeMessage = typeof body.error === 'string' ? body.error : '';
+  const aliases: Record<string, AiPublicErrorCode> = {
+    invalid_answer: 'incomplete_data',
+    monthly_limit_unavailable: 'ai_control_unavailable',
+    request_budget_exceeded: 'ai_limit_reached',
+    credit_balance_exhausted: 'ai_limit_reached',
+    rate_limited: 'ai_limit_reached',
+    timeout: 'ai_unavailable',
+    analysis_failed: 'ai_failed',
+    generation_failed: 'ai_failed',
+  };
+  const code = status === 409 && safeMessage === 'Le dossier a changé. Actualisez-le.'
+    ? 'stale_data'
+    : aliases[rawCode] ?? (knownAiCodes.has(rawCode as AiPublicErrorCode)
+    ? rawCode as AiPublicErrorCode
+    : status === 401
+      ? 'ai_auth_required'
+      : status === 409
+        ? 'duplicate_request'
+        : status === 429
+          ? 'ai_limit_reached'
+          : status >= 500
+            ? 'ai_unavailable'
+            : 'ai_failed');
+  const correlationId = typeof body.correlationId === 'string' && correlationIdPattern.test(body.correlationId)
+    ? body.correlationId
+    : undefined;
+  const copy = AI_ERROR_COPY[code];
+  return new AiClientError(copy.message, code, copy.retryable, correlationId);
+}
+
+export function connectionAiError(): AiClientError {
+  const copy = AI_ERROR_COPY.ai_connection_failed;
+  return new AiClientError(copy.message, 'ai_connection_failed', copy.retryable);
+}
+
+export function shouldRetainAiRequestId(error: unknown): boolean {
+  return error instanceof AiClientError && error.retryable;
+}
+
+export function parseAiRegenerationResult(payload: unknown): {
+  newEstimateId: string;
+  newTotal: number;
+} | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const result = payload as Record<string, unknown>;
+  const newTotal = result.newTotal;
+  return typeof result.newEstimateId === 'string' && result.newEstimateId.length > 0
+    && typeof newTotal === 'number' && Number.isFinite(newTotal)
+    ? { newEstimateId: result.newEstimateId, newTotal }
+    : null;
+}
+
+export function areSubmittedAnswersPersisted(
+  refinement: unknown,
+  submitted: readonly { id: string; value: string }[],
+): boolean {
+  if (submitted.length === 0) return false;
+  if (!refinement || typeof refinement !== 'object') return false;
+  const questions = (refinement as Record<string, unknown>).questions;
+  if (!Array.isArray(questions)) return false;
+  return submitted.every((answer) => {
+    if (!answer || typeof answer.id !== 'string' || typeof answer.value !== 'string') return false;
+    return questions.some((question) => {
+      if (!question || typeof question !== 'object') return false;
+      const saved = question as Record<string, unknown>;
+      return saved.id === answer.id && saved.status === 'ANSWERED'
+        && typeof saved.answer === 'string' && saved.answer.trim() === answer.value.trim();
+    });
+  });
+}
+
+export function isValidAiOperationResult(
+  operation: string,
+  payload: unknown,
+  request: Record<string, unknown>,
+): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const result = payload as Record<string, unknown>;
+  const expectedProjectId = request.projectId;
+  if (typeof expectedProjectId !== 'string') return false;
+
+  if (operation === 'refine-project') {
+    if (!result.refinement || typeof result.refinement !== 'object') return false;
+    const refinement = result.refinement as Record<string, unknown>;
+    const expectedVersion = request.expectedVersion;
+    return Number.isSafeInteger(expectedVersion) && refinement.project_id === expectedProjectId
+      && refinement.version === (expectedVersion as number) + 1
+      && Array.isArray(refinement.facts) && Array.isArray(refinement.questions);
+  }
+
+  if (operation === 'generate-estimate') {
+    if (result.success !== true || !result.estimate || typeof result.estimate !== 'object') return false;
+    const estimate = result.estimate as Record<string, unknown>;
+    const estimateData = estimate.estimate_data;
+    return typeof estimate.id === 'string' && correlationIdPattern.test(estimate.id)
+      && estimate.project_id === expectedProjectId
+      && !!estimateData && typeof estimateData === 'object'
+      && (estimateData as Record<string, unknown>).refinement_version === request.refinementVersion;
+  }
+
+  return false;
+}
+
 const modes = new Set<AiRoutingMode>(['automatic', 'economic', 'performance', 'manual']);
 const profiles = new Set<AiRoutingProfile>(['automatic', 'fast', 'balanced', 'advanced']);
 
@@ -114,4 +312,14 @@ export function remainingQuota(limit: number | undefined, used: number): number 
 
 export function createAiRequestId(): string {
   return globalThis.crypto.randomUUID();
+}
+
+export function beginAiOperation(inFlight: Set<string>, operationKey: string): boolean {
+  if (inFlight.has(operationKey)) return false;
+  inFlight.add(operationKey);
+  return true;
+}
+
+export function endAiOperation(inFlight: Set<string>, operationKey: string): void {
+  inFlight.delete(operationKey);
 }

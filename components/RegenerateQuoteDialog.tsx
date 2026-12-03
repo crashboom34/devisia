@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable react/no-unescaped-entities */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,6 +14,14 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import {
+  AiClientError,
+  aiErrorFromResponse,
+  connectionAiError,
+  createAiRequestId,
+  parseAiRegenerationResult,
+  shouldRetainAiRequestId,
+} from '@/lib/ai-client';
 
 interface RegenerateQuoteDialogProps {
   open: boolean;
@@ -38,10 +46,20 @@ export default function RegenerateQuoteDialog({
 }: RegenerateQuoteDialogProps) {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryableFailure, setRetryableFailure] = useState(true);
+  const inFlight = useRef(false);
+  const requestId = useRef<string | null>(null);
+
+  useEffect(() => {
+    requestId.current = null;
+  }, [estimateId]);
 
   const handleRegenerate = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setIsRegenerating(true);
     setError(null);
+    setRetryableFailure(true);
 
     const startTime = Date.now();
 
@@ -50,28 +68,49 @@ export default function RegenerateQuoteDialog({
       if (!session) throw new Error('Non authentifié');
 
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!supabaseUrl) throw new AiClientError(
+        'Le service IA est momentanément indisponible.',
+        'ai_unavailable',
+        true,
+      );
+      const currentRequestId = requestId.current ?? createAiRequestId();
+      requestId.current = currentRequestId;
 
-      const response = await fetch(`${supabaseUrl}/functions/v1/regenerate-estimate`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          estimateId,
-          projectDescription,
-          adminTier: typeof window !== 'undefined' ? localStorage.getItem('admin_current_mode') : undefined,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Erreur lors de la régénération');
+      let response: Response;
+      try {
+        response = await fetch(`${supabaseUrl}/functions/v1/regenerate-estimate`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${session.access_token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': currentRequestId,
+          },
+          body: JSON.stringify({
+            estimateId,
+            projectDescription,
+            requestId: currentRequestId,
+          }),
+        });
+      } catch {
+        throw connectionAiError();
       }
 
-      const result = await response.json();
+      const responseBody = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw aiErrorFromResponse(response.status, responseBody);
+      }
+
+      const result = parseAiRegenerationResult(responseBody);
+      if (!result) {
+        throw aiErrorFromResponse(503, {
+          code: 'persistence_failed',
+          correlationId: response.headers.get('X-Correlation-Id'),
+        });
+      }
+      requestId.current = null;
       const duration = Date.now() - startTime;
-      const priceDifference = ((result.newTotal - currentTotal) / currentTotal) * 100;
+      const newTotal = result.newTotal;
+      const priceDifference = currentTotal === 0 ? 0 : ((newTotal - currentTotal) / currentTotal) * 100;
 
       await supabase.from('quote_regeneration_log').insert({
         estimate_id: result.newEstimateId,
@@ -80,7 +119,7 @@ export default function RegenerateQuoteDialog({
         old_model: currentModel,
         new_model: currentModel,
         old_total_ttc: currentTotal,
-        new_total_ttc: result.newTotal,
+        new_total_ttc: newTotal,
         price_difference_percent: priceDifference,
         regeneration_duration_ms: duration,
         status: 'success',
@@ -89,9 +128,14 @@ export default function RegenerateQuoteDialog({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      console.error('Error regenerating quote:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Erreur inconnue';
+      console.error('Quote regeneration failed');
+      const failure = err instanceof AiClientError ? err : null;
+      if (!shouldRetainAiRequestId(err)) requestId.current = null;
+      const errorMessage = failure?.retryable
+        ? `${failure.message} Vérifiez la liste des devis avant une nouvelle tentative.`
+        : err instanceof Error ? err.message : 'Erreur inconnue';
       setError(errorMessage);
+      setRetryableFailure(failure?.retryable ?? false);
 
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -114,6 +158,7 @@ export default function RegenerateQuoteDialog({
         console.error('Error logging failed regeneration:', logError);
       }
     } finally {
+      inFlight.current = false;
       setIsRegenerating(false);
     }
   };
@@ -172,7 +217,7 @@ export default function RegenerateQuoteDialog({
           <Button
             type="button"
             onClick={handleRegenerate}
-            disabled={isRegenerating}
+            disabled={isRegenerating || (!!error && !retryableFailure)}
           >
             {isRegenerating ? (
               <>
