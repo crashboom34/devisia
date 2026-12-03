@@ -249,6 +249,12 @@
   table-layout: fixed;
 }
 
+.client-estimate-table th:nth-child(2),
+.client-estimate-table td:nth-child(2) {
+  width: 46%;
+  overflow-wrap: anywhere;
+}
+
 .client-estimate-print-preview .client-estimate-page-footer {
   margin-top: 2rem;
   border-top: 1px solid #cbd5e1;
@@ -348,9 +354,9 @@
   .client-estimate-print-active.client-estimate-print-preview .client-estimate-table thead,
   .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tbody,
   .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tfoot {
-    width: auto;
+    width: 100%;
     min-width: 0;
-    table-layout: auto;
+    table-layout: fixed;
   }
 
   .client-estimate-print-active.client-estimate-print-preview .client-estimate-table thead {
@@ -367,8 +373,17 @@
 
   .client-estimate-print-active .client-estimate-table {
     display: table;
+    width: 100%;
+    table-layout: fixed;
     overflow: visible;
   }
+
+  .client-estimate-print-active .client-estimate-table th:nth-child(1) { width: 5%; }
+  .client-estimate-print-active .client-estimate-table th:nth-child(2) { width: 47%; }
+  .client-estimate-print-active .client-estimate-table th:nth-child(3) { width: 11%; }
+  .client-estimate-print-active .client-estimate-table th:nth-child(4) { width: 12%; }
+  .client-estimate-print-active .client-estimate-table th:nth-child(5) { width: 15%; }
+  .client-estimate-print-active .client-estimate-table th:nth-child(6) { width: 10%; }
 
   .client-estimate-print-active .client-estimate-table tbody {
     display: table-row-group;

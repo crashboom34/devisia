@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { AutoGrowingTextarea } from '@/components/ui/auto-growing-textarea';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, BriefcaseBusiness, Plus, Copy, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
@@ -608,11 +609,21 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 <>
                   {/* Desktop Table View */}
                   <div className="hidden lg:block overflow-x-auto">
-                    <table className="w-full border-collapse">
+                    <table className={`w-full table-fixed border-collapse ${viewMode === 'internal' ? 'min-w-[1320px]' : 'min-w-[980px]'}`}>
+                      <colgroup>
+                        <col className={viewMode === 'internal' ? 'w-[30%]' : 'w-[42%]'} />
+                        <col className="w-20" />
+                        <col className="w-20" />
+                        <col className="w-28" />
+                        <col className="w-28" />
+                        <col className="w-20" />
+                        <col className="w-28" />
+                        {viewMode === 'internal' && <><col className="w-28" /><col className="w-28" /><col className="w-24" /><col className="w-24" /></>}
+                        {isEditing && <col className="w-40" />}
+                      </colgroup>
                       <thead>
                         <tr className="bg-brand-darkLight border-b-2 border-gray-800">
-                          <th className="text-left p-3 font-semibold text-sm text-gray-300">Poste</th>
-                          <th className="text-left p-3 font-semibold text-sm text-gray-300">Description</th>
+                          <th className="text-left p-3 font-semibold text-sm text-gray-300">Poste et description technique</th>
                           <th className="text-center p-3 font-semibold text-sm text-gray-300">Qté</th>
                           <th className="text-center p-3 font-semibold text-sm text-gray-300">Unité</th>
                           <th className="text-right p-3 font-semibold text-sm text-gray-300">PU HT</th>
@@ -664,7 +675,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                         >
                           <div className="flex flex-wrap justify-between items-start gap-2">
                             <div className="flex-1 min-w-0">
-                              {isEditing ? <div className="space-y-2"><Label htmlFor={`poste-${catIndex}-${itemIndex}`}>Poste</Label><Input id={`poste-${catIndex}-${itemIndex}`} value={item.poste} onChange={(event) => handleItemChange(catIndex, itemIndex, 'poste', event.target.value)} placeholder="Ex. Fourniture et pose" className="bg-brand-dark border-gray-700 text-white" /><Label htmlFor={`description-${catIndex}-${itemIndex}`}>Description</Label><Input id={`description-${catIndex}-${itemIndex}`} value={item.description} onChange={(event) => handleItemChange(catIndex, itemIndex, 'description', event.target.value)} className="bg-brand-dark border-gray-700 text-white" /></div> : <><p className="text-[11px] font-medium text-gray-500">{catIndex + 1}.{itemIndex + 1}</p><h4 className="font-semibold text-sm break-words text-white">{item.poste}</h4><p className="text-xs text-gray-400 mt-1 break-words">{item.description}</p></>}
+                              {isEditing ? <div className="space-y-2"><Label htmlFor={`poste-${catIndex}-${itemIndex}`}>Poste</Label><AutoGrowingTextarea id={`poste-${catIndex}-${itemIndex}`} value={item.poste} rows={2} onChange={(event) => handleItemChange(catIndex, itemIndex, 'poste', event.target.value)} placeholder="Ex. Fourniture et pose" className="min-h-14 bg-brand-dark border-gray-700 text-white" /><Label htmlFor={`description-${catIndex}-${itemIndex}`}>Description technique</Label><AutoGrowingTextarea id={`description-${catIndex}-${itemIndex}`} value={item.description} rows={2} onChange={(event) => handleItemChange(catIndex, itemIndex, 'description', event.target.value)} className="min-h-14 bg-brand-dark border-gray-700 text-white" /></div> : <><p className="text-[11px] font-medium text-gray-500">{catIndex + 1}.{itemIndex + 1}</p><h4 className="whitespace-pre-wrap break-words text-sm font-semibold leading-5 text-white">{item.poste}</h4>{item.description && <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-gray-400">{item.description}</p>}</>}
                             </div>
                             <span className="font-bold text-brand-green text-sm break-words">
                               {formatCurrency(item.amount_ttc)}
@@ -856,7 +867,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             {category.description && <p className="client-estimate-lot-description mb-2 text-xs text-slate-600">{category.description}</p>}
             <table className="client-estimate-table w-full border-collapse text-xs">
               <thead><tr className="border-y border-slate-400 bg-slate-100"><th className="w-7 p-2 text-left">N°</th><th className="p-2 text-left">Désignation</th><th className="p-2 text-right">Qté</th><th className="p-2 text-right">PU HT</th><th className="p-2 text-right">Total HT</th><th className="p-2 text-right">TVA</th></tr></thead>
-              <tbody>{category.items.map((item, itemIndex) => <tr key={`${item.poste}-${itemIndex}`} className="client-estimate-row border-b border-slate-200"><td className="p-2 align-top text-slate-500">{categoryIndex + 1}.{itemIndex + 1}</td><td className="p-2"><p className="font-medium">{item.poste}</p>{item.description && <p className="text-[10px] leading-relaxed text-slate-600">{item.description}</p>}</td><td className="whitespace-nowrap p-2 text-right">{item.quantity} {item.unit}</td><td className="whitespace-nowrap p-2 text-right">{formatCurrency(item.unitPriceHt)}</td><td className="whitespace-nowrap p-2 text-right font-medium">{formatCurrency(item.amountHt)}</td><td className="whitespace-nowrap p-2 text-right">{item.vatPercent} %</td></tr>)}</tbody>
+              <tbody>{category.items.map((item, itemIndex) => <tr key={`${item.poste}-${itemIndex}`} className="client-estimate-row border-b border-slate-200"><td className="p-2 align-top text-slate-500">{categoryIndex + 1}.{itemIndex + 1}</td><td className="p-2 align-top"><p className="whitespace-pre-wrap break-words font-medium">{item.poste}</p>{item.description && <p className="whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-600">{item.description}</p>}</td><td className="whitespace-nowrap p-2 text-right">{item.quantity} {item.unit}</td><td className="whitespace-nowrap p-2 text-right">{formatCurrency(item.unitPriceHt)}</td><td className="whitespace-nowrap p-2 text-right font-medium">{formatCurrency(item.amountHt)}</td><td className="whitespace-nowrap p-2 text-right">{item.vatPercent} %</td></tr>)}</tbody>
               <tfoot><tr className="border-t border-slate-500 font-semibold"><td className="p-2" colSpan={4}>Sous-total du lot</td><td className="p-2 text-right">{formatCurrency(category.subtotalHt)}</td><td className="p-2 text-right">{formatCurrency(category.subtotalTva)}</td></tr></tfoot>
             </table>
           </div>

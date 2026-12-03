@@ -10,6 +10,7 @@ import type { RefinementState } from '@/supabase/functions/_shared/btp-refinemen
 import { toast } from 'sonner';
 import AiRoutingSelector from '@/components/AiRoutingSelector';
 import {
+  AiClientError,
   areSubmittedAnswersPersisted,
   aiErrorFromResponse,
   beginAiOperation,
@@ -17,6 +18,7 @@ import {
   createAiRequestId,
   endAiOperation,
   isValidAiOperationResult,
+  shouldRetainAiRequestId,
   type AiRequestPreference,
 } from '@/lib/ai-client';
 
@@ -33,6 +35,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
   const [working, setWorking] = useState<'questions' | 'estimate' | 'correction' | null>(null);
   const [error, setError] = useState('');
   const [failedOperation, setFailedOperation] = useState<'questions' | 'estimate' | null>(null);
+  const [retryableFailure, setRetryableFailure] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [showAllQuestions, setShowAllQuestions] = useState(false);
@@ -59,8 +62,12 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
 
   useEffect(() => { void load(); }, [load]);
 
+  function operationKeyFor(name: string, payload: Record<string, unknown>) {
+    return `${name}:${JSON.stringify({ ...payload, ...aiPreference })}`;
+  }
+
   async function invoke(name: string, payload: Record<string, unknown>) {
-    const operationKey = `${name}:${JSON.stringify({ ...payload, ...aiPreference })}`;
+    const operationKey = operationKeyFor(name, payload);
     const requestId = requestIds.current.get(operationKey) ?? createAiRequestId();
     if (!beginAiOperation(inFlight.current, operationKey)) {
       throw aiErrorFromResponse(409, { code: 'duplicate_request' });
@@ -87,7 +94,6 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       }
       const body = await result.json().catch(() => ({}));
       if (!result.ok) {
-        requestIds.current.delete(operationKey);
         throw aiErrorFromResponse(result.status, body);
       }
       if (!isValidAiOperationResult(name, body, payload)) {
@@ -98,6 +104,9 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       }
       requestIds.current.delete(operationKey);
       return body;
+    } catch (cause) {
+      if (!shouldRetainAiRequestId(cause)) requestIds.current.delete(operationKey);
+      throw cause;
     } finally {
       endAiOperation(inFlight.current, operationKey);
     }
@@ -116,18 +125,32 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       onStateChanged?.(result.refinement.version);
       setAnswers({});
       setFailedOperation(null);
+      setRetryableFailure(false);
     } catch (cause) {
+      const failure = cause instanceof AiClientError ? cause : null;
       const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
-      setFailedOperation('questions');
       const persisted = await load(false);
-      if (persisted && persisted.version > previousVersion
-        && areSubmittedAnswersPersisted(persisted, nextAnswers ?? [])) {
+      if (persisted && persisted.version > previousVersion) {
         setState(persisted);
         onStateChanged?.(persisted.version);
-        setAnswers({});
-        setFailedOperation(null);
-        setError('');
+        if (nextAnswers?.length && areSubmittedAnswersPersisted(persisted, nextAnswers)) {
+          requestIds.current.delete(operationKeyFor('refine-project', {
+            projectId, expectedVersion: previousVersion, answers: nextAnswers,
+          }));
+          setAnswers({});
+          setFailedOperation(null);
+          setRetryableFailure(false);
+          setError('');
+        } else {
+          setFailedOperation(null);
+          setRetryableFailure(false);
+          setError(failure?.code === 'stale_data'
+            ? failure.message
+            : 'Le dossier a été actualisé après la demande. Vérifiez les dernières données avant de poursuivre.');
+        }
       } else {
+        setFailedOperation('questions');
+        setRetryableFailure(failure?.retryable ?? false);
         setError(message);
       }
     } finally {
@@ -147,14 +170,20 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
   async function createPreliminary() {
     if (!state) return;
     setWorking('estimate'); setError('');
+    const payload = { projectId, scenarioType: 'standard', refinementVersion: state.version };
     try {
-      await invoke('generate-estimate', { projectId, scenarioType: 'standard', refinementVersion: state.version });
+      await invoke('generate-estimate', payload);
       toast.success('Estimation préliminaire créée. Vérifiez les montants et la TVA avant remise.');
       setFailedOperation(null);
+      setRetryableFailure(false);
       onEstimateCreated();
     } catch (cause) {
+      const failure = cause instanceof AiClientError ? cause : null;
       setFailedOperation('estimate');
-      setError(cause instanceof Error ? cause.message : 'Le chiffrage a échoué.');
+      setRetryableFailure(failure?.retryable ?? false);
+      setError(failure?.retryable
+        ? `${failure.message} Vérifiez la liste des devis avant une nouvelle tentative.`
+        : cause instanceof Error ? cause.message : 'Le chiffrage a échoué.');
     } finally { setWorking(null); }
   }
 
@@ -214,7 +243,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
         </div>}
       </div>
 
-      {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
+      {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && retryableFailure && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
 
       {!state && !error && <Card className="border-slate-700 bg-slate-900"><CardContent className="p-6"><p className="mb-4 text-sm text-slate-300">{working ? 'Recherche des questions utiles…' : 'La description est enregistrée. Lancez l’analyse pour recevoir les premières questions utiles.'}</p><Button disabled={!!working} onClick={() => ask()} className="bg-cyan-600 hover:bg-cyan-500">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Analyser le chantier</Button></CardContent></Card>}
 

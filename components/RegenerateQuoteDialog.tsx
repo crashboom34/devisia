@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable react/no-unescaped-entities */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -20,6 +20,7 @@ import {
   connectionAiError,
   createAiRequestId,
   parseAiRegenerationResult,
+  shouldRetainAiRequestId,
 } from '@/lib/ai-client';
 
 interface RegenerateQuoteDialogProps {
@@ -45,14 +46,20 @@ export default function RegenerateQuoteDialog({
 }: RegenerateQuoteDialogProps) {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retryableFailure, setRetryableFailure] = useState(true);
   const inFlight = useRef(false);
   const requestId = useRef<string | null>(null);
+
+  useEffect(() => {
+    requestId.current = null;
+  }, [estimateId]);
 
   const handleRegenerate = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
     setIsRegenerating(true);
     setError(null);
+    setRetryableFailure(true);
 
     const startTime = Date.now();
 
@@ -90,7 +97,6 @@ export default function RegenerateQuoteDialog({
 
       const responseBody = await response.json().catch(() => ({}));
       if (!response.ok) {
-        requestId.current = null;
         throw aiErrorFromResponse(response.status, responseBody);
       }
 
@@ -123,8 +129,13 @@ export default function RegenerateQuoteDialog({
       onOpenChange(false);
     } catch (err) {
       console.error('Quote regeneration failed');
-      const errorMessage = err instanceof Error ? err.message : 'Erreur inconnue';
+      const failure = err instanceof AiClientError ? err : null;
+      if (!shouldRetainAiRequestId(err)) requestId.current = null;
+      const errorMessage = failure?.retryable
+        ? `${failure.message} Vérifiez la liste des devis avant une nouvelle tentative.`
+        : err instanceof Error ? err.message : 'Erreur inconnue';
       setError(errorMessage);
+      setRetryableFailure(failure?.retryable ?? false);
 
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -206,7 +217,7 @@ export default function RegenerateQuoteDialog({
           <Button
             type="button"
             onClick={handleRegenerate}
-            disabled={isRegenerating}
+            disabled={isRegenerating || (!!error && !retryableFailure)}
           >
             {isRegenerating ? (
               <>
