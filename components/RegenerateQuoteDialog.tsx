@@ -94,7 +94,6 @@ export default function RegenerateQuoteDialog({
         throw aiErrorFromResponse(response.status, responseBody);
       }
 
-      requestId.current = null;
       const result = parseAiRegenerationResult(responseBody);
       if (!result) {
         throw aiErrorFromResponse(503, {
@@ -102,6 +101,7 @@ export default function RegenerateQuoteDialog({
           correlationId: response.headers.get('X-Correlation-Id'),
         });
       }
+      requestId.current = null;
       const duration = Date.now() - startTime;
       const newTotal = result.newTotal;
       const priceDifference = currentTotal === 0 ? 0 : ((newTotal - currentTotal) / currentTotal) * 100;

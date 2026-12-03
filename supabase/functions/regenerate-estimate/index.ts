@@ -19,9 +19,10 @@ class PublicRegenerationError extends Error {
   }
 }
 
-function finiteAmount(value: unknown): number {
+function finiteAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return null;
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount : 0;
+  return Number.isFinite(amount) ? amount : null;
 }
 
 function generationFailure(status: number, code?: string, correlationId?: string): PublicRegenerationError {
@@ -116,6 +117,8 @@ Deno.serve(async (req: Request) => {
 
     const newTotal = finiteAmount(generateResult.estimate.total_ttc);
     const oldTotal = finiteAmount(oldEstimate.total_ttc);
+    if (newTotal === null || oldTotal === null)
+      throw new PublicRegenerationError('La nouvelle proposition n’a pas pu être vérifiée.', 503, 'persistence_failed');
     const difference = newTotal - oldTotal;
     return new Response(JSON.stringify({
       success: true,
@@ -124,7 +127,7 @@ Deno.serve(async (req: Request) => {
       oldTotal,
       difference,
       differencePercent: oldTotal === 0 ? null : difference / oldTotal * 100,
-    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'X-Correlation-Id': correlationId } });
   } catch (error) {
     const safe = error instanceof PublicRegenerationError
       ? error

@@ -7,6 +7,8 @@ describe('regenerate-estimate delegated error mapping', () => {
     [503, 'ai_emergency_stop', 503, 'ai_emergency_stop'],
     [429, 'ai_budget_reached', 429, 'ai_budget_reached'],
     [429, 'ai_quota_reached', 429, 'ai_quota_reached'],
+    [429, 'ai_limit_reached', 429, 'ai_limit_reached'],
+    [429, undefined, 429, 'ai_limit_reached'],
     [403, 'ai_not_entitled', 403, 'ai_not_entitled'],
     [409, 'duplicate_request', 409, 'duplicate_request'],
     [503, 'persistence_failed', 503, 'persistence_failed'],

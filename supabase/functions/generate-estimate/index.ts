@@ -80,7 +80,7 @@ Deno.serve(async (req: Request) => {
   let tokensOutput = 0;
   let monthlySlotRequestId: string | null = null;
   let monthlySlotLeaseToken: string | null = null;
-  let correlationId = crypto.randomUUID();
+  let correlationId: string = crypto.randomUUID();
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;

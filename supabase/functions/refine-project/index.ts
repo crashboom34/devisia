@@ -27,7 +27,7 @@ function response(body: unknown, status = 200, correlationId?: string) {
 
 Deno.serve(async (req) => {
   const startTime = Date.now();
-  let correlationId = crypto.randomUUID();
+  let correlationId: string = crypto.randomUUID();
   let supabase: any = null;
   let userId: string | null = null;
   let projectId: string | null = null;
@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     projectId = typeof body.projectId === 'string' ? body.projectId : '';
-    if (!/^[0-9a-f-]{36}$/i.test(projectId)) return response({ error: 'Projet invalide' }, 400);
+    if (!projectId || !/^[0-9a-f-]{36}$/i.test(projectId)) return response({ error: 'Projet invalide' }, 400);
     const { data: project, error: projectError } = await supabase.from('projects').select('id, title, description, user_id, organization_id')
       .eq('id', projectId).maybeSingle();
     if (projectError) throw projectError;
@@ -129,7 +129,7 @@ Deno.serve(async (req) => {
     const errorType = error instanceof Error && /^[a-z0-9_]+$/i.test(error.name) ? error.name : 'unknown';
     console.error(`[refine-project] ${correlationId} ${safe.publicCode} ${errorType}/${internalCode}: analysis interrupted`);
     if (supabase && userId) {
-      await supabase.from('api_usage_logs').insert({
+      const { error: logError }: { error: unknown } = await supabase.from('api_usage_logs').insert({
         user_id: userId,
         project_id: projectId,
         organization_id: organizationId,
@@ -145,9 +145,8 @@ Deno.serve(async (req) => {
         task_type: 'quote_review',
         fallback_used: false,
         prompt_version: 'unresolved',
-      }).then(({ error: logError }) => {
-        if (logError) console.error(`[refine-project] ${correlationId} diagnostic log failed`);
       });
+      if (logError) console.error(`[refine-project] ${correlationId} diagnostic log failed`);
     }
     return response({ error: safe.publicMessage, code: safe.publicCode, correlationId }, safe.status, correlationId);
   }

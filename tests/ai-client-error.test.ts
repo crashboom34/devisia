@@ -59,6 +59,9 @@ describe('AI client errors', () => {
   it('refuse une réponse 2xx de régénération sans résultat persistant valide', () => {
     expect(parseAiRegenerationResult({})).toBeNull();
     expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: 'NaN' })).toBeNull();
+    expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: null })).toBeNull();
+    expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: false })).toBeNull();
+    expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: '1250.5' })).toBeNull();
     expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: 1250.5 }))
       .toEqual({ newEstimateId: 'estimate-1', newTotal: 1250.5 });
   });

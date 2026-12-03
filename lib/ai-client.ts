@@ -154,8 +154,9 @@ export function parseAiRegenerationResult(payload: unknown): {
 } | null {
   if (!payload || typeof payload !== 'object') return null;
   const result = payload as Record<string, unknown>;
-  const newTotal = Number(result.newTotal);
-  return typeof result.newEstimateId === 'string' && result.newEstimateId.length > 0 && Number.isFinite(newTotal)
+  const newTotal = result.newTotal;
+  return typeof result.newEstimateId === 'string' && result.newEstimateId.length > 0
+    && typeof newTotal === 'number' && Number.isFinite(newTotal)
     ? { newEstimateId: result.newEstimateId, newTotal }
     : null;
 }

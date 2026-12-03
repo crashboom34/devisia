@@ -39,8 +39,15 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'ai_budget_reached',
     };
   }
-  if (['ai_plan_request_quota', 'ai_plan_token_quota', 'request_budget_exceeded',
-    'credit_balance_exhausted', 'rate_limited', 'ai_rate_limit', 'ai_concurrency_limit'].includes(code)) {
+  if (['request_budget_exceeded', 'credit_balance_exhausted', 'rate_limited',
+    'ai_rate_limit', 'ai_concurrency_limit'].includes(code)) {
+    return {
+      status: 429,
+      publicMessage: 'Une limite de consommation ou de fréquence IA est atteinte. Consultez votre administrateur ou réessayez plus tard.',
+      publicCode: 'ai_limit_reached',
+    };
+  }
+  if (['ai_plan_request_quota', 'ai_plan_token_quota'].includes(code)) {
     return {
       status: 429,
       publicMessage: 'Le nombre de demandes IA autorisées est atteint. Réessayez après le renouvellement du quota.',

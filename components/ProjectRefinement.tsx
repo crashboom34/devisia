@@ -38,7 +38,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
   const requestIds = useRef(new Map<string, string>());
   const inFlight = useRef(new Set<string>());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<RefinementState | null | undefined> => {
     setLoading(true);
     const [{ data, error: readError }, { data: classification }] = await Promise.all([
       supabase.from('project_refinements').select('*').eq('project_id', projectId).maybeSingle(),
@@ -48,16 +48,17 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     if (readError) setError('Le dossier d’affinage est indisponible. Vérifiez que sa mise à jour a été installée.');
     else { setState(data as RefinementState | null); if (data) onStateChanged?.(data.version); setError(''); }
     setLoading(false);
+    return readError ? undefined : data as RefinementState | null;
   }, [projectId, onStateChanged]);
 
   useEffect(() => { void load(); }, [load]);
 
   async function invoke(name: string, payload: Record<string, unknown>) {
     const operationKey = `${name}:${JSON.stringify({ ...payload, ...aiPreference })}`;
+    const requestId = requestIds.current.get(operationKey) ?? createAiRequestId();
     if (!beginAiOperation(inFlight.current, operationKey)) {
       throw aiErrorFromResponse(409, { code: 'duplicate_request' });
     }
-    const requestId = requestIds.current.get(operationKey) ?? createAiRequestId();
     requestIds.current.set(operationKey, requestId);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -92,6 +93,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
 
   async function ask(nextAnswers?: { id: string; value: string }[]) {
     setWorking('questions'); setError('');
+    const previousVersion = state?.version ?? 0;
     try {
       const result = await invoke('refine-project', {
         projectId, expectedVersion: state?.version ?? 0,
@@ -105,8 +107,14 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
       setFailedOperation('questions');
-      await load();
-      setError(message);
+      const persisted = await load();
+      if (persisted && persisted.version > previousVersion) {
+        setAnswers({});
+        setFailedOperation(null);
+        setError('');
+      } else {
+        setError(message);
+      }
     } finally {
       setWorking(null);
     }

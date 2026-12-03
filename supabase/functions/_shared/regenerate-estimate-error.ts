@@ -36,11 +36,18 @@ export function mapDelegatedGenerationFailure(
       code: 'ai_budget_reached',
     };
   }
-  if (status === 429 || delegatedCode === 'ai_limit_reached' || delegatedCode === 'ai_quota_reached') {
+  if (delegatedCode === 'ai_quota_reached') {
     return {
       status: 429,
       message: 'Le nombre de demandes IA autorisées est atteint. Réessayez après le renouvellement du quota.',
       code: 'ai_quota_reached',
+    };
+  }
+  if (status === 429 || delegatedCode === 'ai_limit_reached') {
+    return {
+      status: 429,
+      message: 'Une limite de consommation ou de fréquence IA est atteinte. Consultez votre administrateur ou réessayez plus tard.',
+      code: 'ai_limit_reached',
     };
   }
   if (delegatedCode === 'persistence_failed') {

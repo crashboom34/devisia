@@ -64,7 +64,8 @@ describe('generate-estimate public errors', () => {
   it.each([
     ['AI_MONTHLY_BUDGET', 429, 'ai_budget_reached'],
     ['AI_PLAN_REQUEST_QUOTA', 429, 'ai_quota_reached'],
-    ['AI_CONCURRENCY_LIMIT', 429, 'ai_quota_reached'],
+    ['AI_CONCURRENCY_LIMIT', 429, 'ai_limit_reached'],
+    ['CREDIT_BALANCE_EXHAUSTED', 429, 'ai_limit_reached'],
     ['AI_SETTINGS_NOT_CONFIGURED', 503, 'ai_control_unavailable'],
     ['DUPLICATE_REQUEST', 409, 'duplicate_request'],
     ['AI_BUDGET_RPC_ERROR', 503, 'ai_control_unavailable'],
