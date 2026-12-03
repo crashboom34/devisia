@@ -161,6 +161,56 @@ export function parseAiRegenerationResult(payload: unknown): {
     : null;
 }
 
+export function areSubmittedAnswersPersisted(
+  refinement: unknown,
+  submitted: readonly { id: string; value: string }[],
+): boolean {
+  if (!refinement || typeof refinement !== 'object') return false;
+  const questions = (refinement as Record<string, unknown>).questions;
+  if (!Array.isArray(questions)) return false;
+  return submitted.every((answer) => {
+    if (!answer || typeof answer.id !== 'string' || typeof answer.value !== 'string') return false;
+    return questions.some((question) => {
+      if (!question || typeof question !== 'object') return false;
+      const saved = question as Record<string, unknown>;
+      return saved.id === answer.id && saved.status === 'ANSWERED'
+        && typeof saved.answer === 'string' && saved.answer.trim() === answer.value.trim();
+    });
+  });
+}
+
+export function isValidAiOperationResult(
+  operation: string,
+  payload: unknown,
+  request: Record<string, unknown>,
+): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const result = payload as Record<string, unknown>;
+  const expectedProjectId = request.projectId;
+  if (typeof expectedProjectId !== 'string') return false;
+
+  if (operation === 'refine-project') {
+    if (!result.refinement || typeof result.refinement !== 'object') return false;
+    const refinement = result.refinement as Record<string, unknown>;
+    const expectedVersion = request.expectedVersion;
+    return Number.isSafeInteger(expectedVersion) && refinement.project_id === expectedProjectId
+      && refinement.version === (expectedVersion as number) + 1
+      && Array.isArray(refinement.facts) && Array.isArray(refinement.questions);
+  }
+
+  if (operation === 'generate-estimate') {
+    if (result.success !== true || !result.estimate || typeof result.estimate !== 'object') return false;
+    const estimate = result.estimate as Record<string, unknown>;
+    const estimateData = estimate.estimate_data;
+    return typeof estimate.id === 'string' && correlationIdPattern.test(estimate.id)
+      && estimate.project_id === expectedProjectId
+      && !!estimateData && typeof estimateData === 'object'
+      && (estimateData as Record<string, unknown>).refinement_version === request.refinementVersion;
+  }
+
+  return false;
+}
+
 const modes = new Set<AiRoutingMode>(['automatic', 'economic', 'performance', 'manual']);
 const profiles = new Set<AiRoutingProfile>(['automatic', 'fast', 'balanced', 'advanced']);
 

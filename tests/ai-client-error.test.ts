@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areSubmittedAnswersPersisted,
   aiErrorFromResponse,
   beginAiOperation,
   connectionAiError,
   endAiOperation,
+  isValidAiOperationResult,
   parseAiRegenerationResult,
 } from '../lib/ai-client';
 
@@ -72,5 +74,53 @@ describe('AI client errors', () => {
     expect(beginAiOperation(inFlight, operation)).toBe(false);
     endAiOperation(inFlight, operation);
     expect(beginAiOperation(inFlight, operation)).toBe(true);
+  });
+
+  it('ne confirme un brouillon que si toutes les réponses soumises ont été persistées', () => {
+    const anotherTab = {
+      version: 3,
+      questions: [{ id: 'toiture', status: 'ANSWERED', answer: 'Tuiles' }],
+    };
+    expect(areSubmittedAnswersPersisted(anotherTab, [{ id: 'acces', value: 'Échafaudage' }])).toBe(false);
+    expect(areSubmittedAnswersPersisted(anotherTab, [{ id: 'toiture', value: 'Ardoises' }])).toBe(false);
+    expect(areSubmittedAnswersPersisted({
+      ...anotherTab,
+      questions: [
+        ...anotherTab.questions,
+        { id: 'acces', status: 'ANSWERED', answer: 'Échafaudage' },
+      ],
+    }, [
+      { id: 'toiture', value: 'Tuiles' },
+      { id: 'acces', value: 'Échafaudage' },
+    ])).toBe(true);
+  });
+
+  it('refuse les 2xx vides ou incohérents pour affinage et génération', () => {
+    const projectId = 'c65c5caf-fc63-4c64-b9a4-93dc997528ad';
+    expect(isValidAiOperationResult('refine-project', {}, { projectId, expectedVersion: 2 })).toBe(false);
+    expect(isValidAiOperationResult('refine-project', {
+      refinement: { project_id: projectId, version: 3, facts: [], questions: [] },
+    }, { projectId, expectedVersion: 2 })).toBe(true);
+    expect(isValidAiOperationResult('refine-project', {
+      refinement: { project_id: projectId, version: 4, facts: [], questions: [] },
+    }, { projectId, expectedVersion: 2 })).toBe(false);
+
+    expect(isValidAiOperationResult('generate-estimate', {}, { projectId, refinementVersion: 3 })).toBe(false);
+    expect(isValidAiOperationResult('generate-estimate', {
+      success: true,
+      estimate: {
+        id: 'f4ce888d-0c84-43bb-8437-264c125372ed',
+        project_id: projectId,
+        estimate_data: { refinement_version: 3 },
+      },
+    }, { projectId, refinementVersion: 3 })).toBe(true);
+    expect(isValidAiOperationResult('generate-estimate', {
+      success: true,
+      estimate: {
+        id: 'f4ce888d-0c84-43bb-8437-264c125372ed',
+        project_id: projectId,
+        estimate_data: { refinement_version: 2 },
+      },
+    }, { projectId, refinementVersion: 3 })).toBe(false);
   });
 });
