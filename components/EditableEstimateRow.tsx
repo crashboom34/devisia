@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react';
 import type { EstimateItem } from '@/lib/pricing/engine';
 import {
   AlertDialog,
@@ -28,6 +28,10 @@ interface EditableEstimateRowProps {
   onDelete: (categoryIndex: number, itemIndex: number) => void;
   formatCurrency: (amount: number) => string;
   calculateMargin: (item: EstimateItem) => { margin: number; marginPercent: number } | null;
+  onDuplicate: (categoryIndex: number, itemIndex: number) => void;
+  onMove: (categoryIndex: number, itemIndex: number, direction: -1 | 1) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
 }
 
 export default function EditableEstimateRow({
@@ -40,6 +44,10 @@ export default function EditableEstimateRow({
   onDelete,
   formatCurrency,
   calculateMargin,
+  onDuplicate,
+  onMove,
+  canMoveUp,
+  canMoveDown,
 }: EditableEstimateRowProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const margin = viewMode === 'internal' ? calculateMargin(item) : null;
@@ -63,11 +71,10 @@ export default function EditableEstimateRow({
             className="h-8 text-sm bg-brand-darkLight border-gray-700 text-white"
           />
         ) : (
-          item.poste
+          <><span className="mr-2 text-xs text-gray-500">{categoryIndex + 1}.{itemIndex + 1}</span>{item.poste}</>
         )}
       </td>
-      {viewMode !== 'client' && (
-        <>
+      <>
           <td className="p-3 text-sm max-w-xs text-gray-300">
             {isEditing ? (
               <Input
@@ -146,8 +153,7 @@ export default function EditableEstimateRow({
               `${item.tva_percent}%`
             )}
           </td>
-        </>
-      )}
+      </>
       <td className="p-3 text-right font-bold text-brand-green text-sm">
         {formatCurrency(item.amount_ttc)}
       </td>
@@ -169,7 +175,11 @@ export default function EditableEstimateRow({
       )}
       {isEditing && (
         <td className="p-3 text-center">
-          <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+          <div className="flex items-center justify-center gap-1">
+            <Button type="button" variant="ghost" size="sm" disabled={!canMoveUp} aria-label="Monter la ligne" onClick={() => onMove(categoryIndex, itemIndex, -1)} className="h-8 w-8 p-0"><ArrowUp className="h-4 w-4" /></Button>
+            <Button type="button" variant="ghost" size="sm" disabled={!canMoveDown} aria-label="Descendre la ligne" onClick={() => onMove(categoryIndex, itemIndex, 1)} className="h-8 w-8 p-0"><ArrowDown className="h-4 w-4" /></Button>
+            <Button type="button" variant="ghost" size="sm" aria-label="Dupliquer la ligne" onClick={() => onDuplicate(categoryIndex, itemIndex)} className="h-8 w-8 p-0"><Copy className="h-4 w-4" /></Button>
+            <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
             <AlertDialogTrigger asChild>
               <Button
                 variant="ghost"
@@ -200,7 +210,8 @@ export default function EditableEstimateRow({
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
-          </AlertDialog>
+            </AlertDialog>
+          </div>
         </td>
       )}
     </tr>

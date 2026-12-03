@@ -2,6 +2,12 @@
 
 Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.2 — parcours chantier et devis, Preview du 3 décembre 2026
+
+Le lot B se relit au-dessus de la branche du lot A. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
+
+La migration candidate `20261203143000_organization_quote_document_settings.sql` ajoute les réglages documentaires, les champs de devis et leur conservation à l’acceptation. Son application en production et la publication des changements Edge sont soumises à un accord distinct. Les preuves synthétiques incluent les largeurs 390, 768, 1440 et 1920 px, la sauvegarde des réglages de deux entreprises et un exemple de devis A4 multipage. Le propriétaire doit valider visuellement la Preview avant toute promotion.
+
 ## V1.2 — admission et erreurs IA, 3 décembre 2026
 
 La version V1.1 est en production sur la fusion de la PR #31, commit `10c76b070cc37757291a85dbe1324348d95be760`. Le profil Supabase comporte 47 migrations. L’arrêt d’urgence est actif. Les réservations sont refusées avant le fournisseur. Les 65 règles, les limites par organisation et les plafonds cumulés sont configurés. Le proxy historique reste neutralisé.

@@ -13,6 +13,7 @@ describe('client estimate export', () => {
       executionDelay: '4 semaines',
       depositRequired: 30,
       specialConditions: 'Sous réserve du support',
+      optionsNotIncluded: 'Pergola à chiffrer séparément',
       totalHt: 1_000,
       totalTva: 200,
       totalTtc: 1_200,
@@ -36,5 +37,80 @@ describe('client estimate export', () => {
       unitPriceHt: 100, amountHt: 1_000, vatPercent: 20, vatAmount: 200, amountTtc: 1_200,
     });
     expect(JSON.stringify(exported)).not.toMatch(/materials_cost|labor_cost|cost_price|sell_price/i);
+    expect(exported.vatBreakdown).toEqual([{ rate: 20, baseHt: 1_000, vatAmount: 200 }]);
+    expect(exported.optionsNotIncluded).toBe('Pergola à chiffrer séparément');
+    expect(exported.missingInformation).toEqual([
+      'Identité de l’entreprise',
+      'Adresse de l’entreprise',
+      'Informations légales de l’entreprise',
+      'Adresse du client',
+      'Adresse du chantier',
+    ]);
+  });
+
+  it('ventile plusieurs taux de TVA sans recalculer les montants commerciaux', () => {
+    const exported = buildClientEstimateExport({
+      companyName: 'Entreprise QA', companyAddress: '1 rue du Test', companyLegalDetails: 'RNE QA',
+      estimateNumber: 'DEV-QA', projectTitle: 'Rénovation synthétique', projectAddress: 'Adresse QA',
+      clientName: 'Client QA', clientAddress: 'Adresse client QA', totalHt: 200, totalTva: 30, totalTtc: 230,
+      categories: [{
+        name: 'Lot', description: '', subtotal_ht: 200, subtotal_tva: 30, subtotal_ttc: 230,
+        items: [
+          { poste: 'A', description: '', quantity: 1, unit: 'u', unit_price_ht: 100, amount_ht: 100, tva_percent: 10, tva_amount: 10, amount_ttc: 110 },
+          { poste: 'B', description: '', quantity: 1, unit: 'u', unit_price_ht: 100, amount_ht: 100, tva_percent: 20, tva_amount: 20, amount_ttc: 120 },
+        ],
+      }],
+    });
+
+    expect(exported.vatBreakdown).toEqual([
+      { rate: 10, baseHt: 100, vatAmount: 10 },
+      { rate: 20, baseHt: 100, vatAmount: 20 },
+    ]);
+    expect(exported.missingInformation).toEqual([]);
+  });
+
+  it('normalise les sous-totaux historiques depuis les lignes et ne produit aucun NaN', () => {
+    const exported = buildClientEstimateExport({
+      companyName: 'Entreprise QA', companyAddress: '1 rue du Test', companyLegalDetails: 'RNE QA',
+      estimateNumber: 'DEV-QA', projectTitle: 'Rénovation synthétique', projectAddress: 'Adresse QA',
+      clientName: 'Client QA', clientAddress: 'Adresse client QA', totalHt: 150, totalTva: 15, totalTtc: 165,
+      categories: [{
+        name: 'Lot historique', description: '',
+        subtotal_ht: Number.NaN, subtotal_tva: Number.NaN, subtotal_ttc: Number.NaN,
+        items: [{ poste: 'A', description: '', quantity: 3, unit: 'u', unit_price_ht: 50, amount_ht: 0, tva_percent: 10, tva_amount: 0, amount_ttc: 0 }],
+      }],
+    });
+
+    expect(exported.categories[0]).toMatchObject({ subtotalHt: 150, subtotalTva: 15, subtotalTtc: 165 });
+    expect(exported.totalsConsistent).toBe(true);
+    expect(JSON.stringify(exported)).not.toMatch(/NaN|undefined/);
+  });
+
+  it('signale un écart de total sans inventer un montant', () => {
+    const exported = buildClientEstimateExport({
+      totalHt: 151, totalTva: 15, totalTtc: 166,
+      categories: [{
+        name: 'Lot', description: '', subtotal_ht: 150, subtotal_tva: 15, subtotal_ttc: 165,
+        items: [{ poste: 'A', description: '', quantity: 3, unit: 'u', unit_price_ht: 50, amount_ht: 150, tva_percent: 10, tva_amount: 15, amount_ttc: 165 }],
+      }],
+    });
+
+    expect(exported.totalHt).toBe(151);
+    expect(exported.totalsConsistent).toBe(false);
+    expect(exported.missingInformation).toContain('Totaux du devis à vérifier');
+  });
+
+  it('conserve les montants de ligne persistés d’un devis accepté historique', () => {
+    const exported = buildClientEstimateExport({
+      totalHt: 90, totalTva: 9, totalTtc: 99, preserveStoredAmounts: true,
+      categories: [{
+        name: 'Lot accepté', description: '', subtotal_ht: Number.NaN, subtotal_tva: Number.NaN, subtotal_ttc: Number.NaN,
+        items: [{ poste: 'Prix contractuel', description: '', quantity: 2, unit: 'u', unit_price_ht: 50, amount_ht: 90, tva_percent: 10, tva_amount: 9, amount_ttc: 99 }],
+      }],
+    });
+
+    expect(exported.categories[0]).toMatchObject({ subtotalHt: 90, subtotalTva: 9, subtotalTtc: 99 });
+    expect(exported.categories[0].items[0].amountHt).toBe(90);
+    expect(exported.totalsConsistent).toBe(true);
   });
 });

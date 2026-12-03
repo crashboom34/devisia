@@ -1,7 +1,7 @@
 'use client';
-/* eslint-disable react/no-unescaped-entities */
+/* eslint-disable react/no-unescaped-entities, @next/next/no-img-element */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,18 +9,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Eye, EyeOff, Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, History, BriefcaseBusiness, Plus } from 'lucide-react';
+import { Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, BriefcaseBusiness, Plus, Copy, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import EditableEstimateRow from './EditableEstimateRow';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import { toast } from 'sonner';
-import { buildClientEstimateExport } from '@/lib/client-estimate-export';
+import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
 import { estimateTtcAfterDiscount, isValidManualEstimate, recalculateManualEstimate, withStableCostLineKeys } from '@/lib/manual-estimate';
 import {
   calculateLineAmounts,
   calculateMargin,
   calculateTotalMargin,
   formatCurrencyEUR as formatCurrency,
+  recalculateEstimateTotals,
   type EstimateItem,
   type EstimateCategory,
 } from '@/lib/pricing/engine';
@@ -34,12 +35,14 @@ interface EstimateData {
   estimate_number?: string;
   quote_title?: string | null;
   client_name?: string;
+  client_address?: string | null;
   estimate_date?: string;
   validity_days?: number;
   payment_terms?: string;
   execution_delay?: string;
   deposit_required?: number;
   special_conditions?: string;
+  options_not_included?: string | null;
   categories: EstimateCategory[];
   total_ht: number;
   total_tva: number;
@@ -49,6 +52,7 @@ interface EstimateData {
   model_used?: string;
   scenario_justification?: string;
   quote_status?: 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
+  quote_document_settings_snapshot?: QuoteDocumentSettings | null;
 }
 
 interface EstimateTableProps {
@@ -61,45 +65,141 @@ interface EstimateTableProps {
   onRegenerate?: () => void;
   canCreateJob?: boolean;
   showAiModelName?: boolean;
+  initialView?: ViewMode;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false }: EstimateTableProps) {
+interface QuoteDocumentSettings {
+  name?: string;
+  company_address?: string;
+  company_vat_number?: string;
+  company_website?: string;
+  company_phone?: string;
+  company_logo_url?: string;
+  brand_color?: string;
+  company_legal_details?: string;
+  company_insurance_details?: string;
+  quote_payment_terms?: string;
+  quote_special_conditions?: string;
+  project_address?: string;
+}
+
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed' }: EstimateTableProps) {
   const router = useRouter();
-  const [viewMode, setViewMode] = useState<ViewMode>('detailed');
+  const normalizedEstimate = useMemo(() => {
+    const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
+      [item.quantity, item.unit_price_ht, item.tva_percent].every(Number.isFinite)
+    ));
+    if (estimate.quote_status === 'accepted') {
+      return { ...estimate, categories: normalizeStoredCommercialCategories(estimate.categories) };
+    }
+    return canDeriveTotals
+      ? { ...estimate, categories: recalculateEstimateTotals(estimate.categories).categories }
+      : estimate;
+  }, [estimate]);
+  const [viewMode, setViewMode] = useState<ViewMode>(initialView);
   const [expandedCategories, setExpandedCategories] = useState<Set<number>>(new Set([0]));
   const [isEditing, setIsEditing] = useState(false);
-  const [editedEstimate, setEditedEstimate] = useState<EstimateData>(estimate);
+  const [editedEstimate, setEditedEstimate] = useState<EstimateData>(normalizedEstimate);
   const [isSaving, setIsSaving] = useState(false);
   const [isAccepting, setIsAccepting] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [documentSettings, setDocumentSettings] = useState<QuoteDocumentSettings>(() => estimate.quote_document_settings_snapshot ?? {});
+  const [documentClientAddress, setDocumentClientAddress] = useState<string | undefined>(() => estimate.client_address?.trim() || undefined);
+  const [documentOptionsNotIncluded, setDocumentOptionsNotIncluded] = useState<string | undefined>(() => estimate.options_not_included?.trim() || undefined);
+  const [hasFrozenDocumentSettings, setHasFrozenDocumentSettings] = useState(Boolean(estimate.quote_document_settings_snapshot));
+  const [projectAddress, setProjectAddress] = useState<string>();
+  const [documentSettingsLoading, setDocumentSettingsLoading] = useState(true);
 
   const withTotals = recalculateManualEstimate;
 
   const clientExport = buildClientEstimateExport({
+    companyName: documentSettings.name,
+    companyAddress: documentSettings.company_address,
+    companyVatNumber: documentSettings.company_vat_number,
+    companyWebsite: documentSettings.company_website,
+    companyPhone: documentSettings.company_phone,
+    companyLegalDetails: documentSettings.company_legal_details,
+    companyInsuranceDetails: documentSettings.company_insurance_details,
+    companyLogoUrl: documentSettings.company_logo_url,
+    brandColor: documentSettings.brand_color,
     estimateNumber: estimate.estimate_number,
     projectTitle,
+    projectAddress,
     clientName: estimate.client_name,
+    clientAddress: documentClientAddress,
     estimateDate: estimate.estimate_date,
     validityDays: estimate.validity_days,
-    paymentTerms: estimate.payment_terms,
+    paymentTerms: estimate.payment_terms || documentSettings.quote_payment_terms,
     executionDelay: estimate.execution_delay,
     depositRequired: estimate.deposit_required,
-    specialConditions: estimate.special_conditions,
+    specialConditions: estimate.special_conditions || documentSettings.quote_special_conditions,
+    optionsNotIncluded: documentOptionsNotIncluded,
     totalHt: estimate.total_ht,
     totalTva: estimate.total_tva,
     totalTtc: estimate.total_ttc,
     discountAmount: estimate.discount_amount,
-    categories: estimate.categories,
+    categories: normalizedEstimate.categories,
+    preserveStoredAmounts: estimate.quote_status === 'accepted',
   });
+  const isLegacyAcceptedQuote = estimate.quote_status === 'accepted' && !documentSettingsLoading && !hasFrozenDocumentSettings;
+
+  useEffect(() => {
+    if (!isEditing) setViewMode(initialView);
+  }, [initialView, isEditing]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const { data: quoteDocument } = await supabase.from('estimates')
+          .select('client_address,options_not_included,quote_document_settings_snapshot')
+          .eq('id', estimate.id).maybeSingle();
+        if (active && typeof quoteDocument?.client_address === 'string') {
+          const address = quoteDocument.client_address.trim() || undefined;
+          setDocumentClientAddress(address);
+          setEditedEstimate((current) => ({ ...current, client_address: address }));
+        }
+        if (active && typeof quoteDocument?.options_not_included === 'string') {
+          const options = quoteDocument.options_not_included.trim() || undefined;
+          setDocumentOptionsNotIncluded(options);
+          setEditedEstimate((current) => ({ ...current, options_not_included: options }));
+        }
+        const frozenSettings = quoteDocument?.quote_document_settings_snapshot ?? estimate.quote_document_settings_snapshot;
+        if (estimate.quote_status === 'accepted') {
+          if (active && frozenSettings && typeof frozenSettings === 'object') {
+            setDocumentSettings(frozenSettings as QuoteDocumentSettings);
+            setHasFrozenDocumentSettings(true);
+            const frozenProjectAddress = (frozenSettings as QuoteDocumentSettings).project_address;
+            if (typeof frozenProjectAddress === 'string') setProjectAddress(frozenProjectAddress.trim() || undefined);
+          }
+          return;
+        }
+        const { data: project } = await supabase.from('projects').select('organization_id,client_address').eq('id', projectId).maybeSingle();
+        if (active && typeof project?.client_address === 'string') setProjectAddress(project.client_address.trim() || undefined);
+        if (!project?.organization_id) return;
+        const { data: organization } = await supabase.from('organizations')
+          .select('name,company_address,company_vat_number,company_website,company_phone,company_logo_url,brand_color,company_legal_details,company_insurance_details,quote_payment_terms,quote_special_conditions')
+          .eq('id', project.organization_id).maybeSingle();
+        if (active && organization) setDocumentSettings(organization);
+      } finally {
+        if (active) setDocumentSettingsLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [estimate.id, estimate.quote_document_settings_snapshot, estimate.quote_status, projectId]);
 
   useEffect(() => {
     if (!isPrinting) return;
+    document.body.classList.add('client-estimate-printing');
     const timer = window.setTimeout(() => {
       window.print();
       setIsPrinting(false);
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.classList.remove('client-estimate-printing');
+    };
   }, [isPrinting]);
 
   const handleAcceptQuote = async () => {
@@ -180,6 +280,33 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     });
   };
 
+  const duplicateItem = (categoryIndex: number, itemIndex: number) => {
+    setEditedEstimate((current) => {
+      const categories = current.categories.map((category, index) => {
+        if (index !== categoryIndex) return category;
+        const items = [...category.items];
+        const source = items[itemIndex];
+        items.splice(itemIndex + 1, 0, { ...source, cost_line_key: `copy-${crypto.randomUUID()}` });
+        return { ...category, items };
+      });
+      return withTotals(current, categories);
+    });
+  };
+
+  const moveItem = (categoryIndex: number, itemIndex: number, direction: -1 | 1) => {
+    setEditedEstimate((current) => {
+      const categories = current.categories.map((category, index) => {
+        if (index !== categoryIndex) return category;
+        const destination = itemIndex + direction;
+        if (destination < 0 || destination >= category.items.length) return category;
+        const items = [...category.items];
+        [items[itemIndex], items[destination]] = [items[destination], items[itemIndex]];
+        return { ...category, items };
+      });
+      return withTotals(current, categories);
+    });
+  };
+
   const handleItemChange = (categoryIndex: number, itemIndex: number, field: keyof EstimateItem, value: string | number) => {
     setEditedEstimate((current) => {
       const categories = current.categories.map((category, index) => index === categoryIndex ? {
@@ -246,11 +373,13 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
           discount_percent: finalized.discount_percent ?? 0,
           discount_amount: finalized.discount_amount,
           client_name: finalized.client_name || null,
+          client_address: finalized.client_address?.trim() || null,
           quote_title: finalized.quote_title?.trim() || null,
           payment_terms: finalized.payment_terms || null,
           execution_delay: finalized.execution_delay || null,
           deposit_required: finalized.deposit_required ?? 0,
           special_conditions: finalized.special_conditions || null,
+          options_not_included: finalized.options_not_included?.trim() || null,
         })
         .eq('id', estimate.id)
         .eq('quote_status', 'draft')
@@ -276,11 +405,11 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   };
 
   const handleCancelEdit = () => {
-    setEditedEstimate(estimate);
+    setEditedEstimate(normalizedEstimate);
     setIsEditing(false);
   };
 
-  const displayEstimate = isEditing ? editedEstimate : estimate;
+  const displayEstimate = isEditing ? editedEstimate : normalizedEstimate;
 
   return (
     <Card className="w-full bg-brand-darkCard border-gray-800">
@@ -300,14 +429,14 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             </div>
             {projectTitle && (
               <CardDescription className="text-sm sm:text-base text-gray-400">
-                <span className="font-semibold text-gray-300">Projet:</span> {projectTitle}
+                <span className="font-semibold text-gray-300">Chantier :</span> {projectTitle}
               </CardDescription>
             )}
             {estimate.estimate_number && (
               <CardDescription className="break-all text-xs sm:text-sm flex flex-col sm:flex-wrap sm:flex-row sm:gap-2 text-gray-400">
-                <span><span className="font-semibold text-gray-300">N° Devis:</span> {estimate.estimate_number}</span>
-                <span><span className="font-semibold text-gray-300">Date:</span> {formatDate(estimate.estimate_date)}</span>
-                <span><span className="font-semibold text-gray-300">Validité:</span> {estimate.validity_days || 30} jours</span>
+                <span><span className="font-semibold text-gray-300">Devis</span> {estimate.estimate_number}</span>
+                <span><span className="font-semibold text-gray-300">Émis le</span> {formatDate(estimate.estimate_date)}</span>
+                <span><span className="font-semibold text-gray-300">Validité</span> {estimate.validity_days ? `${estimate.validity_days} jours` : isLegacyAcceptedQuote ? 'non renseignée' : 'à compléter'}</span>
               </CardDescription>
             )}
             {showAiModelName && estimate.model_used && (
@@ -344,7 +473,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => { setEditedEstimate({ ...estimate, categories: withStableCostLineKeys(estimate.categories) }); setViewMode('detailed'); setIsEditing(true); }}
+                  onClick={() => { setEditedEstimate({ ...normalizedEstimate, categories: withStableCostLineKeys(normalizedEstimate.categories) }); setViewMode('detailed'); setIsEditing(true); }}
                   disabled={estimate.quote_status !== 'draft'}
                   className="text-xs sm:text-sm"
                 >
@@ -394,12 +523,14 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             onChange={(event) => setEditedEstimate((current) => ({ ...current, quote_title: event.target.value }))}
             className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-client-name">Client</Label><Input id="estimate-client-name" value={editedEstimate.client_name || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, client_name: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
+          <div><Label htmlFor="estimate-client-address">Adresse du client</Label><Input id="estimate-client-address" value={editedEstimate.client_address || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, client_address: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-discount">Remise (%)</Label><Input id="estimate-discount" type="number" inputMode="decimal" min="0" max="100" step="0.1" value={editedEstimate.discount_percent ?? 0} onChange={(event) => setEditedEstimate((current) => withTotals({ ...current, discount_percent: Number(event.target.value), discount_amount: Number(event.target.value) === 0 ? 0 : current.discount_amount }, current.categories))} className="bg-brand-dark border-gray-700 text-white" /></div>
           {(editedEstimate.discount_percent ?? 0) === 0 && <div><Label htmlFor="estimate-fixed-discount">Remise fixe (€ TTC)</Label><Input id="estimate-fixed-discount" type="number" inputMode="decimal" min="0" step="0.01" value={editedEstimate.discount_amount ?? 0} onChange={(event) => setEditedEstimate((current) => ({ ...current, discount_amount: Number(event.target.value) }))} className="bg-brand-dark border-gray-700 text-white" /></div>}
           <div><Label htmlFor="estimate-payment">Conditions de paiement</Label><Input id="estimate-payment" value={editedEstimate.payment_terms || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, payment_terms: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-delay">Délai d’exécution</Label><Input id="estimate-delay" value={editedEstimate.execution_delay || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, execution_delay: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-deposit">Acompte (%)</Label><Input id="estimate-deposit" type="number" inputMode="decimal" min="0" max="100" step="0.1" value={editedEstimate.deposit_required ?? 0} onChange={(event) => setEditedEstimate((current) => ({ ...current, deposit_required: Number(event.target.value) }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-conditions">Conditions particulières</Label><Input id="estimate-conditions" value={editedEstimate.special_conditions || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, special_conditions: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
+          <div className="sm:col-span-2"><Label htmlFor="estimate-options-not-included">Options non comprises</Label><Input id="estimate-options-not-included" value={editedEstimate.options_not_included || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, options_not_included: event.target.value }))} placeholder="Ex. Remplacement des menuiseries, à chiffrer séparément" className="bg-brand-dark border-gray-700 text-white" /></div>
         </div>}
 
         {displayEstimate.scenario_justification && (
@@ -413,19 +544,32 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
         <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)} className="w-full">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <TabsList className="grid w-full sm:w-auto grid-cols-3 sm:grid-cols-3 bg-brand-darkLight border-gray-800">
-              <TabsTrigger value="client" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Client</TabsTrigger>
-              <TabsTrigger value="detailed" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Détaillée</TabsTrigger>
-              <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Interne</TabsTrigger>
+              <TabsTrigger value="client" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Devis client</TabsTrigger>
+              <TabsTrigger value="detailed" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Chiffrage</TabsTrigger>
+              <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>
             </TabsList>
-            <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting} onClick={() => setIsPrinting(true)} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
+            <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting || documentSettingsLoading || isLegacyAcceptedQuote} onClick={() => { if (clientExport.missingInformation.length) toast.warning('Le document contient des informations à compléter avant envoi.'); setIsPrinting(true); }} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
               <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-              Exporter PDF
+              {documentSettingsLoading ? 'Chargement du document…' : isLegacyAcceptedQuote ? 'Historique à compléter' : 'Exporter PDF'}
             </Button>
           </div>
         </Tabs>
       </CardHeader>
 
       <CardContent className="space-y-4 sm:space-y-6 px-2 sm:px-6">
+        {viewMode === 'client' && !isLegacyAcceptedQuote && clientExport.missingInformation.length > 0 && (
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100" role="status">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div><p className="font-semibold">Informations à compléter avant envoi</p><p className="mt-1 text-xs text-amber-100/80">{clientExport.missingInformation.join(' · ')}</p></div>
+          </div>
+        )}
+        {viewMode === 'client' && isLegacyAcceptedQuote && (
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100" role="status">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div><p className="font-semibold">Devis historique à compléter</p><p className="mt-1 text-xs text-amber-100/80">Les paramètres d’entreprise n’avaient pas été figés lors de son acceptation. L’export est désactivé pour ne pas inventer d’informations.</p></div>
+          </div>
+        )}
+        <div className={viewMode === 'client' ? 'hidden' : 'contents'}>
         {displayEstimate.categories.map((category, catIndex) => {
           const isExpanded = expandedCategories.has(catIndex);
 
@@ -465,16 +609,12 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                       <thead>
                         <tr className="bg-brand-darkLight border-b-2 border-gray-800">
                           <th className="text-left p-3 font-semibold text-sm text-gray-300">Poste</th>
-                          {viewMode !== 'client' && (
-                            <>
-                              <th className="text-left p-3 font-semibold text-sm text-gray-300">Description</th>
-                              <th className="text-center p-3 font-semibold text-sm text-gray-300">Qté</th>
-                              <th className="text-center p-3 font-semibold text-sm text-gray-300">Unité</th>
-                              <th className="text-right p-3 font-semibold text-sm text-gray-300">PU HT</th>
-                              <th className="text-right p-3 font-semibold text-sm text-gray-300">Montant HT</th>
-                              <th className="text-center p-3 font-semibold text-sm text-gray-300">TVA</th>
-                            </>
-                          )}
+                          <th className="text-left p-3 font-semibold text-sm text-gray-300">Description</th>
+                          <th className="text-center p-3 font-semibold text-sm text-gray-300">Qté</th>
+                          <th className="text-center p-3 font-semibold text-sm text-gray-300">Unité</th>
+                          <th className="text-right p-3 font-semibold text-sm text-gray-300">PU HT</th>
+                          <th className="text-right p-3 font-semibold text-sm text-gray-300">Montant HT</th>
+                          <th className="text-center p-3 font-semibold text-sm text-gray-300">TVA</th>
                           <th className="text-right p-3 font-semibold text-sm text-gray-300">Montant TTC</th>
                           {viewMode === 'internal' && (
                             <>
@@ -500,6 +640,10 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                             onDelete={handleDeleteItem}
                             formatCurrency={formatCurrency}
                             calculateMargin={displayMargin}
+                            onDuplicate={duplicateItem}
+                            onMove={moveItem}
+                            canMoveUp={itemIndex > 0}
+                            canMoveDown={itemIndex < displayEstimate.categories[catIndex].items.length - 1}
                           />
                         ))}
                       </tbody>
@@ -517,7 +661,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                         >
                           <div className="flex flex-wrap justify-between items-start gap-2">
                             <div className="flex-1 min-w-0">
-                              {isEditing ? <div className="space-y-2"><Label htmlFor={`poste-${catIndex}-${itemIndex}`}>Poste</Label><Input id={`poste-${catIndex}-${itemIndex}`} value={item.poste} onChange={(event) => handleItemChange(catIndex, itemIndex, 'poste', event.target.value)} placeholder="Ex. Fourniture et pose" className="bg-brand-dark border-gray-700 text-white" /><Label htmlFor={`description-${catIndex}-${itemIndex}`}>Description</Label><Input id={`description-${catIndex}-${itemIndex}`} value={item.description} onChange={(event) => handleItemChange(catIndex, itemIndex, 'description', event.target.value)} className="bg-brand-dark border-gray-700 text-white" /></div> : <><h4 className="font-semibold text-sm break-words text-white">{item.poste}</h4>{viewMode !== 'client' && <p className="text-xs text-gray-400 mt-1 break-words">{item.description}</p>}</>}
+                              {isEditing ? <div className="space-y-2"><Label htmlFor={`poste-${catIndex}-${itemIndex}`}>Poste</Label><Input id={`poste-${catIndex}-${itemIndex}`} value={item.poste} onChange={(event) => handleItemChange(catIndex, itemIndex, 'poste', event.target.value)} placeholder="Ex. Fourniture et pose" className="bg-brand-dark border-gray-700 text-white" /><Label htmlFor={`description-${catIndex}-${itemIndex}`}>Description</Label><Input id={`description-${catIndex}-${itemIndex}`} value={item.description} onChange={(event) => handleItemChange(catIndex, itemIndex, 'description', event.target.value)} className="bg-brand-dark border-gray-700 text-white" /></div> : <><p className="text-[11px] font-medium text-gray-500">{catIndex + 1}.{itemIndex + 1}</p><h4 className="font-semibold text-sm break-words text-white">{item.poste}</h4><p className="text-xs text-gray-400 mt-1 break-words">{item.description}</p></>}
                             </div>
                             <span className="font-bold text-brand-green text-sm break-words">
                               {formatCurrency(item.amount_ttc)}
@@ -546,7 +690,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                             </div>
                           )}
 
-                          {isEditing && <Button type="button" variant="outline" size="sm" onClick={() => handleDeleteItem(catIndex, itemIndex)} className="min-h-11 text-red-300"><Trash2 className="h-4 w-4 mr-2" />Supprimer la ligne</Button>}
+                          {isEditing && <div className="grid grid-cols-4 gap-2"><Button type="button" variant="outline" size="sm" aria-label="Monter la ligne" disabled={itemIndex === 0} onClick={() => moveItem(catIndex, itemIndex, -1)} className="min-h-11"><ArrowUp className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Descendre la ligne" disabled={itemIndex === category.items.length - 1} onClick={() => moveItem(catIndex, itemIndex, 1)} className="min-h-11"><ArrowDown className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Dupliquer la ligne" onClick={() => duplicateItem(catIndex, itemIndex)} className="min-h-11"><Copy className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Supprimer la ligne" onClick={() => handleDeleteItem(catIndex, itemIndex)} className="min-h-11 text-red-300"><Trash2 className="h-4 w-4" /></Button></div>}
 
                           {viewMode === 'detailed' && !isEditing && (item.materials_cost || item.labor_cost) && (
                             <div className="text-xs text-gray-500 pt-2 border-t border-gray-800 space-y-1">
@@ -594,11 +738,9 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                     <div className="flex justify-between items-center text-sm sm:text-base">
                       <span className="text-white">Sous-total {category.name}</span>
                       <div className="flex flex-col items-end gap-0.5 sm:gap-1">
-                        {viewMode !== 'client' && (
-                          <div className="text-xs sm:text-sm text-gray-400">
-                            HT: {formatCurrency(category.subtotal_ht)} + TVA: {formatCurrency(category.subtotal_tva)}
-                          </div>
-                        )}
+                        <div className="text-xs sm:text-sm text-gray-400">
+                          HT {formatCurrency(category.subtotal_ht)} · TVA {formatCurrency(category.subtotal_tva)}
+                        </div>
                         <span className="text-brand-green">{formatCurrency(category.subtotal_ttc)}</span>
                       </div>
                     </div>
@@ -613,18 +755,14 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
 
         <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border-2 border-gray-800 space-y-2 sm:space-y-3">
           <h3 className="font-bold text-lg sm:text-xl mb-3 sm:mb-4 text-white">Récapitulatif</h3>
-          {viewMode !== 'client' && (
-            <>
-              <div className="flex justify-between text-sm sm:text-lg text-gray-300">
-                <span>Total HT:</span>
-                <span className="font-semibold text-white">{formatCurrency(displayEstimate.total_ht)}</span>
-              </div>
-              <div className="flex justify-between text-sm sm:text-lg text-gray-300">
-                <span>Total TVA:</span>
-                <span className="font-semibold text-white">{formatCurrency(displayEstimate.total_tva)}</span>
-              </div>
-            </>
-          )}
+          <div className="flex justify-between text-sm sm:text-lg text-gray-300">
+            <span>Total HT</span>
+            <span className="font-semibold text-white">{formatCurrency(displayEstimate.total_ht)}</span>
+          </div>
+          <div className="flex justify-between text-sm sm:text-lg text-gray-300">
+            <span>Total TVA</span>
+            <span className="font-semibold text-white">{formatCurrency(displayEstimate.total_tva)}</span>
+          </div>
           {typeof displayEstimate.discount_amount === 'number' && Number.isFinite(displayEstimate.discount_amount) && displayEstimate.discount_amount > 0 && (
             <>
               <div className="flex justify-between text-sm sm:text-lg text-brand-green">
@@ -677,51 +815,67 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             )}
           </div>
         )}
+        </div>
       </CardContent>
 
-      <section className={isPrinting ? 'client-estimate-print client-estimate-print-active' : 'client-estimate-print'} aria-hidden={!isPrinting}>
-        <header className="mb-8 border-b-2 border-slate-900 pb-4">
+      <section
+        className={`client-estimate-print${viewMode === 'client' ? ' client-estimate-print-preview' : ''}${isPrinting ? ' client-estimate-print-active' : ''}`}
+        aria-label={viewMode === 'client' ? 'Aperçu du devis client' : undefined}
+        aria-hidden={!isPrinting && viewMode !== 'client'}
+      >
+        {!isLegacyAcceptedQuote && clientExport.missingInformation.length > 0 && <div className="client-estimate-draft mb-5 border border-amber-700 bg-amber-50 p-3 text-xs text-amber-950"><strong>Brouillon à compléter avant envoi.</strong> {clientExport.missingInformation.join(' · ')}</div>}
+        <header className="client-estimate-header mb-8 border-b-2 border-slate-900 pb-5" style={{ borderBottomColor: clientExport.brandColor || undefined }}>
           <div className="flex items-start justify-between gap-6">
-            <div><p className="text-2xl font-bold">Devisia</p><p className="text-sm text-slate-600">Devis professionnel</p></div>
+            <div className="flex items-start gap-3">
+              {clientExport.companyLogoUrl && <img src={clientExport.companyLogoUrl} alt="" className="h-14 w-14 object-contain" />}
+              <div><p className="text-2xl font-bold">{clientExport.companyName || (isLegacyAcceptedQuote ? 'Entreprise non renseignée' : 'Entreprise à compléter')}</p>{!isLegacyAcceptedQuote && <p className="text-sm text-slate-600">{clientExport.companyAddress || 'Adresse à compléter'}</p>}{(clientExport.companyPhone || clientExport.companyWebsite) && <p className="text-[10px] text-slate-500">{[clientExport.companyPhone, clientExport.companyWebsite].filter(Boolean).join(' · ')}</p>}{clientExport.companyLegalDetails && <p className="mt-1 text-[10px] text-slate-500">{clientExport.companyLegalDetails}</p>}{clientExport.companyVatNumber && <p className="text-[10px] text-slate-500">TVA intracommunautaire : {clientExport.companyVatNumber}</p>}</div>
+            </div>
             <div className="text-right text-sm">
-              <p className="text-lg font-bold">{clientExport.estimateNumber || 'Devis'}</p>
-              <p>{formatDate(clientExport.estimateDate)}</p>
-              <p>Validité : {clientExport.validityDays || 30} jours</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Devis</p>
+              <p className="text-lg font-bold">{clientExport.estimateNumber || 'Numéro à compléter'}</p>
+              <p>Émis le {formatDate(clientExport.estimateDate)}</p>
+              {clientExport.validityDays ? <p>Validité : {clientExport.validityDays} jours</p> : <p>Validité {isLegacyAcceptedQuote ? 'non renseignée' : 'à compléter'}</p>}
             </div>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-6 text-sm">
-            <div><p className="font-semibold">Projet</p><p>{clientExport.projectTitle || 'Travaux'}</p>
-              {estimate.quote_title && <p className="break-words">{estimate.quote_title}</p>}
+          <div className="mt-6 grid grid-cols-2 gap-8 text-sm">
+            <div><p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Chantier</p><p className="font-semibold">{estimate.quote_title || clientExport.projectTitle || 'Travaux'}</p>
+              {estimate.quote_title && clientExport.projectTitle && <p className="break-words text-slate-600">{clientExport.projectTitle}</p>}
+              {!isLegacyAcceptedQuote && <p className="text-slate-600">{clientExport.projectAddress || 'Adresse du chantier à compléter'}</p>}
             </div>
-            <div><p className="font-semibold">Client</p><p>{clientExport.clientName || 'À préciser'}</p></div>
+            <div><p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Client</p><p className="font-semibold">{clientExport.clientName || 'Nom à compléter'}</p>{!isLegacyAcceptedQuote && <p className="text-slate-600">{clientExport.clientAddress || 'Adresse à compléter'}</p>}</div>
           </div>
         </header>
 
         {clientExport.categories.map((category, categoryIndex) => (
-          <div key={`${category.name}-${categoryIndex}`} className="mb-6 break-inside-avoid">
-            <h2 className="mb-2 text-base font-bold">{category.name}</h2>
-            {category.description && <p className="mb-2 text-xs text-slate-600">{category.description}</p>}
-            <table className="w-full border-collapse text-xs">
-              <thead><tr className="border-y border-slate-400 bg-slate-100"><th className="p-2 text-left">Prestation</th><th className="p-2 text-right">Qté</th><th className="p-2 text-right">PU HT</th><th className="p-2 text-right">Total HT</th><th className="p-2 text-right">TVA</th><th className="p-2 text-right">TTC</th></tr></thead>
-              <tbody>{category.items.map((item, itemIndex) => <tr key={`${item.poste}-${itemIndex}`} className="border-b border-slate-200"><td className="p-2"><p className="font-medium">{item.poste}</p>{item.description && <p className="text-[10px] text-slate-600">{item.description}</p>}</td><td className="p-2 text-right">{item.quantity} {item.unit}</td><td className="p-2 text-right">{formatCurrency(item.unitPriceHt)}</td><td className="p-2 text-right">{formatCurrency(item.amountHt)}</td><td className="p-2 text-right">{item.vatPercent} %</td><td className="p-2 text-right font-medium">{formatCurrency(item.amountTtc)}</td></tr>)}</tbody>
-              <tfoot><tr className="border-t border-slate-500 font-semibold"><td className="p-2" colSpan={3}>Sous-total</td><td className="p-2 text-right">{formatCurrency(category.subtotalHt)}</td><td className="p-2 text-right">{formatCurrency(category.subtotalTva)}</td><td className="p-2 text-right">{formatCurrency(category.subtotalTtc)}</td></tr></tfoot>
+          <div key={`${category.name}-${categoryIndex}`} className="client-estimate-lot mb-6">
+            <h2 className="client-estimate-lot-title mb-2 border-l-4 border-slate-800 pl-2 text-base font-bold" style={{ borderLeftColor: clientExport.brandColor || undefined }}>{categoryIndex + 1}. {category.name}</h2>
+            {category.description && <p className="client-estimate-lot-description mb-2 text-xs text-slate-600">{category.description}</p>}
+            <table className="client-estimate-table w-full border-collapse text-xs">
+              <thead><tr className="border-y border-slate-400 bg-slate-100"><th className="w-7 p-2 text-left">N°</th><th className="p-2 text-left">Désignation</th><th className="p-2 text-right">Qté</th><th className="p-2 text-right">PU HT</th><th className="p-2 text-right">Total HT</th><th className="p-2 text-right">TVA</th></tr></thead>
+              <tbody>{category.items.map((item, itemIndex) => <tr key={`${item.poste}-${itemIndex}`} className="client-estimate-row border-b border-slate-200"><td className="p-2 align-top text-slate-500">{categoryIndex + 1}.{itemIndex + 1}</td><td className="p-2"><p className="font-medium">{item.poste}</p>{item.description && <p className="text-[10px] leading-relaxed text-slate-600">{item.description}</p>}</td><td className="whitespace-nowrap p-2 text-right">{item.quantity} {item.unit}</td><td className="whitespace-nowrap p-2 text-right">{formatCurrency(item.unitPriceHt)}</td><td className="whitespace-nowrap p-2 text-right font-medium">{formatCurrency(item.amountHt)}</td><td className="whitespace-nowrap p-2 text-right">{item.vatPercent} %</td></tr>)}</tbody>
+              <tfoot><tr className="border-t border-slate-500 font-semibold"><td className="p-2" colSpan={4}>Sous-total du lot</td><td className="p-2 text-right">{formatCurrency(category.subtotalHt)}</td><td className="p-2 text-right">{formatCurrency(category.subtotalTva)}</td></tr></tfoot>
             </table>
           </div>
         ))}
 
-        <div className="ml-auto w-72 space-y-1 border-t-2 border-slate-900 pt-3 text-sm">
+        <div className="client-estimate-totals ml-auto w-80 break-inside-avoid space-y-1 border-t-2 border-slate-900 pt-3 text-sm">
           <div className="flex justify-between"><span>Total HT</span><strong>{formatCurrency(clientExport.totalHt)}</strong></div>
           <div className="flex justify-between"><span>Total TVA</span><strong>{formatCurrency(clientExport.totalTva)}</strong></div>
+          {clientExport.vatBreakdown.map((vat) => <div key={vat.rate} className="flex justify-between text-xs text-slate-600"><span>TVA {vat.rate} % sur {formatCurrency(vat.baseHt)}</span><strong>{formatCurrency(vat.vatAmount)}</strong></div>)}
           {clientExport.discountAmount ? <div className="flex justify-between"><span>Remise</span><strong>- {formatCurrency(clientExport.discountAmount)}</strong></div> : null}
           <div className="flex justify-between border-t border-slate-400 pt-2 text-lg"><span>Total TTC</span><strong>{formatCurrency(clientExport.totalTtc - (clientExport.discountAmount || 0))}</strong></div>
         </div>
 
-        {(clientExport.paymentTerms || clientExport.executionDelay || clientExport.depositRequired || clientExport.specialConditions) && <footer className="mt-8 border-t border-slate-300 pt-4 text-xs text-slate-700">
+        <div className="client-estimate-contract mt-8 break-inside-avoid border-t border-slate-300 pt-4 text-xs text-slate-700">
+          {clientExport.optionsNotIncluded && <div className="mb-3 border-l-2 border-slate-400 pl-3"><p className="font-semibold">Options non comprises dans le total</p><p className="whitespace-pre-line">{clientExport.optionsNotIncluded}</p></div>}
           {clientExport.paymentTerms && <p><strong>Paiement :</strong> {clientExport.paymentTerms}</p>}
           {clientExport.executionDelay && <p><strong>Délai :</strong> {clientExport.executionDelay}</p>}
           {clientExport.depositRequired ? <p><strong>Acompte :</strong> {clientExport.depositRequired} % à la commande</p> : null}
           {clientExport.specialConditions && <p><strong>Conditions particulières :</strong> {clientExport.specialConditions}</p>}
-        </footer>}
+          {clientExport.companyInsuranceDetails && <p><strong>Assurance professionnelle :</strong> {clientExport.companyInsuranceDetails}</p>}
+          <div className="mt-8 grid grid-cols-2 gap-12"><div><p className="border-t border-slate-400 pt-2">Date et signature de l’entreprise</p></div><div><p className="border-t border-slate-400 pt-2">Bon pour accord, date et signature du client</p></div></div>
+        </div>
+        <footer className="client-estimate-page-footer">Document généré avec Devisia · {clientExport.estimateNumber || 'Brouillon'}</footer>
       </section>
 
     </Card>

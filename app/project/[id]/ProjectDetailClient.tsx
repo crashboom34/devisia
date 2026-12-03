@@ -194,7 +194,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   const expandedIds = expandedEstimates ?? new Set(
     estimates.filter((estimate) => ['eco', 'standard'].includes(estimate.scenario_type)).map((estimate) => estimate.id),
   );
-  const allExpanded = estimates.length > 0 && estimates.every((estimate) => expandedIds.has(estimate.id));
+  const commercialEstimates = estimates.filter((estimate) => estimate.estimate_kind !== 'preliminary');
+  const visibleEstimates = activeTab === 'devis' ? commercialEstimates : estimates;
+  const allExpanded = visibleEstimates.length > 0 && visibleEstimates.every((estimate) => expandedIds.has(estimate.id));
 
   const toggleEstimate = (id: string) => {
     const next = new Set(expandedIds);
@@ -326,7 +328,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               </div>
               <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">{project.title}</h1>
             </div>
-            <DropdownMenu>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button type="button" variant="ghost" onClick={() => setActiveTab('photos')} aria-label="Photos du chantier" aria-pressed={activeTab === 'photos'} className={`min-h-[44px] min-w-[44px] px-3 text-gray-300 hover:bg-brand-darkLight hover:text-white ${activeTab === 'photos' ? 'bg-brand-darkLight text-white' : ''}`}><Camera className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Photos</span></Button>
+              <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Actions du chantier" className="min-h-[44px] min-w-[44px] shrink-0 text-gray-300 hover:bg-brand-darkLight hover:text-white"><MoreHorizontal className="h-5 w-5" /></Button>
               </DropdownMenuTrigger>
@@ -335,7 +339,8 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="text-red-500 focus:text-red-400" onClick={() => setShowDeleteDialog(true)} disabled={estimates.some((estimate) => estimate.quote_status === 'accepted')}><Trash2 className="mr-2 h-4 w-4" />Supprimer le chantier</DropdownMenuItem>
               </DropdownMenuContent>
-            </DropdownMenu>
+              </DropdownMenu>
+            </div>
           </div>
           <p className="mt-3 text-sm text-gray-400">
             Créé le {new Date(project.created_at).toLocaleDateString('fr-FR', {
@@ -349,7 +354,15 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
 
         <div className="space-y-4 sm:space-y-6">
           <div className="space-y-4 sm:space-y-6">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <Tabs value={activeTab} onValueChange={(value) => {
+              setActiveTab(value);
+              if (value === 'devis') {
+                const targetId = commercialEstimates.some((estimate) => estimate.id === focusedQuoteId)
+                  ? focusedQuoteId
+                  : commercialEstimates[0]?.id;
+                if (targetId) setExpandedEstimates(new Set([targetId]));
+              }
+            }} className="w-full">
               <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5">
                 <TabsTrigger value="infos" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
@@ -358,20 +371,20 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 <TabsTrigger value="cadrage" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <ClipboardList className="hidden h-4 w-4 mr-2 sm:inline" />Affinage
                 </TabsTrigger>
-                <TabsTrigger value="devis" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                <TabsTrigger value="chiffrage" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <Sparkles className="hidden h-4 w-4 mr-2 sm:inline" />
                   Chiffrage
                 </TabsTrigger>
-                <TabsTrigger value="photos" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
-                  <Camera className="hidden h-4 w-4 mr-2 sm:inline" />
-                  Photos
+                <TabsTrigger value="devis" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                  <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
+                  Devis
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
                 <ProjectRefinement projectId={projectId} organizationId={project.organization_id} onEstimateCreated={() => {
                   if (user) void loadProject();
-                  setActiveTab('devis');
+                  setActiveTab('chiffrage');
                 }} onStateChanged={onRefinementChanged} />
               </TabsContent>
 
@@ -436,37 +449,37 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 )}
               </TabsContent>
 
-              <TabsContent value="devis" className="space-y-4">
+              {(activeTab === 'chiffrage' || activeTab === 'devis') && <div role="tabpanel" aria-label={activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'} className="space-y-4 pt-4">
 
-            {estimates.length === 0 ? (
+            {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">
                 <CardHeader>
-                  <CardTitle className="text-white">Chiffrages</CardTitle>
-                  <CardDescription className="text-gray-400">Aucun chiffrage disponible</CardDescription>
+                  <CardTitle className="text-white">{activeTab === 'devis' ? 'Devis commercial' : 'Chiffrages'}</CardTitle>
+                  <CardDescription className="text-gray-400">{activeTab === 'devis' ? 'Aucun devis commercial disponible' : 'Aucun chiffrage disponible'}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="text-center py-8">
-                    <p className="text-gray-400 mb-4">Les réponses du dossier servent à préparer votre premier chiffrage.</p>
-                    <Button onClick={() => setActiveTab('cadrage')} variant="outline" className="border-cyan-600 text-cyan-200">Préciser le chantier</Button>
+                    <p className="text-gray-400 mb-4">{activeTab === 'devis' ? 'Finalisez un chiffrage pour préparer sa présentation client.' : 'Les réponses du dossier servent à préparer votre premier chiffrage.'}</p>
+                    <Button onClick={() => setActiveTab(activeTab === 'devis' ? 'chiffrage' : 'cadrage')} variant="outline" className="border-cyan-600 text-cyan-200">{activeTab === 'devis' ? 'Ouvrir le chiffrage' : 'Préciser le chantier'}</Button>
                   </div>
                 </CardContent>
               </Card>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xl font-semibold text-white">Estimations et devis</h2>
+                  <h2 className="text-xl font-semibold text-white">{activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'}</h2>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setExpandedEstimates(allExpanded ? new Set() : new Set(estimates.map((estimate) => estimate.id)));
+                      setExpandedEstimates(allExpanded ? new Set() : new Set(visibleEstimates.map((estimate) => estimate.id)));
                     }}
                     className="text-xs border-gray-700 text-gray-300 hover:bg-brand-darkCard"
                   >
                     {allExpanded ? 'Tout replier' : 'Tout déplier'}
                   </Button>
                 </div>
-                {estimates.map((estimate) => {
+                {visibleEstimates.map((estimate) => {
                   const isExpanded = expandedIds.has(estimate.id);
                   return (
                     <div key={estimate.id} id={`devis-${estimate.id}`} className="scroll-mt-24 border border-gray-800 bg-brand-darkCard rounded-lg overflow-hidden">
@@ -522,6 +535,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                             onRegenerate={() => user && loadProject()}
                             canCreateJob={canCreateJob}
                             showAiModelName={showAiModelNames}
+                            initialView={activeTab === 'devis' ? 'client' : 'detailed'}
                           />}
                         </div>
                       )}
@@ -530,7 +544,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 })}
               </div>
             )}
-              </TabsContent>
+              </div>}
 
               <TabsContent value="photos">
                 <ProjectRoomsPhotos projectId={projectId} />
