@@ -37,7 +37,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,validate-plan-upload,generate-estimate,refine-project,regenerate-estimate}/index.ts
       - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env supabase/functions/_tests/
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"

@@ -1,5 +1,5 @@
 export type AiTaskType = 'classification' | 'quote_generation' | 'quote_review' | 'document_extraction'
-  | 'plan_analysis' | 'quantity_takeoff' | 'cctp_analysis' | 'material_research'
+  | 'plan_page_review' | 'plan_analysis' | 'quantity_takeoff' | 'cctp_analysis' | 'material_research'
   | 'supplier_quote_analysis' | 'commercial_writing' | 'profitability_analysis'
   | 'risk_analysis' | 'assistant' | 'time_extraction' | 'cost_analysis';
 export type Complexity = 1 | 2 | 3;

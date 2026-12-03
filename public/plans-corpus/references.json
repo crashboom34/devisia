@@ -1,0 +1,65 @@
+{
+  "atelier-cote.pdf": {
+    "pages": 1,
+    "sides_m": [
+      6,
+      4
+    ],
+    "area_m2": 24,
+    "pdf_rectangle": [
+      110,
+      82,
+      300,
+      200
+    ]
+  },
+  "deux-niveaux.pdf": {
+    "pages": 2,
+    "areas_m2": [
+      24,
+      12
+    ],
+    "sides_m": [
+      [
+        6,
+        4
+      ],
+      [
+        4,
+        3
+      ]
+    ]
+  },
+  "sans-echelle.pdf": {
+    "pages": 1,
+    "length_m": null,
+    "area_m2": null
+  },
+  "contradiction.pdf": {
+    "pages": 1,
+    "conflicting_length_m": [
+      6,
+      7
+    ],
+    "decision": "verification_humaine"
+  },
+  "ouvertures.pdf": {
+    "pages": 1,
+    "doors": 2,
+    "opening_width_m": 0.9,
+    "opening_height_m": 2,
+    "openings_m2": 3.6
+  },
+  "atelier-scan.pdf": {
+    "pages": 1,
+    "text_items": 0,
+    "calibrated_area_m2": 24
+  },
+  "atelier-scan.png": {
+    "pixels": [
+      600,
+      400
+    ],
+    "calibrated_area_m2": 24
+  }
+}

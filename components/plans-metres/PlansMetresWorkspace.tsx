@@ -1,0 +1,914 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FileImage,
+  FileText,
+  Loader2,
+  MousePointer2,
+  Plus,
+  Ruler,
+  ScanLine,
+  Shapes,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { supabase } from '@/lib/supabase';
+import {
+  PLAN_CLASSIFICATIONS,
+  type MeasurementKind,
+  type MeasurementMethod,
+  type NormalizedPoint,
+  type PlanClassification,
+  type PlanMeasurement,
+} from '@/lib/plans-metres/types';
+import {
+  calculateQuantity,
+  clampPoint,
+  requiredPointCount,
+  type PageCalibration,
+} from '@/lib/plans-metres/geometry';
+import { openPdfPreview, type PdfPagePreview } from '@/lib/plans-metres/pdf';
+import { readPlanDimensions } from '@/lib/plans-metres/dimensions';
+import {
+  createPlanQuoteProposal,
+  createPlanUpload,
+  deletePlanDocument,
+  finalizePlanUpload,
+  listPlansAndMeasurements,
+  savePlanMeasurement,
+  applyPlanQuoteProposal,
+  uploadPlanFile,
+  validatePlanMeasurement,
+} from '@/lib/plans-metres/api-client';
+
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 16_000_000;
+const ACCEPTED_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const;
+
+const CLASSIFICATION_LABELS: Record<PlanClassification, string> = {
+  architectural_plan: "Plan d'architecte",
+  site_plan: 'Plan de masse',
+  floor_plan: 'Plan de niveau',
+  section: 'Coupe',
+  facade: 'Façade',
+  foundation: 'Fondations',
+  photo: 'Photo',
+  other: 'Autre',
+};
+
+const TOOL_LABELS: Record<MeasurementKind, string> = {
+  length: 'Longueur',
+  area: 'Surface',
+  count: 'Comptage',
+};
+
+type Tool = 'select' | 'calibrate' | MeasurementKind;
+
+interface LocalPlanDocument {
+  id: string;
+  versionId: string;
+  file: File;
+  sizeBytes: number;
+  name: string;
+  classification: PlanClassification;
+  version: number;
+  pageCount: number;
+  status: 'ready' | 'reading' | 'error';
+  error?: string;
+  previewUrl?: string;
+}
+
+interface WorkspaceMeasurement extends PlanMeasurement {
+  lot: string;
+}
+
+interface PlansMetresWorkspaceProps {
+  projectId: string;
+  mode?: 'project' | 'demo';
+  initialSampleUrl?: string;
+}
+
+function uid(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function bytesLabel(bytes: number) {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} Ko`
+    : `${(bytes / (1024 * 1024)).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
+}
+
+function quantityLabel(quantity: number, unit: string) {
+  return `${quantity.toLocaleString('fr-FR', { maximumFractionDigits: unit === 'u' ? 0 : 2 })} ${unit}`;
+}
+
+function defaultClassification(file: File): PlanClassification {
+  if (file.type.startsWith('image/')) return 'photo';
+  const name = file.name.toLowerCase();
+  if (name.includes('masse')) return 'site_plan';
+  if (name.includes('coupe')) return 'section';
+  if (name.includes('façade') || name.includes('facade')) return 'facade';
+  if (name.includes('fondation')) return 'foundation';
+  return 'floor_plan';
+}
+
+export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl }: PlansMetresWorkspaceProps) {
+  const [documents, setDocuments] = useState<LocalPlanDocument[]>([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [tool, setTool] = useState<Tool>('select');
+  const [draftPoints, setDraftPoints] = useState<NormalizedPoint[]>([]);
+  const [calibrations, setCalibrations] = useState<Record<string, PageCalibration>>({});
+  const [knownDistance, setKnownDistance] = useState('6');
+  const [label, setLabel] = useState('Mur périphérique');
+  const [lot, setLot] = useState('Maçonnerie');
+  const [measurements, setMeasurements] = useState<WorkspaceMeasurement[]>([]);
+  const [selectedMeasurementId, setSelectedMeasurementId] = useState<string>();
+  const [pageText, setPageText] = useState<string[]>([]);
+  const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string }>; questions: string[] }>();
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string>();
+  const [proposalCreated, setProposalCreated] = useState(false);
+  const [proposalId, setProposalId] = useState<string>();
+  const [draftEstimateId, setDraftEstimateId] = useState<string>();
+  const [correctionQuantity, setCorrectionQuantity] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [capabilityEnabled, setCapabilityEnabled] = useState(mode === 'demo');
+  const [dragging, setDragging] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const versionInputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pdfRef = useRef<PdfPagePreview | undefined>(undefined);
+  const imageUrlRef = useRef<string | undefined>(undefined);
+  const proposalOperationKeyRef = useRef<string | undefined>(undefined);
+  const applyOperationKeyRef = useRef<string | undefined>(undefined);
+
+  const selectedDocument = documents.find((document) => document.versionId === selectedDocumentId);
+  const pageKey = selectedDocument ? `${selectedDocument.versionId}:${page}` : '';
+  const calibration = pageKey ? calibrations[pageKey] : undefined;
+  const selectedMeasurement = measurements.find((measurement) => measurement.id === selectedMeasurementId);
+  const validatedMeasurements = measurements.filter((measurement) => measurement.status === 'validated');
+
+  useEffect(() => {
+    setCorrectionQuantity(selectedMeasurement ? String(selectedMeasurement.quantity).replace('.', ',') : '');
+  }, [selectedMeasurement]);
+
+  useEffect(() => {
+    if (mode !== 'project') return;
+    let active = true;
+    void listPlansAndMeasurements(projectId).then((snapshot) => {
+      if (!active) return;
+      setCapabilityEnabled(snapshot.capability.enabled);
+      setDocuments(snapshot.documents.map((version) => ({
+        id: version.documentId,
+        versionId: version.id,
+        file: new File([], version.fileName, { type: version.mediaType }),
+        sizeBytes: version.fileSizeBytes,
+        name: version.fileName,
+        classification: version.classification,
+        version: version.versionNumber,
+        pageCount: version.pageCount ?? 1,
+        status: version.validationStatus === 'validated' ? 'ready' : 'error',
+        error: version.rejectionReason ?? undefined,
+        previewUrl: version.previewUrl,
+      })));
+      setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: 'À classer' })));
+      const first = snapshot.documents.find((version) => version.validationStatus === 'validated');
+      if (first) setSelectedDocumentId(first.id);
+    }).catch((error) => {
+      if (active) setNotice(error instanceof Error ? error.message : 'Le module ne peut pas être chargé.');
+    });
+    return () => { active = false; };
+  }, [mode, projectId]);
+
+  const clearPreviewResources = useCallback(async () => {
+    const pdf = pdfRef.current;
+    pdfRef.current = undefined;
+    if (pdf) await pdf.destroy();
+    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+    imageUrlRef.current = undefined;
+  }, []);
+
+  const addFiles = useCallback((files: File[], existingDocumentId?: string) => {
+    if (!capabilityEnabled) {
+      setNotice("Plans & métrés n'est pas activé pour cette entreprise.");
+      return;
+    }
+    const accepted: LocalPlanDocument[] = [];
+    const problems: string[] = [];
+    for (const file of files) {
+      if (!ACCEPTED_TYPES.includes(file.type as (typeof ACCEPTED_TYPES)[number])) {
+        problems.push(`${file.name} : format refusé`);
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        problems.push(`${file.name} : plus de 20 Mo`);
+        continue;
+      }
+      const documentId = uid('document');
+      accepted.push({
+        id: existingDocumentId ?? documentId,
+        versionId: uid('version'),
+        file,
+        sizeBytes: file.size,
+        name: file.name,
+        classification: defaultClassification(file),
+        version: 1,
+        pageCount: 1,
+        status: 'ready',
+      });
+    }
+    setDocuments((current) => [...current, ...accepted]);
+    if (accepted[0]) setSelectedDocumentId((current) => current ?? accepted[0].versionId);
+    setNotice(problems.length ? problems.join(' · ') : undefined);
+    if (mode === 'project') {
+      accepted.forEach((localDocument) => {
+        void (async () => {
+          try {
+            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? { ...document, status: 'reading' } : document));
+            const created = await createPlanUpload(projectId, {
+              fileName: localDocument.file.name,
+              mediaType: localDocument.file.type as 'application/pdf' | 'image/png' | 'image/jpeg',
+              sizeBytes: localDocument.file.size,
+              classification: localDocument.classification,
+              documentId: existingDocumentId,
+            });
+            await uploadPlanFile(created.upload, localDocument.file);
+            const finalized = await finalizePlanUpload(projectId, created.versionId);
+            if (finalized.version.validationStatus !== 'validated') throw new Error('Le fichier a été refusé par le contrôle de sécurité.');
+            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? {
+              ...document,
+              id: created.documentId,
+              versionId: created.versionId,
+              version: created.versionNumber,
+              pageCount: finalized.version.pageCount ?? document.pageCount,
+              status: 'ready',
+            } : document));
+            setSelectedDocumentId((current) => current === localDocument.versionId ? created.versionId : current);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "L'import n'a pas abouti.";
+            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? { ...document, status: 'error', error: message } : document));
+            setNotice(message);
+          }
+        })();
+      });
+    }
+  }, [capabilityEnabled, mode, projectId]);
+
+  useEffect(() => {
+    if (mode !== 'demo' || !initialSampleUrl || documents.length) return;
+    let active = true;
+    void fetch(initialSampleUrl, { credentials: 'omit', cache: 'force-cache' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Échantillon indisponible');
+        const blob = await response.blob();
+        if (active) addFiles([new File([blob], 'atelier-cote.pdf', { type: 'application/pdf' })]);
+      })
+      .catch(() => {
+        if (active) setNotice("L'échantillon n'est pas disponible. Vous pouvez importer un PDF local.");
+      });
+    return () => { active = false; };
+  }, [addFiles, documents.length, initialSampleUrl, mode]);
+
+  useEffect(() => {
+    setPage(1);
+    setDraftPoints([]);
+    setTool('select');
+    setAnalysis(undefined);
+    setAnalysisError(undefined);
+  }, [selectedDocumentId]);
+
+  useEffect(() => {
+    if (!selectedDocument || !canvasRef.current) return;
+    if (!selectedDocument.file.size && selectedDocument.previewUrl) {
+      let active = true;
+      setLoadingPage(true);
+      void fetch(selectedDocument.previewUrl, { credentials: 'omit', cache: 'no-store' }).then(async (response) => {
+        if (!response.ok) throw new Error('Aperçu temporaire expiré. Rechargez la page.');
+        const blob = await response.blob();
+        if (!active) return;
+        setDocuments((current) => current.map((document) => document.versionId === selectedDocument.versionId
+          ? { ...document, file: new File([blob], document.name, { type: blob.type || document.file.type }) }
+          : document));
+      }).catch((error) => active && setNotice(error instanceof Error ? error.message : "L'aperçu ne peut pas être chargé."))
+        .finally(() => active && setLoadingPage(false));
+      return () => { active = false; };
+    }
+    let active = true;
+    const canvas = canvasRef.current;
+    const context = canvas.getContext('2d');
+    if (context) context.clearRect(0, 0, canvas.width, canvas.height);
+    setLoadingPage(true);
+    setPageText([]);
+
+    void clearPreviewResources().then(async () => {
+      if (!active) return;
+      try {
+        if (selectedDocument.file.type === 'application/pdf') {
+          const preview = await openPdfPreview(await selectedDocument.file.arrayBuffer());
+          if (!active) {
+            await preview.destroy();
+            return;
+          }
+          pdfRef.current = preview;
+          setDocuments((current) => current.map((document) =>
+            document.versionId === selectedDocument.versionId && document.pageCount !== preview.pageCount
+              ? { ...document, pageCount: preview.pageCount }
+              : document));
+          const excerpts = await preview.renderPage(Math.min(page, preview.pageCount), canvas);
+          if (active) setPageText(excerpts);
+        } else {
+          const url = URL.createObjectURL(selectedDocument.file);
+          imageUrlRef.current = url;
+          const image = new Image();
+          image.onload = () => {
+            if (!active) return;
+            if (image.naturalWidth * image.naturalHeight > MAX_IMAGE_PIXELS) {
+              setNotice("Cette image dépasse la limite de 16 millions de pixels.");
+              setLoadingPage(false);
+              return;
+            }
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            canvas.getContext('2d', { alpha: false })?.drawImage(image, 0, 0);
+            setLoadingPage(false);
+          };
+          image.onerror = () => active && setNotice("Cette image ne peut pas être affichée.");
+          image.src = url;
+        }
+      } catch (error) {
+        if (active) setNotice(error instanceof Error ? error.message : "Le document ne peut pas être lu.");
+      } finally {
+        if (active && selectedDocument.file.type === 'application/pdf') setLoadingPage(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [clearPreviewResources, page, selectedDocument?.file, selectedDocument?.previewUrl, selectedDocument?.versionId]);
+
+  useEffect(() => () => { void clearPreviewResources(); }, [clearPreviewResources]);
+
+  const overlayMeasurements = useMemo(() => selectedDocument
+    ? measurements.filter((measurement) =>
+        measurement.documentVersionId === selectedDocument.versionId && measurement.pageNumber === page)
+    : [], [measurements, page, selectedDocument]);
+  const dimensionRead = useMemo(() => readPlanDimensions(pageText), [pageText]);
+
+  async function removeDocument(document: LocalPlanDocument) {
+    if (mode === 'project') {
+      setSaving(true);
+      try {
+        await deletePlanDocument(projectId, document.id);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Ce document ne peut pas être supprimé.');
+        setSaving(false);
+        return;
+      }
+      setSaving(false);
+    }
+    setDocuments((current) => current.filter((candidate) => candidate.id !== document.id));
+    setSelectedDocumentId((current) => current === document.versionId ? undefined : current);
+  }
+
+  function handleCanvasClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (tool === 'select' || !selectedDocument) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const point = clampPoint({
+      x: (event.clientX - rect.left) / rect.width,
+      y: (event.clientY - rect.top) / rect.height,
+    });
+    setDraftPoints((current) => {
+      if (tool === 'calibrate') return current.length >= 2 ? [point] : [...current, point];
+      return [...current, point];
+    });
+  }
+
+  function saveCalibration() {
+    const distance = Number(knownDistance.replace(',', '.'));
+    if (draftPoints.length !== 2 || !Number.isFinite(distance) || distance <= 0 || !pageKey) {
+      setNotice('Placez deux points puis indiquez une distance positive.');
+      return;
+    }
+    setCalibrations((current) => ({
+      ...current,
+      [pageKey]: {
+        page,
+        points: [draftPoints[0], draftPoints[1]],
+        knownDistance: distance,
+        unit: 'm',
+        pageSize: {
+          width: canvasRef.current?.width || 1,
+          height: canvasRef.current?.height || 1,
+        },
+      },
+    }));
+    setDraftPoints([]);
+    setTool('length');
+    setNotice(`Page calibrée sur ${distance.toLocaleString('fr-FR')} m.`);
+  }
+
+  async function saveMeasurement() {
+    if (!selectedDocument || !(['length', 'area', 'count'] as Tool[]).includes(tool)) return;
+    const kind = tool as MeasurementKind;
+    if (draftPoints.length < requiredPointCount(kind)) {
+      setNotice(`${TOOL_LABELS[kind]} : ${requiredPointCount(kind)} point(s) minimum.`);
+      return;
+    }
+    try {
+      const quantity = calculateQuantity(kind, draftPoints, calibration);
+      const unit = kind === 'length' ? 'm' : kind === 'area' ? 'm²' : 'u';
+      const method: MeasurementMethod = kind === 'count' ? 'manual' : 'geometric';
+      const measurement: WorkspaceMeasurement = {
+        id: uid('measurement'),
+        documentVersionId: selectedDocument.versionId,
+        pageNumber: page,
+        kind,
+        label: label.trim() || TOOL_LABELS[kind],
+        lot: lot.trim() || 'Autre',
+        quantity,
+        unit,
+        method,
+        source: {
+          page,
+          normalizedPoints: draftPoints,
+          pageSize: {
+            width: canvasRef.current?.width || 1,
+            height: canvasRef.current?.height || 1,
+            unit: 'px',
+          },
+          scale: calibration ? {
+            drawingUnits: Math.hypot(
+              calibration.points[1].x - calibration.points[0].x,
+              calibration.points[1].y - calibration.points[0].y,
+            ),
+            realUnits: calibration.knownDistance,
+            unit: 'm',
+          } : undefined,
+        },
+        assumptions: kind === 'count' ? [] : ['Échelle calibrée par l’utilisateur sur cette page.'],
+        status: 'needs_review',
+        validatedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setSaving(true);
+      const persisted = mode === 'project'
+        ? (await savePlanMeasurement(projectId, {
+            documentVersionId: measurement.documentVersionId,
+            pageNumber: measurement.pageNumber,
+            kind: measurement.kind,
+            label: measurement.label,
+            quantity: measurement.quantity,
+            unit: measurement.unit,
+            method: measurement.method,
+            source: measurement.source,
+            assumptions: measurement.assumptions,
+          })).measurement
+        : measurement;
+      const workspaceMeasurement = { ...persisted, lot: measurement.lot };
+      setMeasurements((current) => [...current, workspaceMeasurement]);
+      setSelectedMeasurementId(workspaceMeasurement.id);
+      setDraftPoints([]);
+      setProposalCreated(false);
+      setNotice('Métré ajouté. Il reste à vérifier.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Ce métré ne peut pas être calculé.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function validateMeasurement(id: string) {
+    setSaving(true);
+    try {
+      const currentMeasurement = measurements.find((measurement) => measurement.id === id);
+      if (!currentMeasurement) return;
+      const persisted = mode === 'project'
+        ? (await validatePlanMeasurement(projectId, id, true)).measurement
+        : { ...currentMeasurement, status: 'validated' as const, validatedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      setMeasurements((current) => current.map((measurement) => measurement.id === id ? { ...persisted, lot: measurement.lot } : measurement));
+      setProposalCreated(false);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'La validation a échoué.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function correctMeasurement() {
+    if (!selectedMeasurement) return;
+    const quantity = Number(correctionQuantity.replace(',', '.'));
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setNotice('Saisissez une quantité positive.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const corrected = {
+        ...selectedMeasurement,
+        quantity,
+        method: 'manual' as const,
+        status: 'needs_review' as const,
+        validatedAt: null,
+        assumptions: [...selectedMeasurement.assumptions, 'Quantité corrigée manuellement par un utilisateur.'],
+        updatedAt: new Date().toISOString(),
+      };
+      const persisted = mode === 'project'
+        ? (await savePlanMeasurement(projectId, {
+            measurementId: corrected.id,
+            documentVersionId: corrected.documentVersionId,
+            pageNumber: corrected.pageNumber,
+            kind: corrected.kind,
+            label: corrected.label,
+            quantity: corrected.quantity,
+            unit: corrected.unit,
+            method: corrected.method,
+            source: corrected.source,
+            assumptions: corrected.assumptions,
+          })).measurement
+        : corrected;
+      setMeasurements((current) => current.map((measurement) => measurement.id === corrected.id ? { ...persisted, lot: measurement.lot } : measurement));
+      setProposalCreated(false);
+      setProposalId(undefined);
+      setDraftEstimateId(undefined);
+      setNotice('Correction enregistrée. Une nouvelle validation est nécessaire.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "La correction n'a pas été enregistrée.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addExplicitDimension(candidate: ReturnType<typeof readPlanDimensions>['candidates'][number]) {
+    if (!selectedDocument || candidate.conflict) return;
+    const kind: MeasurementKind = candidate.unit === 'm²' ? 'area' : candidate.unit === 'u' ? 'count' : 'length';
+    const now = new Date().toISOString();
+    const measurement: WorkspaceMeasurement = {
+      id: uid('measurement'),
+      documentVersionId: selectedDocument.versionId,
+      pageNumber: page,
+      kind,
+      label: candidate.label,
+      lot: lot.trim() || 'Autre',
+      quantity: candidate.value,
+      unit: candidate.unit,
+      method: 'explicit_dimension',
+      source: {
+        page,
+        pageSize: { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' },
+        normalizedPoints: [],
+        explicitText: candidate.text,
+      },
+      assumptions: ['Valeur lue dans le texte du document. À rapprocher visuellement de l’ouvrage.'],
+      status: 'needs_review',
+      validatedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSaving(true);
+    try {
+      const persisted = mode === 'project'
+        ? (await savePlanMeasurement(projectId, {
+            documentVersionId: measurement.documentVersionId,
+            pageNumber: measurement.pageNumber,
+            kind: measurement.kind,
+            label: measurement.label,
+            quantity: measurement.quantity,
+            unit: measurement.unit,
+            method: measurement.method,
+            source: measurement.source,
+            assumptions: measurement.assumptions,
+          })).measurement
+        : measurement;
+      setMeasurements((current) => [...current, { ...persisted, lot: measurement.lot }]);
+      setNotice('Cote ajoutée comme proposition à vérifier.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "La cote n'a pas pu être ajoutée.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createQuoteProposal() {
+    if (!validatedMeasurements.length) return;
+    setSaving(true);
+    try {
+      if (mode === 'project') {
+        proposalOperationKeyRef.current ??= crypto.randomUUID();
+        const result = await createPlanQuoteProposal(projectId, validatedMeasurements.map((measurement) => measurement.id), proposalOperationKeyRef.current);
+        setProposalId(result.proposal.id);
+      } else {
+        setProposalId('demo-proposal');
+      }
+      setProposalCreated(true);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "La proposition n'a pas pu être créée.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createDraftEstimate() {
+    if (!proposalId) return;
+    setSaving(true);
+    try {
+      if (mode === 'project') {
+        applyOperationKeyRef.current ??= crypto.randomUUID();
+        const result = await applyPlanQuoteProposal(projectId, proposalId, applyOperationKeyRef.current);
+        setDraftEstimateId(result.estimate.id);
+      } else {
+        setDraftEstimateId('demo-draft');
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Le brouillon n'a pas pu être créé.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function analyzeTextExcerpts() {
+    if (!selectedDocument || !pageText.length || mode === 'demo') return;
+    setAnalyzing(true);
+    setAnalysisError(undefined);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-plan-page', {
+        body: {
+          projectId,
+          versionId: selectedDocument.versionId,
+          page,
+          excerpts: pageText.slice(0, 32).map((excerpt) => excerpt.slice(0, 160)),
+        },
+      });
+      if (error) throw error;
+      setAnalysis({
+        observations: Array.isArray(data?.observations) ? data.observations : [],
+        questions: Array.isArray(data?.questions) ? data.questions : [],
+      });
+    } catch {
+      setAnalysisError("L'analyse n'a pas abouti. Aucun métré n'a été modifié.");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  const hasEnoughPoints = tool !== 'select' && tool !== 'calibrate'
+    && draftPoints.length >= requiredPointCount(tool);
+
+  return (
+    <div className="space-y-4" data-testid="plans-workspace">
+      {mode === 'demo' && (
+        <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">
+          Démonstration locale. Les documents restent dans ce navigateur et aucun service IA n’est appelé.
+        </div>
+      )}
+      {mode === 'project' && !capabilityEnabled && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          Plans & métrés reste désactivé pour cette entreprise. Aucun import ni appel IA ne peut partir.
+        </div>
+      )}
+
+      <Card className="border-slate-800 bg-brand-darkCard">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-xl text-white">Plans & métrés</CardTitle>
+              <p className="mt-1 text-sm text-slate-400">Mesurez sur le plan, contrôlez la source, puis validez avant le devis.</p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <span className="rounded-full border border-slate-700 px-3 py-1">1 · Documents</span>
+              <span className="rounded-full border border-slate-700 px-3 py-1">2 · Mesures</span>
+              <span className="rounded-full border border-slate-700 px-3 py-1">3 · Validation</span>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div
+            onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
+            onDragOver={(event) => event.preventDefault()}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              addFiles(Array.from(event.dataTransfer.files));
+            }}
+            className={cn(
+              'flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors',
+              dragging ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-700 bg-slate-950/30',
+            )}
+          >
+            <Upload className="h-6 w-6 text-cyan-300" aria-hidden="true" />
+            <p className="mt-2 text-sm font-medium text-white">Déposez plusieurs plans ou photos</p>
+            <p className="mt-1 text-xs text-slate-400">PDF, PNG ou JPEG · 20 Mo maximum par fichier</p>
+            <Button type="button" variant="outline" size="sm" className="mt-3" disabled={!capabilityEnabled} onClick={() => fileInputRef.current?.click()}>
+              Choisir des fichiers
+            </Button>
+            <input ref={fileInputRef} className="sr-only" type="file" multiple accept="application/pdf,image/png,image/jpeg"
+              onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
+          </div>
+
+          {notice && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100" role="status">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{notice}</span>
+              <button type="button" onClick={() => setNotice(undefined)} aria-label="Fermer" className="ml-auto"><X className="h-4 w-4" /></button>
+            </div>
+          )}
+
+          {documents.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {documents.map((document) => (
+                <div key={document.versionId} className={cn('flex min-w-0 items-center rounded-lg border',
+                    selectedDocumentId === document.versionId ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30 hover:border-slate-700')}>
+                <button type="button" onClick={() => setSelectedDocumentId(document.versionId)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
+                  {document.file.type === 'application/pdf' ? <FileText className="h-5 w-5 shrink-0 text-cyan-300" /> : <FileImage className="h-5 w-5 shrink-0 text-cyan-300" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-white">{document.name}</span>
+                    <span className="block text-xs text-slate-400">v{document.version} · {bytesLabel(document.sizeBytes)}</span>
+                    {document.status !== 'ready' && <span className="block text-xs text-amber-300">{document.status === 'reading' ? 'Contrôle en cours…' : document.error}</span>}
+                  </span>
+                </button>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Supprimer ${document.name}`} disabled={saving} onClick={() => void removeDocument(document)} className="mr-1 text-slate-500 hover:text-red-300"><X className="h-4 w-4" /></Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {selectedDocument && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
+          <Card className="overflow-hidden border-slate-800 bg-brand-darkCard">
+            <CardHeader className="border-b border-slate-800 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle className="truncate text-base text-white">{selectedDocument.name}</CardTitle>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <select aria-label="Type de document" value={selectedDocument.classification}
+                      onChange={(event) => setDocuments((current) => current.map((document) => document.id === selectedDocument.id
+                        ? { ...document, classification: event.target.value as PlanClassification }
+                        : document))}
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200">
+                      {PLAN_CLASSIFICATIONS.map((classification) => <option value={classification} key={classification}>{CLASSIFICATION_LABELS[classification]}</option>)}
+                    </select>
+                    <Badge variant="outline" className="border-slate-700 text-slate-300">Version {selectedDocument.version}</Badge>
+                    {calibration && <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-200">Échelle calibrée</Badge>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="ghost" size="sm" disabled={!capabilityEnabled || saving} onClick={() => versionInputRef.current?.click()}>Nouvelle version</Button>
+                  <input ref={versionInputRef} className="sr-only" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    if (files.length) addFiles(files, selectedDocument.id);
+                    event.target.value = '';
+                  }} />
+                  <Button type="button" variant="ghost" size="icon" disabled={page <= 1} aria-label="Page précédente" onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft className="h-4 w-4" /></Button>
+                  <span className="min-w-20 text-center text-xs text-slate-300">Page {page} / {selectedDocument.pageCount}</span>
+                  <Button type="button" variant="ghost" size="icon" disabled={page >= selectedDocument.pageCount} aria-label="Page suivante" onClick={() => setPage((current) => Math.min(selectedDocument.pageCount, current + 1))}><ChevronRight className="h-4 w-4" /></Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="flex flex-wrap gap-2 border-b border-slate-800 p-3" aria-label="Outils de mesure">
+                <ToolButton active={tool === 'select'} onClick={() => { setTool('select'); setDraftPoints([]); }} icon={MousePointer2}>Consulter</ToolButton>
+                <ToolButton active={tool === 'calibrate'} onClick={() => { setTool('calibrate'); setDraftPoints([]); }} icon={Ruler}>Calibrer</ToolButton>
+                <ToolButton active={tool === 'length'} onClick={() => { setTool('length'); setDraftPoints([]); }} icon={ScanLine}>Longueur</ToolButton>
+                <ToolButton active={tool === 'area'} onClick={() => { setTool('area'); setDraftPoints([]); }} icon={Shapes}>Surface</ToolButton>
+                <ToolButton active={tool === 'count'} onClick={() => { setTool('count'); setDraftPoints([]); }} icon={Plus}>Compter</ToolButton>
+              </div>
+
+              <div className="relative min-h-[420px] overflow-auto bg-slate-950 p-3 sm:p-5">
+                {loadingPage && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70"><Loader2 className="h-7 w-7 animate-spin text-cyan-300" /></div>}
+                <div className={cn('relative mx-auto w-fit max-w-full select-none bg-white shadow-2xl', tool !== 'select' && 'cursor-crosshair')}
+                  onClick={handleCanvasClick} data-testid="plan-canvas">
+                  <canvas ref={canvasRef} className="block h-auto max-h-[72vh] max-w-full" />
+                  <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-label="Annotations du plan">
+                    {overlayMeasurements.map((measurement) => (
+                      <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
+                    ))}
+                    {calibration && <polyline points={calibration.points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill="none" stroke="#22d3ee" strokeWidth="6" strokeDasharray="14 10" />}
+                    {draftPoints.length > 1 && <polyline points={draftPoints.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill={tool === 'area' ? 'rgba(34,211,238,.18)' : 'none'} stroke="#f59e0b" strokeWidth="7" />}
+                    {draftPoints.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="11" fill="#f59e0b" stroke="white" strokeWidth="4" />)}
+                  </svg>
+                </div>
+              </div>
+
+              {tool === 'calibrate' && (
+                <div className="flex flex-wrap items-end gap-3 border-t border-slate-800 p-4">
+                  <div><Label htmlFor="known-distance" className="text-xs text-slate-300">Cote réelle connue (m)</Label><Input id="known-distance" value={knownDistance} onChange={(event) => setKnownDistance(event.target.value)} className="mt-1 w-32 bg-slate-950" inputMode="decimal" /></div>
+                  <p className="min-w-48 flex-1 text-xs text-slate-400">Cliquez les deux extrémités d’une cote écrite sur le plan. Une page sans référence reste non calibrée.</p>
+                  <Button type="button" size="sm" disabled={draftPoints.length !== 2} onClick={saveCalibration}>Valider l’échelle</Button>
+                </div>
+              )}
+
+              {(['length', 'area', 'count'] as Tool[]).includes(tool) && (
+                <div className="grid gap-3 border-t border-slate-800 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                  <div><Label htmlFor="measurement-label" className="text-xs text-slate-300">Ouvrage</Label><Input id="measurement-label" value={label} onChange={(event) => setLabel(event.target.value)} className="mt-1 bg-slate-950" /></div>
+                  <div><Label htmlFor="measurement-lot" className="text-xs text-slate-300">Lot</Label><Input id="measurement-lot" value={lot} onChange={(event) => setLot(event.target.value)} className="mt-1 bg-slate-950" /></div>
+                  <div className="flex gap-2"><Button type="button" variant="ghost" size="sm" disabled={!draftPoints.length || saving} onClick={() => setDraftPoints([])}>Effacer</Button><Button type="button" size="sm" disabled={!hasEnoughPoints || saving} onClick={() => void saveMeasurement()}>Ajouter le métré</Button></div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="space-y-4">
+            <Card className="border-slate-800 bg-brand-darkCard">
+              <CardHeader className="pb-3"><CardTitle className="text-base text-white">Lecture documentaire</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {pageText.length ? <div className="max-h-32 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400">{pageText.slice(0, 8).map((text, index) => <p key={index}>{text}</p>)}</div> : <p className="text-sm text-slate-400">Aucun texte vectoriel lu sur cette page. Les scans restent mesurables manuellement.</p>}
+                <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !pageText.length || analyzing} onClick={() => void analyzeTextExcerpts()}>
+                  {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  Analyser le texte sélectionné
+                </Button>
+                <p className="text-xs text-slate-500">Envoi explicite des extraits affichés. L’IA décrit des indices et ne crée aucune quantité.</p>
+                {analysisError && <p className="text-xs text-red-300">{analysisError}</p>}
+                {analysis && <div className="space-y-2 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
+                  {analysis.observations.map((observation, index) => <p key={index}>• {observation.label}</p>)}
+                  {analysis.questions.map((question, index) => <p className="text-amber-200" key={`q-${index}`}>À confirmer : {question}</p>)}
+                </div>}
+                {dimensionRead.candidates.length > 0 && <div className="space-y-2 border-t border-slate-800 pt-3">
+                  <p className="text-xs font-medium text-slate-300">Cotes explicites détectées</p>
+                  {dimensionRead.warnings.map((warning) => <p key={warning} className="text-xs text-amber-200">{warning}</p>)}
+                  {dimensionRead.candidates.slice(0, 6).map((candidate, index) => <div key={`${candidate.excerptIndex}-${index}`} className="flex items-center gap-2 rounded-md border border-slate-800 p-2">
+                    <span className="min-w-0 flex-1"><span className="block truncate text-xs text-white">{candidate.label}</span><span className="text-xs text-cyan-200">{quantityLabel(candidate.value, candidate.unit)}</span></span>
+                    <Button type="button" variant="ghost" size="xs" disabled={candidate.conflict || saving} onClick={() => void addExplicitDimension(candidate)}>{candidate.conflict ? 'Conflit' : 'Ajouter'}</Button>
+                  </div>)}
+                </div>}
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-800 bg-brand-darkCard">
+              <CardHeader className="pb-3"><CardTitle className="text-base text-white">Métrés du dossier</CardTitle></CardHeader>
+              <CardContent className="space-y-2">
+                {!measurements.length && <p className="text-sm text-slate-400">Aucun métré. Choisissez un outil sur le plan.</p>}
+                {measurements.map((measurement) => (
+                  <button type="button" key={measurement.id} onClick={() => {
+                    setSelectedMeasurementId(measurement.id);
+                    const sourceDocument = documents.find((document) => document.versionId === measurement.documentVersionId);
+                    if (sourceDocument) setSelectedDocumentId(sourceDocument.versionId);
+                    setPage(measurement.pageNumber);
+                  }}
+                    className={cn('w-full rounded-lg border p-3 text-left', selectedMeasurementId === measurement.id ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30')}>
+                    <span className="flex items-start justify-between gap-2"><span><span className="block text-sm font-medium text-white">{measurement.label}</span><span className="block text-xs text-slate-400">{measurement.lot} · page {measurement.pageNumber} · {TOOL_LABELS[measurement.kind]}</span></span><strong className="text-sm text-cyan-200">{quantityLabel(measurement.quantity, measurement.unit)}</strong></span>
+                    <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : 'À vérifier'}</span>
+                  </button>
+                ))}
+                {selectedMeasurement && <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
+                  <Label htmlFor="correction-quantity" className="text-xs text-slate-300">Corriger la quantité</Label>
+                  <div className="flex gap-2"><Input id="correction-quantity" value={correctionQuantity} onChange={(event) => setCorrectionQuantity(event.target.value)} inputMode="decimal" className="bg-slate-950" /><Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void correctMeasurement()}>Corriger</Button></div>
+                </div>}
+                {selectedMeasurement && selectedMeasurement.status !== 'validated' && <Button type="button" className="mt-2 w-full" disabled={saving} onClick={() => void validateMeasurement(selectedMeasurement.id)}><Check className="h-4 w-4" />Valider ce métré</Button>}
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-800 bg-brand-darkCard">
+              <CardHeader className="pb-3"><CardTitle className="text-base text-white">Proposition de devis</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-sm text-slate-400">{validatedMeasurements.length} métré(s) validé(s). Le devis existant ne sera pas modifié.</p>
+                <Button type="button" className="mt-3 w-full" disabled={!validatedMeasurements.length || proposalCreated || saving} onClick={() => void createQuoteProposal()}>Utiliser dans mon devis</Button>
+                {proposalCreated && <div className="mt-3 space-y-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
+                  <p>Proposition préparée. Les prix, matériaux et main-d’œuvre restent à compléter.</p>
+                  <div className="overflow-hidden rounded border border-emerald-500/20">
+                    {validatedMeasurements.map((measurement) => <div key={measurement.id} className="grid grid-cols-[1fr_auto] gap-2 border-b border-emerald-500/20 p-2 last:border-b-0">
+                      <span><strong className="block text-white">{measurement.label}</strong><span>Page {measurement.pageNumber} · {measurement.method === 'explicit_dimension' ? 'cote écrite' : measurement.method === 'geometric' ? 'calcul géométrique' : 'saisie manuelle'}</span></span>
+                      <span className="text-right"><strong className="block text-white">{quantityLabel(measurement.quantity, measurement.unit)}</strong><span>Prix à compléter</span></span>
+                    </div>)}
+                  </div>
+                  {!draftEstimateId && <Button type="button" className="w-full" disabled={saving} onClick={() => void createDraftEstimate()}>Créer le brouillon</Button>}
+                  {draftEstimateId && mode === 'project' && <a className="block rounded-md bg-emerald-500 px-3 py-2 text-center font-medium text-slate-950" href={`/project/${projectId}?devis=${encodeURIComponent(draftEstimateId)}`}>Ouvrir le brouillon créé</a>}
+                  {draftEstimateId && mode === 'demo' && <p className="rounded bg-emerald-500/10 p-2 text-center">Brouillon synthétique créé localement.</p>}
+                </div>}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ToolButton({ active, onClick, icon: Icon, children }: { active: boolean; onClick: () => void; icon: typeof MousePointer2; children: React.ReactNode }) {
+  return <Button type="button" variant={active ? 'secondary' : 'ghost'} size="sm" aria-pressed={active} onClick={onClick} className={active ? 'border border-cyan-500/40 bg-cyan-500/10 text-cyan-100' : ''}><Icon className="h-4 w-4" />{children}</Button>;
+}
+
+function MeasurementShape({ measurement, selected }: { measurement: WorkspaceMeasurement; selected: boolean }) {
+  const points = measurement.source.normalizedPoints;
+  const color = measurement.status === 'validated' ? '#34d399' : '#f59e0b';
+  const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
+  if (measurement.kind === 'count') return <>{points.map((point, index) => <g key={index}><circle cx={point.x * 1000} cy={point.y * 1000} r={selected ? 18 : 14} fill={color} stroke="white" strokeWidth="4" /><text x={point.x * 1000} y={point.y * 1000 + 5} textAnchor="middle" fill="#0f172a" fontSize="24" fontWeight="700">{index + 1}</text></g>)}</>;
+  return <polyline points={rendered} fill={measurement.kind === 'area' ? `${color}33` : 'none'} stroke={color} strokeWidth={selected ? 10 : 7} />;
+}

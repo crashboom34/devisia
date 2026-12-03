@@ -2,6 +2,12 @@
 
 Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.3 · Plans & Métrés · candidat isolé du 4 décembre
+
+Branche `codex/v13-plans-metres` issue de la fusion de la PR 32 (`eba0a12`). Les changements de présentation du devis restent dans la PR 33. Cette branche a son propre MVP et sa propre démonstration `/demo/plans`. Le parcours métier couvre le document versionné, la calibration par page, le métré revu et la proposition de nouveau brouillon à chiffrer. Les droits documentaires sont fermés par défaut. Les migrations locales `20261204120000` et `20261204133000` et les fonctions Edge documentaires attendent une autorisation de production distincte.
+
+La lecture d’extraits passe par Responses API et la passerelle budgétaire existante. Les essais utilisent un fournisseur simulé. La lecture authentifiée du catalogue a confirmé Luna, Terra, Sol et des modèles GPT Image ; la mission n’a consommé aucun appel fournisseur payant. Les scans restent mesurables après calibration. L’étude IFC hors ligne retrouve 24 m² et 4,8 m³ sur le témoin. La rotation, le zoom, la visibilité du niveau et la sélection ont été exercés sur son GLB. Le rapport consolidé et la vue autonome sont conservés dans le dossier opérateur `D:/Devisia-finalisation-preuves`. [Architecture, coût et périmètre des traitements](docs/ai/PLANS-METRES-ARCHITECTURE.md).
+
 ## Admissions IA ouvertes le 3 décembre 2026 à 21 h 11, heure de Paris
 
 Le propriétaire a autorisé l’ouverture à toutes les entreprises éligibles. La production a levé l’arrêt global à 20:11:49 UTC. Les 65 règles, les affectations Luna / Terra / Sol, les alertes et les plafonds sont identiques à la configuration commerciale qualifiée. Le plafond global bloquant reste de 30 USD. Le registre contient 47 migrations et le proxy historique reste en maintenance HTTP 503.
