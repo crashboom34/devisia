@@ -1,12 +1,14 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
 ## V1.2 — parcours chantier et devis, Preview du 3 décembre 2026
 
-Le lot B se relit au-dessus de la branche du lot A. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
+Le lot B se relit au-dessus de la branche du lot A et de la fusion de la PR #32 sur `main`. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
 
-La migration candidate `20261203143000_organization_quote_document_settings.sql` ajoute les réglages documentaires, les champs de devis et leur conservation à l’acceptation. Son application en production et la publication des changements Edge sont soumises à un accord distinct. Les preuves synthétiques incluent les largeurs 390, 768, 1440 et 1920 px, la sauvegarde des réglages de deux entreprises et un exemple de devis A4 multipage. Le propriétaire doit valider visuellement la Preview avant toute promotion.
+Le tableau conserve maintenant l’intégralité des intitulés et descriptions, y compris en édition multiligne auto-ajustable. Les données restent séparées. La même information est conservée dans l’aperçu client et le PDF. Les tests couvrent des intitulés de 50, 150 et 500 caractères. Le 4 décembre, TypeScript, le lint ciblé, le build Next.js et les 337 tests applicatifs passent. La suite complète a été rejouée en série après sept expirations liées à la concurrence locale.
+
+La migration candidate `20261203143000_organization_quote_document_settings.sql` ajoute les réglages documentaires, les champs de devis et leur conservation à l’acceptation. Elle est validée sur une restauration PostgreSQL 17 du profil de production à 47 migrations. La sortie contient 48 migrations, les 4 devis acceptés et les 2 834 lignes publiques hors nouveaux champs restent identiques, les 13 nouvelles colonnes sont nulles sur l’historique, et les contrôles RLS, instantané, acceptation et immutabilité passent. Reçu privé : `D:/Devisia-finalisation-preuves/restauration/migration-qualification.json`. Son application en production reste soumise à un accord distinct. Le plan de livraison ciblé est dans [DEVISIA_V1_2_RELEASE.md](docs/operations/DEVISIA_V1_2_RELEASE.md).
 
 ## Admissions IA ouvertes le 3 décembre 2026 à 21 h 11, heure de Paris
 

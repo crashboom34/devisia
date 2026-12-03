@@ -2,6 +2,38 @@ import { describe, expect, it } from 'vitest';
 import { buildClientEstimateExport } from '../lib/client-estimate-export';
 
 describe('client estimate export', () => {
+  it.each([50, 150, 500])('conserve un intitulé de %i caractères et sa description multiligne', (length) => {
+    const poste = `Poste ${'x'.repeat(length - 6)}`;
+    const description = `Préparation complète du support.\n${'Description technique détaillée. '.repeat(12)}`;
+    const exported = buildClientEstimateExport({
+      totalHt: 100,
+      totalTva: 20,
+      totalTtc: 120,
+      categories: [{
+        name: 'Lot de contrôle',
+        description: '',
+        subtotal_ht: 100,
+        subtotal_tva: 20,
+        subtotal_ttc: 120,
+        items: [{
+          poste,
+          description,
+          quantity: 1,
+          unit: 'u',
+          unit_price_ht: 100,
+          amount_ht: 100,
+          tva_percent: 20,
+          tva_amount: 20,
+          amount_ttc: 120,
+        }],
+      }],
+    });
+
+    expect(exported.categories[0].items[0]).toMatchObject({ poste, description });
+    expect(exported.categories[0].items[0].poste).toHaveLength(length);
+    expect(exported.categories[0].items[0].description).toContain('\n');
+  });
+
   it('conserve les données commerciales et supprime tous les coûts internes', () => {
     const exported = buildClientEstimateExport({
       estimateNumber: 'DEV-2026-001',

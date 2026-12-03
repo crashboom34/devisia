@@ -249,6 +249,12 @@
   table-layout: fixed;
 }
 
+.client-estimate-table th:nth-child(2),
+.client-estimate-table td:nth-child(2) {
+  width: 46%;
+  overflow-wrap: anywhere;
+}
+
 .client-estimate-print-preview .client-estimate-page-footer {
   margin-top: 2rem;
   border-top: 1px solid #cbd5e1;
