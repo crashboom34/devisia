@@ -10,11 +10,13 @@ import type { RefinementState } from '@/supabase/functions/_shared/btp-refinemen
 import { toast } from 'sonner';
 import AiRoutingSelector from '@/components/AiRoutingSelector';
 import {
+  areSubmittedAnswersPersisted,
   aiErrorFromResponse,
   beginAiOperation,
   connectionAiError,
   createAiRequestId,
   endAiOperation,
+  isValidAiOperationResult,
   type AiRequestPreference,
 } from '@/lib/ai-client';
 
@@ -42,7 +44,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
   const requestIds = useRef(new Map<string, string>());
   const inFlight = useRef(new Set<string>());
 
-  const load = useCallback(async (): Promise<RefinementState | null | undefined> => {
+  const load = useCallback(async (apply = true): Promise<RefinementState | null | undefined> => {
     setLoading(true);
     const [{ data, error: readError }, { data: classification }] = await Promise.all([
       supabase.from('project_refinements').select('*').eq('project_id', projectId).maybeSingle(),
@@ -50,7 +52,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     ]);
     if ([1, 2, 3].includes(Number(classification?.complexity))) setComplexity(Number(classification!.complexity) as 1 | 2 | 3);
     if (readError) setError('Le dossier d’affinage est indisponible. Vérifiez que sa mise à jour a été installée.');
-    else { setState(data as RefinementState | null); if (data) onStateChanged?.(data.version); setError(''); }
+    else if (apply) { setState(data as RefinementState | null); if (data) onStateChanged?.(data.version); setError(''); }
     setLoading(false);
     return readError ? undefined : data as RefinementState | null;
   }, [projectId, onStateChanged]);
@@ -88,6 +90,12 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
         requestIds.current.delete(operationKey);
         throw aiErrorFromResponse(result.status, body);
       }
+      if (!isValidAiOperationResult(name, body, payload)) {
+        throw aiErrorFromResponse(503, {
+          code: 'persistence_failed',
+          correlationId: result.headers.get('X-Correlation-Id'),
+        });
+      }
       requestIds.current.delete(operationKey);
       return body;
     } finally {
@@ -111,8 +119,11 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
       setFailedOperation('questions');
-      const persisted = await load();
-      if (persisted && persisted.version > previousVersion) {
+      const persisted = await load(false);
+      if (persisted && persisted.version > previousVersion
+        && areSubmittedAnswersPersisted(persisted, nextAnswers ?? [])) {
+        setState(persisted);
+        onStateChanged?.(persisted.version);
         setAnswers({});
         setFailedOperation(null);
         setError('');

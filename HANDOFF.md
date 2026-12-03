@@ -8,7 +8,7 @@ La version V1.1 est en production sur la fusion de la PR #31, commit `10c76b070c
 
 Cette branche rend la suspension, les limites et les erreurs d’enregistrement compréhensibles dans le parcours chantier. Une référence de corrélation relie le message à un diagnostic Super Admin. La modification concerne les fonctions Edge de génération, d’affinage et de régénération et leurs clients. La mise en service de la version déjà déployée et la publication de ces corrections sont deux décisions distinctes.
 
-Sur une copie isolée du commit de production, trois générations synthétiques ont créé trois devis. Trois réservations ont été finalisées pour un total calculé de 0,018884 USD. Les modèles observés sont Luna, Terra et Sol pour Starter, Business et Pro. Le dossier opérateur V1.2 contient les reçus privés et le résultat des contrôles complémentaires. Toute ouverture en production requiert la décision du propriétaire et la surveillance de la fenêtre.
+Sur une copie isolée du commit de production, trois générations synthétiques ont créé trois devis. Trois réservations ont été finalisées pour un total calculé de 0,018884 USD. Les modèles observés sont Luna, Terra et Sol pour Starter, Business et Pro. La classification et l’affinage ont également été enregistrés pour les trois offres. Business a conservé la question du modèle. Starter et Pro ont utilisé les questions de secours du moteur métier. Les neuf appels OpenAI totalisent 10 870 tokens et 0,028834 USD calculés. Les neuf réservations sont finalisées et visibles dans l’historique Super Admin. Toute ouverture en production requiert la décision du propriétaire et la surveillance de la fenêtre.
 
 ## Centre IA commercial, 2 décembre
 
