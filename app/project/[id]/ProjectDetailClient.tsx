@@ -474,7 +474,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                     onClick={() => {
                       setExpandedEstimates(allExpanded ? new Set() : new Set(visibleEstimates.map((estimate) => estimate.id)));
                     }}
-                    className="text-xs border-gray-700 text-gray-300 hover:bg-brand-darkCard"
+                    className="min-h-[44px] text-xs border-gray-700 text-gray-300 hover:bg-brand-darkCard"
                   >
                     {allExpanded ? 'Tout replier' : 'Tout déplier'}
                   </Button>
@@ -496,7 +496,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                           {isExpanded ? <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" /> : <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />}
                         </button>
                         {estimate.quote_status !== 'accepted' && <Button type="button" variant="ghost" size="icon" aria-label="Supprimer ce devis"
-                          onClick={() => confirmDeleteEstimate(estimate.id)} className="min-h-11 min-w-11 text-red-400 hover:text-red-300 hover:bg-red-500/10">
+                          onClick={() => confirmDeleteEstimate(estimate.id)} className="h-[44px] w-[44px] min-h-[44px] min-w-[44px] text-red-400 hover:text-red-300 hover:bg-red-500/10">
                           <Trash2 className="h-4 w-4" />
                         </Button>}
                       </div>

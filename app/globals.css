@@ -259,6 +259,14 @@
 }
 
 @media (max-width: 640px) {
+  .estimate-workspace :is(button, [role="tab"], input, textarea, select) {
+    min-height: 44px;
+  }
+
+  .estimate-workspace :is(button, [role="tab"]) {
+    min-width: 44px;
+  }
+
   .client-estimate-print-preview {
     width: calc(100% - 1rem);
     padding: 0.75rem;
@@ -335,6 +343,26 @@
 
   .client-estimate-print-active thead {
     display: table-header-group;
+  }
+
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table thead,
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tbody,
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tfoot {
+    width: auto;
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table thead {
+    display: table-header-group;
+  }
+
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tbody {
+    display: table-row-group;
+  }
+
+  .client-estimate-print-active.client-estimate-print-preview .client-estimate-table tfoot {
+    display: table-footer-group;
   }
 
   .client-estimate-print-active .client-estimate-table {

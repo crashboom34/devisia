@@ -52,6 +52,7 @@ describe('client estimate export', () => {
     const exported = buildClientEstimateExport({
       companyName: 'Entreprise QA', companyAddress: '1 rue du Test', companyLegalDetails: 'RNE QA',
       estimateNumber: 'DEV-QA', projectTitle: 'Rénovation synthétique', projectAddress: 'Adresse QA',
+      estimateDate: '2026-12-03', validityDays: 30,
       clientName: 'Client QA', clientAddress: 'Adresse client QA', totalHt: 200, totalTva: 30, totalTtc: 230,
       categories: [{
         name: 'Lot', description: '', subtotal_ht: 200, subtotal_tva: 30, subtotal_ttc: 230,
@@ -67,6 +68,22 @@ describe('client estimate export', () => {
       { rate: 20, baseHt: 100, vatAmount: 20 },
     ]);
     expect(exported.missingInformation).toEqual([]);
+  });
+
+  it('signale une date et une durée de validité absentes avant envoi', () => {
+    const exported = buildClientEstimateExport({
+      companyName: 'Entreprise QA', companyAddress: '1 rue du Test', companyLegalDetails: 'RNE QA',
+      estimateNumber: 'DEV-QA', projectTitle: 'Rénovation synthétique', projectAddress: 'Adresse QA',
+      clientName: 'Client QA', clientAddress: 'Adresse client QA', totalHt: 100, totalTva: 20, totalTtc: 120,
+      categories: [{
+        name: 'Lot', description: '', subtotal_ht: 100, subtotal_tva: 20, subtotal_ttc: 120,
+        items: [{ poste: 'A', description: '', quantity: 1, unit: 'u', unit_price_ht: 100, amount_ht: 100, tva_percent: 20, tva_amount: 20, amount_ttc: 120 }],
+      }],
+    });
+
+    expect(exported.missingInformation).toContain('Date du devis');
+    expect(exported.missingInformation).toContain('Durée de validité');
+    expect(new Set(exported.missingInformation).size).toBe(exported.missingInformation.length);
   });
 
   it('normalise les sous-totaux historiques depuis les lignes et ne produit aucun NaN', () => {

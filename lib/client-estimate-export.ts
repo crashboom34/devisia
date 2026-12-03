@@ -80,6 +80,8 @@ export function buildClientEstimateExport(source: ClientEstimateExportSource) {
     !source.companyAddress && 'Adresse de l’entreprise',
     !source.companyLegalDetails && 'Informations légales de l’entreprise',
     !source.estimateNumber && 'Numéro de devis',
+    !source.estimateDate && 'Date du devis',
+    !source.validityDays && 'Durée de validité',
     !source.clientName && 'Nom du client',
     !source.clientAddress && 'Adresse du client',
     !source.projectAddress && 'Adresse du chantier',
