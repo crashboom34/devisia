@@ -29,6 +29,7 @@ const formatCurrencyFromCents = (value: number) => new Intl.NumberFormat('fr-FR'
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuthGuard();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [showAllProjects, setShowAllProjects] = useState(false);
   const [loading, setLoading] = useState(true);
   const [estimateMetrics, setEstimateMetrics] = useState<DashboardEstimateMetrics>({
     total: 0,
@@ -104,12 +105,12 @@ export default function DashboardPage() {
             <div className="hidden lg:block flex-1" />
 
             <div className="flex items-center gap-2.5">
-              <Link href="/project/new" className="hidden sm:block">
-                <Button variant="primary" size="sm">
+              <div className="hidden sm:block">
+                <Button asChild variant="primary" size="sm"><Link href="/project/new">
                   <Plus className="h-4 w-4" />
-                  Nouveau Devis
-                </Button>
-              </Link>
+                  Nouveau chantier
+                </Link></Button>
+              </div>
               <UserMenu />
             </div>
           </div>
@@ -132,6 +133,7 @@ export default function DashboardPage() {
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Actualiser le tableau de bord"
                 onClick={handleRefreshData}
                 className="h-9 w-9 text-slate-400"
               >
@@ -143,9 +145,9 @@ export default function DashboardPage() {
 
             {/* KPI Strip -- horizontal scroll on mobile */}
             <div className="-mx-3 px-3 min-[380px]:-mx-4 min-[380px]:px-4 sm:mx-0 sm:px-0 min-w-0">
-              <div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-4 lg:gap-6 sm:overflow-visible scrollbar-hide">
+              <div role="region" aria-label="Indicateurs des devis" tabIndex={0} className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-4 lg:gap-6 sm:overflow-visible scrollbar-hide">
                 {[
-                  { title: 'Total devis', value: estimateMetrics.total, sub: 'Tous les scénarios', color: 'cyan', icon: FileText },
+                  { title: 'Total devis', value: estimateMetrics.total, sub: 'Versions commerciales', color: 'cyan', icon: FileText },
                   { title: 'Brouillons', value: estimateMetrics.drafts, sub: 'À vérifier ou envoyer', color: 'orange', icon: Clock },
                   { title: 'Acceptés', value: estimateMetrics.accepted, sub: 'Statut client confirmé', color: 'emerald', icon: CheckCircle2 },
                   { title: 'Montant accepté', value: formatCurrencyFromCents(estimateMetrics.acceptedValueCents), sub: 'Devis acceptés, TTC', color: 'cyan', icon: Euro },
@@ -167,7 +169,7 @@ export default function DashboardPage() {
                       className="min-w-[140px] sm:min-w-0 bg-slate-800/60 border border-slate-700/40 rounded-2xl p-3.5 sm:p-4 lg:p-5 flex-shrink-0 sm:flex-shrink"
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">{kpi.title}</span>
+                        <span className="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider">{kpi.title}</span>
                         <div className={cn('p-1.5 rounded-lg', colorMap[kpi.color])}>
                           <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                         </div>
@@ -175,7 +177,7 @@ export default function DashboardPage() {
                       <p className={cn('text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight', textColor[kpi.color] || 'text-white')}>
                         {kpi.value}
                       </p>
-                      <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5">{kpi.sub}</p>
+                      <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">{kpi.sub}</p>
                     </div>
                   );
                 })}
@@ -188,9 +190,9 @@ export default function DashboardPage() {
               <Card className="bg-slate-800/40 border-slate-700/40">
                 <CardHeader className="p-4 lg:p-6 pb-3">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-white text-base sm:text-lg font-bold">Devis récents</CardTitle>
+                    <CardTitle className="text-white text-base sm:text-lg font-bold">Dossiers de chantier</CardTitle>
                     <Link href="/dashboard/quotes" className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
-                      Voir tout
+                      Tous les devis
                       <ChevronRight className="h-3 w-3" />
                     </Link>
                   </div>
@@ -203,34 +205,37 @@ export default function DashboardPage() {
                   ) : projects.length === 0 ? (
                     <div className="text-center py-8 bg-slate-900/30 rounded-xl border border-dashed border-slate-700/40">
                       <FileText className="h-8 w-8 text-slate-600 mx-auto mb-2" />
-                      <p className="text-sm text-slate-500 mb-3">Aucun devis</p>
-                      <Link href="/project/new">
-                        <Button variant="primary" size="xs">
+                      <p className="text-sm text-slate-400 mb-3">Aucun dossier de chantier</p>
+                      <Button asChild variant="primary" size="xs"><Link href="/project/new">
                           <Plus className="h-3.5 w-3.5" />
-                          Créer un devis
-                        </Button>
-                      </Link>
+                          Créer un chantier
+                      </Link></Button>
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {projects.slice(0, 5).map((project) => (
+                      {(showAllProjects ? projects : projects.slice(0, 5)).map((project) => (
                         <Link key={project.id} href={`/project/${project.id}`}>
                           <div className="flex items-center justify-between p-3 rounded-xl bg-slate-900/40 hover:bg-slate-900/70 active:scale-[0.99] transition-all border border-slate-800/40 group">
                             <div className="flex-1 min-w-0 mr-3">
                               <p className="font-medium text-sm text-white truncate group-hover:text-cyan-400 transition-colors">
                                 {project.title}
                               </p>
-                              <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5">
+                              <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">
                                 {new Date(project.created_at).toLocaleDateString('fr-FR', {
                                   day: 'numeric',
                                   month: 'short',
                                 })}
                               </p>
                             </div>
-                            <StatusBadge status={project.status as 'draft' | 'processing' | 'completed'} />
+                            <StatusBadge status={project.status} />
                           </div>
                         </Link>
                       ))}
+                      {projects.length > 5 && (
+                        <Button variant="ghost" aria-expanded={showAllProjects} onClick={() => setShowAllProjects(!showAllProjects)}>
+                          {showAllProjects ? 'Voir les cinq plus récents' : `Afficher les ${projects.length} dossiers`}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </CardContent>
@@ -246,13 +251,11 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between p-3 bg-slate-900/40 rounded-xl border border-slate-800/40">
                       <div>
                         <p className="text-sm font-semibold text-white">{projectLimits?.tier_name || 'Plan en cours de chargement'}</p>
-                        <p className="text-[10px] sm:text-xs text-slate-500">Droits appliqués côté serveur</p>
+                        <p className="text-[10px] sm:text-xs text-slate-400">Droits appliqués côté serveur</p>
                       </div>
-                      <Link href="/pricing">
-                        <Button variant="outline" size="xs">
+                      <Button asChild variant="outline" size="xs"><Link href="/pricing">
                           Voir les formules
-                        </Button>
-                      </Link>
+                      </Link></Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -289,7 +292,7 @@ export default function DashboardPage() {
                       })()}
                     </div>
 
-                    <p className="text-[10px] sm:text-xs text-slate-500 mt-2">
+                    <p className="text-[10px] sm:text-xs text-slate-400 mt-2">
                       {isAdmin && projectLimits?.limit === -1
                         ? 'Accès illimité (admin)'
                         : projectLimits?.has_reached_limit

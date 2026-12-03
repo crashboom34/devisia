@@ -4,12 +4,10 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { FileText, Plus, TrendingUp, Euro, CircleCheck as CheckCircle2, Eye, Download, Trash2 } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import DuplicateQuoteDialog from '@/components/DuplicateQuoteDialog';
 import { DashboardLayout } from '@/components/DashboardLayout';
-import { KpiCard } from '@/components/dashboard/KpiCard';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { FilterBar } from '@/components/dashboard/FilterBar';
 import { EmptyState } from '@/components/dashboard/EmptyState';
@@ -27,11 +25,25 @@ interface Estimate {
   total_ttc: number;
   discount_amount?: number | null;
   created_at: string;
+  estimate_date: string | null;
+  validity_days: number | null;
   quote_status: string;
   projects?: {
     title: string;
     client_name: string | null;
   };
+}
+
+const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const statusLabels: Record<string, string> = {
+  draft: 'Brouillon', sent: 'Envoyé', accepted: 'Accepté', rejected: 'Rejeté', expired: 'Expiré',
+};
+
+function validUntil(estimate: Estimate) {
+  if (!estimate.estimate_date || estimate.validity_days === null) return 'À préciser';
+  const date = new Date(estimate.estimate_date);
+  date.setUTCDate(date.getUTCDate() + estimate.validity_days);
+  return date.toLocaleDateString('fr-FR', { timeZone: 'UTC' });
 }
 
 export default function QuotesPage() {
@@ -58,7 +70,7 @@ export default function QuotesPage() {
     try {
       const [{ data, error }, memberships] = await Promise.all([
         supabase.from('estimates')
-          .select('id, project_id, organization_id, quote_title, client_name, estimate_number, scenario_type, total_ttc, discount_amount, created_at, quote_status, projects(title, client_name)')
+          .select('id, project_id, organization_id, quote_title, client_name, estimate_number, scenario_type, total_ttc, discount_amount, created_at, estimate_date, validity_days, quote_status, projects(title, client_name)')
           .eq('user_id', user.id)
           .eq('estimate_kind', 'quote')
           .order('created_at', { ascending: false }),
@@ -134,22 +146,25 @@ export default function QuotesPage() {
       <div className="max-w-7xl mx-auto space-y-5 lg:space-y-8">
         <PageHeader
           title="Devis"
-          subtitle="Gerez vos devis et suivez leur statut."
           breadcrumbs={[
-            { label: 'dashboard', href: '/dashboard' },
+            { label: 'Tableau de bord', href: '/dashboard' },
             { label: 'Devis' },
           ]}
         />
 
-        {/* KPI Cards - horizontal scroll on mobile */}
-        <div className="-mx-3 px-3 min-[380px]:-mx-4 min-[380px]:px-4 sm:mx-0 sm:px-0 min-w-0">
-          <div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-4 lg:gap-6 sm:overflow-visible scrollbar-hide">
-            <KpiCard title="Total Devis" value={stats.total} subtitle={`${stats.approvedCount} approuves`} icon={FileText} iconColor="text-cyan-400" />
-            <KpiCard title="Valeur Totale" value={`${stats.totalValue.toFixed(2)} EUR`} valueColor="text-cyan-400" subtitle="Tous devis" icon={Euro} iconColor="text-cyan-400" />
-            <KpiCard title="Valeur Approuvee" value={`${stats.approvedValue.toFixed(2)} EUR`} valueColor="text-emerald-400" subtitle="Acceptes" icon={CheckCircle2} iconColor="text-emerald-400" />
-            <KpiCard title="Conversion" value={`${stats.conversionRate}%`} valueColor="text-emerald-400" subtitle="Taux" icon={TrendingUp} iconColor="text-emerald-400" />
-          </div>
-        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-slate-700/70 py-4 sm:grid-cols-4">
+          {[
+            ['Devis', stats.total],
+            ['Montant total TTC', euro.format(stats.totalValue)],
+            ['Montant accepté TTC', euro.format(stats.approvedValue)],
+            ['Taux d’acceptation', stats.conversionRate + ' %'],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-sm text-slate-300">{label}</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums text-white">{value}</dd>
+            </div>
+          ))}
+        </dl>
 
         <FilterBar
           searchValue={searchValue}
@@ -173,9 +188,9 @@ export default function QuotesPage() {
           <EmptyState
             icon={FileText}
             title="Aucun devis"
-            description="Creez votre premier devis pour voir vos donnees ici."
+            description="Créez un dossier de chantier pour préparer votre premier devis."
             action={{
-              label: 'Creer un devis',
+              label: 'Créer un chantier',
               onClick: () => router.push('/project/new'),
             }}
           />
@@ -184,7 +199,7 @@ export default function QuotesPage() {
             {/* Mobile Card View */}
             <div className="space-y-2.5 lg:hidden">
               {filteredEstimates.length === 0 ? (
-                <p className="text-center text-sm text-slate-500 py-8">Aucun devis avec ces filtres</p>
+                <p className="text-center text-sm text-slate-400 py-8">Aucun devis avec ces filtres</p>
               ) : (
                 filteredEstimates.map((estimate) => (
                   <div key={estimate.id} className="space-y-3 rounded-xl border border-slate-700/40 bg-slate-800/50 p-3.5">
@@ -192,18 +207,18 @@ export default function QuotesPage() {
                       <div className="flex items-start justify-between mb-2">
                         <div className="min-w-0 flex-1 mr-3">
                           <p className="font-medium text-sm text-white truncate">{estimate.quote_title || estimate.projects?.title || 'Projet'}</p>
-                          <p className="mt-0.5 truncate text-[10px] text-slate-500">{estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</p>
+                          <p className="mt-0.5 truncate text-xs text-slate-400">{estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</p>
                         </div>
                         <span className={`inline-flex px-2 py-0.5 text-[10px] font-medium rounded-full ${getStatusStyle(estimate.quote_status)}`}>
-                          {estimate.quote_status || 'draft'}
+                          {statusLabels[estimate.quote_status] ?? 'À vérifier'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-slate-500">
-                          {new Date(estimate.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
+                        <span className="text-xs text-slate-400">
+                          {new Date(estimate.estimate_date ?? estimate.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
                         </span>
                         <span className="text-sm font-bold text-white">
-                          {estimateTtcAfterDiscount(estimate).toFixed(2)} EUR
+                          {euro.format(estimateTtcAfterDiscount(estimate))}
                         </span>
                       </div>
                     </Link>
@@ -212,7 +227,7 @@ export default function QuotesPage() {
                 ))
               )}
               {filteredEstimates.length > 0 && (
-                <p className="text-center text-xs text-slate-500 pt-2">
+                <p className="text-center text-xs text-slate-400 pt-2">
                   {filteredEstimates.length} devis
                 </p>
               )}
@@ -224,42 +239,37 @@ export default function QuotesPage() {
                 <table className="w-full">
                   <thead>
                     <tr className="bg-slate-900/60 border-b border-slate-700/40">
-                      <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">N. Devis</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">Devis</th>
                       <th className="px-6 py-3.5 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Client</th>
                       <th className="px-6 py-3.5 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Date</th>
-                      <th className="px-6 py-3.5 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Echeance</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Validité</th>
                       <th className="px-6 py-3.5 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">Montant TTC</th>
                       <th className="px-6 py-3.5 text-center text-xs font-medium text-slate-400 uppercase tracking-wider">Statut</th>
-                      <th className="px-6 py-3.5 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">Actions</th>
+                      <th className="px-6 py-3.5 text-right text-xs font-medium text-slate-400 uppercase tracking-wider"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-700/40">
                     {filteredEstimates.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-6 py-10 text-center text-slate-500 text-sm">Aucun devis avec ces filtres</td>
+                        <td colSpan={7} className="px-6 py-10 text-center text-slate-400 text-sm">Aucun devis avec ces filtres</td>
                       </tr>
                     ) : (
                       filteredEstimates.map((estimate) => (
                         <tr key={estimate.id} className="hover:bg-slate-900/40 transition-colors">
                           <td className="px-6 py-3.5 whitespace-nowrap">
-                            <span className="block text-sm font-medium text-white">{estimate.quote_title || estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</span>
+                            <Link className="block rounded py-1 text-sm font-semibold text-cyan-300 hover:underline focus-visible:outline focus-visible:outline-2" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>{estimate.quote_title || estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</Link>
                             {estimate.quote_title && estimate.estimate_number && <span className="text-xs text-slate-400">{estimate.estimate_number}</span>}
                           </td>
-                          <td className="px-6 py-3.5"><span className="text-sm text-slate-300">{estimate.client_name || estimate.projects?.client_name || estimate.projects?.title || 'N/A'}</span></td>
-                          <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{new Date(estimate.created_at).toLocaleDateString('fr-FR')}</span></td>
-                          <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{new Date(new Date(estimate.created_at).getTime() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString('fr-FR')}</span></td>
-                          <td className="px-6 py-3.5 whitespace-nowrap text-right"><span className="text-sm font-semibold text-white">{estimateTtcAfterDiscount(estimate).toFixed(2)} EUR</span></td>
+                          <td className="px-6 py-3.5"><span className="text-sm text-slate-300">{estimate.client_name || estimate.projects?.client_name || estimate.projects?.title || '—'}</span></td>
+                          <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{new Date(estimate.estimate_date ?? estimate.created_at).toLocaleDateString('fr-FR')}</span></td>
+                          <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{validUntil(estimate)}</span></td>
+                          <td className="px-6 py-3.5 whitespace-nowrap text-right"><span className="text-sm font-semibold text-white">{euro.format(estimateTtcAfterDiscount(estimate))}</span></td>
                           <td className="px-6 py-3.5 whitespace-nowrap text-center">
-                            <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${getStatusStyle(estimate.quote_status)}`}>{estimate.quote_status || 'draft'}</span>
+                            <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${getStatusStyle(estimate.quote_status)}`}>{statusLabels[estimate.quote_status] ?? 'À vérifier'}</span>
                           </td>
                           <td className="px-6 py-3.5 whitespace-nowrap text-right">
                             <div className="flex items-center justify-end gap-1">
                               {duplicateAction(estimate)}
-                              <Link aria-label="Ouvrir le devis" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>
-                                <Button size="xs" variant="ghost" className="text-slate-400 hover:text-white"><Eye className="h-4 w-4" /></Button>
-                              </Link>
-                              <Button size="xs" variant="ghost" className="text-slate-400 hover:text-white"><Download className="h-4 w-4" /></Button>
-                              <Button size="xs" variant="ghost" className="text-slate-400 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>
                             </div>
                           </td>
                         </tr>

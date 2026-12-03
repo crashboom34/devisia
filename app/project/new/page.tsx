@@ -71,7 +71,7 @@ export default function NewProjectPage() {
                 <Label htmlFor="project-title" className="text-slate-200">Nom du chantier</Label>
                 <Input id="project-title" autoComplete="off" maxLength={120} required value={title}
                   onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Extension et toit-terrasse à Montarnaud"
-                  className="border-slate-700 bg-slate-950/50 text-white placeholder:text-slate-500" />
+                  className="border-slate-700 bg-slate-950/50 text-white placeholder:text-slate-400" />
               </div>
               <div className="space-y-3">
                 <Label className="text-slate-200">Description des travaux</Label>
@@ -84,18 +84,18 @@ export default function NewProjectPage() {
                     <Textarea id="project-description" aria-label="Description des travaux" required rows={10} maxLength={20000}
                       value={description} onChange={(event) => setDescription(event.target.value)}
                       placeholder="Décrivez librement les surfaces, la structure existante, les fournitures et les travaux envisagés…"
-                      className="min-h-[240px] resize-y border-slate-700 bg-slate-950/50 text-white placeholder:text-slate-500" />
+                      className="min-h-[240px] resize-y border-slate-700 bg-slate-950/50 text-white placeholder:text-slate-400" />
                   </TabsContent>
                   <TabsContent value="voice">
                     <VoiceRecorder value={description} onChange={setDescription} placeholder="Dictez la description du chantier" />
                   </TabsContent>
                 </Tabs>
-                <p className="text-xs text-slate-500">Vous pourrez compléter et corriger les informations avant de créer un devis.</p>
+                <p className="text-xs text-slate-400">Vous pourrez compléter et corriger les informations avant de créer un devis.</p>
               </div>
               <div className="flex flex-col-reverse gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <Link href="/dashboard"><Button type="button" variant="ghost" className="w-full text-slate-400 sm:w-auto">Annuler</Button></Link>
+                <Button asChild variant="ghost" className="w-full text-slate-300 sm:w-auto"><Link href="/dashboard">Annuler</Link></Button>
                 <Button type="submit" disabled={authLoading || loading || !title.trim() || !description.trim()}
-                  className="w-full bg-cyan-600 text-white hover:bg-cyan-500 sm:w-auto">
+                  className="w-full bg-none bg-cyan-800 text-white hover:bg-cyan-700 sm:w-auto">
                   {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
                   Créer le dossier de chantier
                 </Button>

@@ -48,7 +48,7 @@ export interface Project {
   client_address?: string;
   work_type?: string;
   notes?: string;
-  status: 'draft' | 'processing' | 'completed';
+  status: 'draft' | 'in_progress' | 'processing' | 'completed' | 'archived' | null;
   created_at: string;
   updated_at: string;
 }

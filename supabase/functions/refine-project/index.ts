@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
-import { applyAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
+import { applyAnswers, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
 import { resolveAiRequestId } from '../_shared/ai-usage.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import {
@@ -44,6 +44,38 @@ Deno.serve(async (req) => {
     const { data: membership } = await supabase.from('organization_members').select('role')
       .eq('organization_id', project.organization_id).eq('user_id', user.id).maybeSingle();
     if (!membership) return response({ error: 'Projet introuvable' }, 404);
+    const { data: stored, error: readError } = await supabase.from('project_refinements').select('*')
+      .eq('project_id', project.id).eq('user_id', user.id).maybeSingle();
+    if (readError) throw readError;
+    if (body.expectedVersion !== undefined && body.expectedVersion !== (stored?.version ?? 0)) {
+      return response({ error: 'Le dossier a changé. Actualisez-le avant de répondre.' }, 409);
+    }
+    let state: RefinementState = stored ?? {
+      project_id: project.id, version: 0, status: 'DISCOVERY',
+      facts: [{ key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: 0 }],
+      questions: [],
+    };
+    if (stored && state.facts.find((fact) => fact.key === 'project.description')?.value !== project.description) {
+      state.facts = [...state.facts.filter((fact) => fact.key !== 'project.description'),
+        { key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: state.version + 1 }];
+    }
+    if (body.corrections !== undefined) {
+      if (!Number.isInteger(body.expectedVersion) || body.answers !== undefined) {
+        return response({ error: 'Correction invalide. Actualisez le dossier.' }, 400);
+      }
+      if (!stored) return response({ error: 'Démarrez l’analyse avant de corriger une réponse.' }, 400);
+      state = reviseAnswers(state, body.corrections as AnswerInput[]);
+      const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
+        p_project_id: project.id, p_user_id: user.id, p_expected_version: stored.version,
+        p_status: state.status,
+        p_facts: state.facts, p_questions: state.questions,
+      });
+      if (saveError) {
+        if (saveError.message.includes('REFINEMENT_CONFLICT')) return response({ error: 'Le dossier a changé. Actualisez-le.' }, 409);
+        throw saveError;
+      }
+      return response({ refinement: saved, questionSource: 'existing' });
+    }
     let requestId: string;
     try {
       requestId = resolveAiRequestId(body.requestId || req.headers.get('Idempotency-Key'));
@@ -64,21 +96,6 @@ Deno.serve(async (req) => {
       { executeRequest: executeAiRequest },
     );
 
-    const { data: stored, error: readError } = await supabase.from('project_refinements').select('*')
-      .eq('project_id', project.id).eq('user_id', user.id).maybeSingle();
-    if (readError) throw readError;
-    if (body.expectedVersion !== undefined && body.expectedVersion !== (stored?.version ?? 0)) {
-      return response({ error: 'Le dossier a changé. Actualisez-le avant de répondre.' }, 409);
-    }
-    let state: RefinementState = stored ?? {
-      project_id: project.id, version: 0, status: 'DISCOVERY',
-      facts: [{ key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: 0 }],
-      questions: [],
-    };
-    if (stored && state.facts.find((fact) => fact.key === 'project.description')?.value !== project.description) {
-      state.facts = [...state.facts.filter((fact) => fact.key !== 'project.description'),
-        { key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: state.version + 1 }];
-    }
     if (body.answers !== undefined) {
       if (!stored) return response({ error: 'Démarrez l’analyse avant de répondre.' }, 400);
       state = applyAnswers(state, body.answers as AnswerInput[]);

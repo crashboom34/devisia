@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Gauge, Loader2 } from 'lucide-react';
+import { ChevronDown, Loader2, Settings2 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/lib/supabase';
 import {
@@ -22,9 +22,16 @@ interface Props {
 
 const profileLabels: Record<AiRoutingProfile, string> = {
   automatic: 'Automatique',
-  fast: 'Rapide',
+  fast: 'Économique',
   balanced: 'Équilibré',
-  advanced: 'Expertise avancée',
+  advanced: 'Performance',
+};
+
+const profileDescriptions: Record<AiRoutingProfile, string> = {
+  automatic: 'Devizia choisit le niveau d’effort adapté à la demande.',
+  fast: 'Réponses plus rapides pour les tâches simples.',
+  balanced: 'Un compromis entre rapidité et niveau de détail.',
+  advanced: 'Davantage d’analyse pour les dossiers complexes.',
 };
 
 const profiles: AiRoutingProfile[] = ['automatic', 'fast', 'balanced', 'advanced'];
@@ -114,44 +121,51 @@ export default function AiRoutingSelector({ organizationId, disabled, onPreferen
 
   const remainingRequests = remainingQuota(settings.requestLimit, settings.requestsUsed);
   const remainingTokens = remainingQuota(settings.tokenLimit, settings.tokensUsed);
+  const selectedLabel = settings.selectedMode === 'manual'
+    ? settings.models.find((model) => model.id === settings.selectedModelId)?.display_name || 'Modèle autorisé'
+    : profileLabels[settings.selectedProfile];
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-950/30 p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <label htmlFor="ai-routing-choice" className="flex items-center gap-2 text-sm font-medium text-slate-200">
-            <Gauge className="h-4 w-4 text-cyan-300" />Mode IA
-          </label>
-          <p className="mt-1 text-xs text-slate-500">Les droits, quotas et budgets de votre abonnement restent prioritaires.</p>
+    <details className="group rounded-xl bg-slate-900/30 ring-1 ring-white/5">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm text-slate-300 marker:content-none">
+        <span className="flex items-center gap-2"><Settings2 className="h-4 w-4 text-slate-400" />Réglages IA <span className="text-slate-400">· {selectedLabel}</span></span>
+        <ChevronDown className="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-white/5 px-4 pb-4 pt-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <label htmlFor="ai-routing-choice" className="text-sm font-medium text-slate-200">Niveau d’assistance</label>
+            <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">{profileDescriptions[settings.selectedProfile]} Les limites de votre abonnement restent prioritaires.</p>
+          </div>
+          <Select value={valueFor(settings)} onValueChange={change} disabled={disabled || saving}>
+            <SelectTrigger id="ai-routing-choice" className="min-h-[44px] w-full border-slate-700 bg-slate-900 text-white sm:w-64">
+              <SelectValue aria-label="Niveau d’assistance IA" />
+            </SelectTrigger>
+            <SelectContent>
+              {profiles.filter((profile) =>
+                profile !== 'fast' || settings.allowedModes.includes('economic')
+              ).filter((profile) =>
+                profile !== 'advanced' || settings.allowedModes.includes('performance')
+              ).map((profile) => (
+                <SelectItem key={profile} value={`profile:${profile}`}>{profileLabels[profile]}</SelectItem>
+              ))}
+              {settings.allowManualModel && settings.models.map((model, index) => (
+                <SelectItem key={model.id} value={`model:${model.id}`}>
+                  {settings.showModelNames && model.display_name ? model.display_name : `Modèle autorisé ${index + 1}`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <Select value={valueFor(settings)} onValueChange={change} disabled={disabled || saving}>
-          <SelectTrigger id="ai-routing-choice" className="w-full border-slate-700 bg-slate-900 text-white sm:w-64">
-            <SelectValue aria-label="Mode IA" />
-          </SelectTrigger>
-          <SelectContent>
-            {profiles.filter((profile) =>
-              profile !== 'fast' || settings.allowedModes.includes('economic')
-            ).filter((profile) =>
-              profile !== 'advanced' || settings.allowedModes.includes('performance')
-            ).map((profile) => (
-              <SelectItem key={profile} value={`profile:${profile}`}>{profileLabels[profile]}</SelectItem>
-            ))}
-            {settings.allowManualModel && settings.models.map((model, index) => (
-              <SelectItem key={model.id} value={`model:${model.id}`}>
-                {settings.showModelNames && model.display_name ? model.display_name : `Modèle autorisé ${index + 1}`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {(remainingRequests !== undefined || remainingTokens !== undefined) && (
+          <p className="mt-3 text-xs text-slate-500">
+            {remainingRequests !== undefined && `${remainingRequests.toLocaleString('fr-FR')} requête${remainingRequests > 1 ? 's' : ''} restante${remainingRequests > 1 ? 's' : ''}`}
+            {remainingRequests !== undefined && remainingTokens !== undefined && ' · '}
+            {remainingTokens !== undefined && `${remainingTokens.toLocaleString('fr-FR')} tokens restants`}
+          </p>
+        )}
+        {error && <p role="alert" className="mt-2 text-xs text-amber-300">{error}</p>}
       </div>
-      {(remainingRequests !== undefined || remainingTokens !== undefined) && (
-        <p className="mt-3 text-xs text-slate-400">
-          {remainingRequests !== undefined && `${remainingRequests.toLocaleString('fr-FR')} requête${remainingRequests > 1 ? 's' : ''} restante${remainingRequests > 1 ? 's' : ''}`}
-          {remainingRequests !== undefined && remainingTokens !== undefined && ' · '}
-          {remainingTokens !== undefined && `${remainingTokens.toLocaleString('fr-FR')} tokens restants`}
-        </p>
-      )}
-      {error && <p role="alert" className="mt-2 text-xs text-amber-300">{error}</p>}
-    </div>
+    </details>
   );
 }

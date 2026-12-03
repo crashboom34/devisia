@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Check, ClipboardList, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, ClipboardList, List, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -21,9 +21,13 @@ interface Props {
 export default function ProjectRefinement({ projectId, organizationId, onEstimateCreated, onStateChanged }: Props) {
   const [state, setState] = useState<RefinementState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [working, setWorking] = useState<'questions' | 'estimate' | null>(null);
+  const [working, setWorking] = useState<'questions' | 'estimate' | 'correction' | null>(null);
   const [error, setError] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [activeQuestion, setActiveQuestion] = useState(0);
+  const [showAllQuestions, setShowAllQuestions] = useState(false);
+  const [editingAnswerId, setEditingAnswerId] = useState<string | null>(null);
+  const [correctedAnswer, setCorrectedAnswer] = useState('');
   const [complexity, setComplexity] = useState<1 | 2 | 3 | null>(null);
   const [aiPreference, setAiPreference] = useState<AiRequestPreference | null>(null);
   const started = useRef(false);
@@ -85,8 +89,9 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       onStateChanged?.(result.refinement.version);
       setAnswers({});
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.');
+      const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
       await load();
+      setError(message);
     } finally {
       setWorking(null);
     }
@@ -113,53 +118,109 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     } finally { setWorking(null); }
   }
 
-  if (loading) return <div className="rounded-xl border border-slate-700 p-8 text-center text-slate-400"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Chargement du dossier…</div>;
+  async function saveCorrection() {
+    if (!state || !editingAnswerId || !correctedAnswer.trim()) return;
+    setWorking('correction');
+    setError('');
+    try {
+      const result = await invoke('refine-project', {
+        projectId,
+        expectedVersion: state.version,
+        corrections: [{ id: editingAnswerId, value: correctedAnswer.trim() }],
+      });
+      setState(result.refinement);
+      onStateChanged?.(result.refinement.version);
+      setEditingAnswerId(null);
+      setCorrectedAnswer('');
+      toast.success('Réponse mise à jour.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de corriger cette réponse.');
+    } finally {
+      setWorking(null);
+    }
+  }
 
   const open = state?.questions.filter((question) => question.status === 'OPEN') || [];
   const answered = state?.questions.filter((question) => question.status === 'ANSWERED') || [];
   const ready = open.map((q) => ({ id: q.id, value: answers[q.id]?.trim() || '' })).filter((answer) => answer.value);
+  const displayedQuestions = showAllQuestions ? open : open.slice(activeQuestion, activeQuestion + 1);
+  const questionProgress = open.length > 0
+    ? Math.round((answered.length / (answered.length + open.length)) * 100)
+    : 100;
+
+  useEffect(() => {
+    if (activeQuestion >= open.length) setActiveQuestion(Math.max(0, open.length - 1));
+  }, [activeQuestion, open.length]);
+
+  if (loading) return <div className="rounded-xl border border-slate-700 p-8 text-center text-slate-400"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Chargement du dossier…</div>;
 
   return (
     <div className="space-y-5" aria-live="polite">
-      <AiRoutingSelector
-        organizationId={organizationId}
-        disabled={!!working}
-        onPreferenceChange={setAiPreference}
-      />
-      <div className="rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-cyan-500/10 via-slate-900 to-slate-900 p-5 sm:p-6">
-        <div className="mb-3 flex items-center gap-3 text-cyan-300"><ClipboardList className="h-5 w-5" /><span className="text-xs font-semibold uppercase tracking-[0.16em]">Dossier de chantier</span></div>
-        <h2 className="text-xl font-semibold text-white sm:text-2xl">Préciser les travaux avant de chiffrer</h2>
-        <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">Quelques réponses peuvent modifier les quantités, la méthode de pose ou les prestations comprises. Vos réponses restent enregistrées avec le projet.</p>
-        <div className="mt-4 flex flex-wrap gap-2 text-xs">
-          <span className="rounded-full border border-slate-700 px-3 py-1.5 text-slate-300">{answered.length} réponse{answered.length > 1 ? 's' : ''} enregistrée{answered.length > 1 ? 's' : ''}</span>
-          <span className="rounded-full border border-slate-700 px-3 py-1.5 text-slate-300">{open.length} question{open.length > 1 ? 's' : ''} ouverte{open.length > 1 ? 's' : ''}</span>
-          {complexity && <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-cyan-200">Analyse automatique · niveau {complexity}/3</span>}
+      <div className="rounded-2xl bg-slate-900/70 p-5 shadow-sm ring-1 ring-white/10 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="max-w-2xl">
+            <div className="mb-2 flex items-center gap-2 text-cyan-300"><ClipboardList className="h-4 w-4" /><span className="text-xs font-semibold uppercase tracking-[0.14em]">Affinage du chantier</span></div>
+            <h2 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">Les précisions utiles au chiffrage</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Répondez à votre rythme. Vous pouvez chiffrer avec les informations disponibles et compléter le dossier plus tard.</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-4 text-sm">
+            <div><span className="block text-lg font-semibold text-white">{answered.length}</span><span className="text-xs text-slate-400">enregistrées</span></div>
+            <div className="h-8 w-px bg-slate-700" />
+            <div><span className="block text-lg font-semibold text-white">{open.length}</span><span className="text-xs text-slate-400">à préciser</span></div>
+          </div>
         </div>
+        {open.length > 0 && <div className="mt-5" role="progressbar" aria-label="Avancement de l’affinage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={questionProgress}>
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-400 transition-[width]" style={{ width: `${questionProgress}%` }} /></div>
+        </div>}
       </div>
 
       {error && <div role="alert" className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
 
       {!state && !error && <Card className="border-slate-700 bg-slate-900"><CardContent className="p-6"><p className="mb-4 text-sm text-slate-300">{working ? 'Recherche des questions utiles…' : 'La description est enregistrée. Lancez l’analyse pour recevoir les premières questions utiles.'}</p><Button disabled={!!working} onClick={() => ask()} className="bg-cyan-600 hover:bg-cyan-500">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Analyser le chantier</Button></CardContent></Card>}
 
-      {state && open.length > 0 && <div className="space-y-3">
-        {open.map((question, index) => <Card key={question.id} className="border-slate-700 bg-slate-900/80"><CardContent className="space-y-3 p-4 sm:p-5">
-          <div className="flex items-start gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-500/10 text-xs font-semibold text-cyan-300">{index + 1}</span><div><label htmlFor={`answer-${question.id}`} className="font-medium leading-6 text-white">{question.text}</label>{question.why && <p className="mt-1 text-xs leading-5 text-slate-400">{question.why}</p>}</div></div>
-          <Textarea id={`answer-${question.id}`} value={answers[question.id] || ''} maxLength={2000} rows={2} disabled={!!working}
+      {state && open.length > 0 && <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-slate-300">{showAllQuestions ? `${open.length} questions à préciser` : `Question ${activeQuestion + 1} sur ${open.length}`}</p>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowAllQuestions((value) => !value)} className="min-h-[44px] text-slate-300 hover:bg-slate-800 hover:text-white"><List className="mr-2 h-4 w-4" />{showAllQuestions ? 'Une par une' : 'Voir toutes'}</Button>
+        </div>
+        {displayedQuestions.map((question) => {
+          const index = open.findIndex((candidate) => candidate.id === question.id);
+          return <Card key={question.id} className="border-0 bg-slate-900/80 shadow-sm ring-1 ring-white/10"><CardContent className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-start gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-500/10 text-xs font-semibold text-cyan-300">{index + 1}</span><div><label htmlFor={`answer-${question.id}`} className="text-base font-medium leading-6 text-white">{question.text}</label>{question.why && <p className="mt-2 text-sm leading-5 text-slate-400">{question.why}</p>}</div></div>
+          <Textarea id={`answer-${question.id}`} value={answers[question.id] || ''} maxLength={2000} rows={3} disabled={!!working}
             onChange={(event) => setAnswers((previous) => ({ ...previous, [question.id]: event.target.value }))}
-            placeholder="Votre réponse, même approximative…" className="border-slate-700 bg-slate-950/50 text-white placeholder:text-slate-500" />
-          <button type="button" disabled={!!working} onClick={() => setAnswers((previous) => ({ ...previous, [question.id]: 'Je ne sais pas' }))} className="text-xs text-cyan-300 underline-offset-4 hover:underline">Je ne sais pas encore</button>
-        </CardContent></Card>)}
-        <Button disabled={!ready.length || !!working} onClick={() => ask(ready)} className="w-full bg-cyan-600 hover:bg-cyan-500 sm:w-auto">
-          {working === 'questions' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-          Enregistrer et poursuivre
-        </Button>
+            placeholder="Votre réponse, même approximative…" className="min-h-24 border-slate-700 bg-slate-950/50 text-base text-white placeholder:text-slate-500" />
+          <button type="button" disabled={!!working} onClick={() => setAnswers((previous) => ({ ...previous, [question.id]: 'Je ne sais pas' }))} className="inline-flex min-h-[44px] items-center text-sm text-cyan-300 underline-offset-4 hover:underline">Je ne sais pas encore</button>
+        </CardContent></Card>})}
+        <div className="flex flex-col gap-3 rounded-xl bg-slate-900/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+          {!showAllQuestions && <div className="flex gap-2">
+            <Button type="button" variant="ghost" size="sm" disabled={activeQuestion === 0 || !!working} onClick={() => setActiveQuestion((index) => Math.max(0, index - 1))} className="min-h-[44px] text-slate-300"><ArrowLeft className="mr-2 h-4 w-4" />Précédente</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={activeQuestion >= open.length - 1 || !!working} onClick={() => setActiveQuestion((index) => Math.min(open.length - 1, index + 1))} className="min-h-[44px] text-slate-300">Plus tard<ArrowRight className="ml-2 h-4 w-4" /></Button>
+          </div>}
+          <Button disabled={!ready.length || !!working} onClick={() => ask(ready)} className="min-h-[44px] w-full bg-cyan-600 hover:bg-cyan-500 sm:ml-auto sm:w-auto">
+            {working === 'questions' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+            Enregistrer {ready.length > 1 ? `${ready.length} réponses` : 'la réponse'}
+          </Button>
+        </div>
       </div>}
 
       {state && open.length === 0 && <Card className="border-emerald-500/20 bg-emerald-500/5"><CardContent className="flex items-start gap-3 p-5"><Check className="mt-0.5 h-5 w-5 text-emerald-300" /><div><p className="font-medium text-white">Première analyse terminée</p><p className="mt-1 text-sm text-slate-400">Vous pouvez poursuivre l’échange ou lancer une estimation préliminaire.</p><Button variant="ghost" size="sm" disabled={!!working} onClick={() => ask()} className="mt-2 px-0 text-cyan-300 hover:text-white"><RefreshCw className="mr-2 h-4 w-4" />Chercher d’autres points à préciser</Button></div></CardContent></Card>}
 
-      {answered.length > 0 && <details className="rounded-xl border border-slate-700 bg-slate-900/50 p-4 text-sm text-slate-300"><summary className="cursor-pointer font-medium text-white">Réponses enregistrées ({answered.length})</summary><div className="mt-4 space-y-3">{answered.map((q) => <div key={q.id} className="border-t border-slate-800 pt-3"><p className="text-slate-400">{q.text}</p><p className="mt-1 whitespace-pre-wrap text-white">{q.answer}</p></div>)}</div></details>}
+      {answered.length > 0 && <details className="rounded-xl bg-slate-900/50 p-4 text-sm text-slate-300 ring-1 ring-white/10"><summary className="min-h-11 cursor-pointer py-2 font-medium text-white">Réponses enregistrées ({answered.length})</summary><div className="mt-2 divide-y divide-slate-800">{answered.map((question) => <div key={question.id} className="py-4">
+        <div className="flex items-start justify-between gap-4"><p className="text-slate-400">{question.text}</p>{editingAnswerId !== question.id && <Button type="button" variant="ghost" size="sm" disabled={!!working} onClick={() => { setEditingAnswerId(question.id); setCorrectedAnswer(question.answer || ''); }} className="min-h-[44px] shrink-0 text-cyan-300">Modifier</Button>}</div>
+        {editingAnswerId === question.id ? <div className="mt-3 space-y-3">
+          <Textarea aria-label={`Modifier la réponse : ${question.text}`} value={correctedAnswer} maxLength={2000} rows={3} disabled={!!working} onChange={(event) => setCorrectedAnswer(event.target.value)} className="border-slate-700 bg-slate-950/50 text-base text-white" />
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="button" variant="ghost" disabled={!!working} onClick={() => { setEditingAnswerId(null); setCorrectedAnswer(''); }} className="min-h-[44px] text-slate-300">Annuler</Button><Button type="button" disabled={!!working || !correctedAnswer.trim() || correctedAnswer.trim() === question.answer} onClick={saveCorrection} className="min-h-[44px] bg-cyan-600 hover:bg-cyan-500">{working === 'correction' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Enregistrer la correction</Button></div>
+        </div> : <p className="mt-1 whitespace-pre-wrap text-white">{question.answer}</p>}
+      </div>)}</div></details>}
 
-      {state && <div className="flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-md text-xs leading-5 text-slate-400">Le chiffrage est une estimation à contrôler : les études, quantités, prix fournisseurs et taux de TVA non confirmés restent à vérifier.</p><Button disabled={!!working} onClick={createPreliminary} variant="outline" className="shrink-0 border-cyan-600/60 text-cyan-200 hover:bg-cyan-500/10">{working === 'estimate' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Chiffrer avec les informations actuelles</Button></div>}
+      {state && <div className="flex flex-col gap-4 rounded-xl bg-cyan-500/5 p-4 ring-1 ring-cyan-500/20 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-xl text-sm leading-6 text-slate-300"><span className="font-medium text-white">Vous pouvez avancer dès maintenant.</span> Les hypothèses et données à vérifier resteront signalées dans le chiffrage.</p><Button disabled={!!working} onClick={createPreliminary} className="min-h-[44px] shrink-0 bg-cyan-600 text-white hover:bg-cyan-500">{working === 'estimate' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Générer le chiffrage</Button></div>}
+
+      <AiRoutingSelector
+        organizationId={organizationId}
+        disabled={!!working}
+        onPreferenceChange={setAiPreference}
+      />
     </div>
   );
 }
