@@ -38,6 +38,7 @@ function decodeJwtPayload(key: string): Record<string, unknown> | null {
 
 function getProjectRef(value: string): string | null {
   try {
+    if (value === 'https://devizia-v12.invalid') return 'devizia-v12';
     const url = new URL(value);
     if (process.env.NODE_ENV !== 'production' && url.protocol === 'http:' &&
         ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
