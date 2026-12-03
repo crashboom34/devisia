@@ -7,6 +7,7 @@ import {
   endAiOperation,
   isValidAiOperationResult,
   parseAiRegenerationResult,
+  shouldRetainAiRequestId,
 } from '../lib/ai-client';
 
 describe('AI client errors', () => {
@@ -49,6 +50,21 @@ describe('AI client errors', () => {
     expect(aiErrorFromResponse(401, {})).toMatchObject({ code: 'ai_auth_required', retryable: false });
   });
 
+  it('distingue un conflit de version d’une demande identique', () => {
+    expect(aiErrorFromResponse(409, { error: 'Le dossier a changé. Actualisez-le.' }))
+      .toMatchObject({ code: 'stale_data', retryable: false });
+    expect(aiErrorFromResponse(409, { code: 'duplicate_request' }))
+      .toMatchObject({ code: 'duplicate_request', retryable: true });
+  });
+
+  it('conserve la clé uniquement quand une nouvelle tentative peut être ambiguë', () => {
+    expect(shouldRetainAiRequestId(connectionAiError())).toBe(true);
+    expect(shouldRetainAiRequestId(aiErrorFromResponse(409, { code: 'duplicate_request' }))).toBe(true);
+    expect(shouldRetainAiRequestId(aiErrorFromResponse(503, {}))).toBe(true);
+    expect(shouldRetainAiRequestId(aiErrorFromResponse(429, { code: 'ai_budget_reached' }))).toBe(false);
+    expect(shouldRetainAiRequestId(new Error('avant envoi'))).toBe(false);
+  });
+
   it.each([
     ['invalid_answer', 'incomplete_data'],
     ['monthly_limit_unavailable', 'ai_control_unavailable'],
@@ -81,6 +97,7 @@ describe('AI client errors', () => {
       version: 3,
       questions: [{ id: 'toiture', status: 'ANSWERED', answer: 'Tuiles' }],
     };
+    expect(areSubmittedAnswersPersisted(anotherTab, [])).toBe(false);
     expect(areSubmittedAnswersPersisted(anotherTab, [{ id: 'acces', value: 'Échafaudage' }])).toBe(false);
     expect(areSubmittedAnswersPersisted(anotherTab, [{ id: 'toiture', value: 'Ardoises' }])).toBe(false);
     expect(areSubmittedAnswersPersisted({

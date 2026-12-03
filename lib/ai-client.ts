@@ -36,6 +36,7 @@ export type AiPublicErrorCode =
   | 'ai_connection_failed'
   | 'ai_auth_required'
   | 'duplicate_request'
+  | 'stale_data'
   | 'incomplete_data'
   | 'persistence_failed'
   | 'ai_not_entitled'
@@ -91,6 +92,10 @@ const AI_ERROR_COPY: Record<AiPublicErrorCode, { message: string; retryable: boo
     message: 'Une demande identique est déjà en cours. Attendez son résultat avant de réessayer.',
     retryable: true,
   },
+  stale_data: {
+    message: 'Le dossier a changé. Les dernières données ont été rechargées avant une nouvelle demande.',
+    retryable: false,
+  },
   incomplete_data: {
     message: 'Certaines informations sont incomplètes. Complétez le chantier avant de réessayer.',
     retryable: true,
@@ -115,6 +120,7 @@ const correlationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0
 export function aiErrorFromResponse(status: number, payload: unknown): AiClientError {
   const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
   const rawCode = typeof body.code === 'string' ? body.code.toLowerCase() : '';
+  const safeMessage = typeof body.error === 'string' ? body.error : '';
   const aliases: Record<string, AiPublicErrorCode> = {
     invalid_answer: 'incomplete_data',
     monthly_limit_unavailable: 'ai_control_unavailable',
@@ -125,7 +131,9 @@ export function aiErrorFromResponse(status: number, payload: unknown): AiClientE
     analysis_failed: 'ai_failed',
     generation_failed: 'ai_failed',
   };
-  const code = aliases[rawCode] ?? (knownAiCodes.has(rawCode as AiPublicErrorCode)
+  const code = status === 409 && safeMessage === 'Le dossier a changé. Actualisez-le.'
+    ? 'stale_data'
+    : aliases[rawCode] ?? (knownAiCodes.has(rawCode as AiPublicErrorCode)
     ? rawCode as AiPublicErrorCode
     : status === 401
       ? 'ai_auth_required'
@@ -148,6 +156,10 @@ export function connectionAiError(): AiClientError {
   return new AiClientError(copy.message, 'ai_connection_failed', copy.retryable);
 }
 
+export function shouldRetainAiRequestId(error: unknown): boolean {
+  return error instanceof AiClientError && error.retryable;
+}
+
 export function parseAiRegenerationResult(payload: unknown): {
   newEstimateId: string;
   newTotal: number;
@@ -165,6 +177,7 @@ export function areSubmittedAnswersPersisted(
   refinement: unknown,
   submitted: readonly { id: string; value: string }[],
 ): boolean {
+  if (submitted.length === 0) return false;
   if (!refinement || typeof refinement !== 'object') return false;
   const questions = (refinement as Record<string, unknown>).questions;
   if (!Array.isArray(questions)) return false;
