@@ -7,7 +7,18 @@ export interface SafeGenerateEstimateError {
 
 export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimateError {
   const message = error instanceof Error ? error.message : '';
-  const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
+  const code = typeof error === 'object' && error && 'code' in error
+    ? String(error.code || '').toLowerCase()
+    : '';
+
+  if (code === 'ai_emergency_stop') {
+    return {
+      status: 503,
+      publicMessage: 'Le service IA est temporairement suspendu. Vos données sont conservées.',
+      logMessage: 'AI emergency stop is active',
+      publicCode: 'ai_emergency_stop',
+    };
+  }
 
   if (/^(Missing authorization header|Unauthorized)$/.test(message)) {
     return { status: 401, publicMessage: 'Authentification requise.', logMessage: 'Authentication failed' };
@@ -19,7 +30,12 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
     return { status: 409, publicMessage: message, logMessage: 'Project changed during estimate generation' };
   }
   if (/^Limite mensuelle atteinte/.test(message)) {
-    return { status: 429, publicMessage: message, logMessage: 'Monthly estimate limit reached' };
+    return {
+      status: 429,
+      publicMessage: `${message} Vous pourrez réessayer au prochain renouvellement.`,
+      logMessage: 'Monthly estimate limit reached',
+      publicCode: 'ai_quota_reached',
+    };
   }
   if (/^Limite d'utilisation équitable atteinte/.test(message)) {
     return { status: 429, publicMessage: message, logMessage: 'Fair-use estimate limit reached' };
@@ -31,19 +47,40 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
       logMessage: 'Monthly estimate limit unavailable',
     };
   }
-  if ([
-    'request_budget_exceeded', 'credit_balance_exhausted', 'rate_limited',
-    'ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap',
-  ].includes(code) || /^Budget IA/.test(message)) {
+  if (['ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap'].includes(code)
+      || /^Budget IA/.test(message)) {
     return {
       status: 429,
-      publicMessage: 'Budget ou quota IA atteint.',
+      publicMessage: 'La limite de consommation IA est atteinte. Consultez votre administrateur.',
       logMessage: `AI budget blocked: ${code || 'application_budget'}`,
-      publicCode: 'ai_limit_reached',
+      publicCode: 'ai_budget_reached',
+    };
+  }
+  if (['ai_plan_request_quota', 'ai_plan_token_quota', 'request_budget_exceeded',
+    'credit_balance_exhausted', 'rate_limited', 'ai_rate_limit', 'ai_concurrency_limit'].includes(code)) {
+    return {
+      status: 429,
+      publicMessage: 'Le nombre de demandes IA autorisées est atteint. Réessayez après le renouvellement du quota.',
+      logMessage: `AI quota blocked: ${code}`,
+      publicCode: 'ai_quota_reached',
+    };
+  }
+  if (['ai_budget_rpc_error', 'ai_budget_denied', 'ai_settings_not_configured',
+    'ai_global_budget_not_configured'].includes(code)) {
+    return {
+      status: 503,
+      publicMessage: 'Le contrôle de consommation IA est momentanément indisponible. Réessayez plus tard.',
+      logMessage: `AI admission control unavailable: ${code}`,
+      publicCode: 'ai_control_unavailable',
     };
   }
   if (code === 'duplicate_request') {
-    return { status: 409, publicMessage: 'Cette demande IA est déjà en cours ou terminée.', logMessage: 'Duplicate AI request' };
+    return {
+      status: 409,
+      publicMessage: 'Une demande identique est déjà en cours. Attendez son résultat avant de réessayer.',
+      logMessage: 'Duplicate AI request',
+      publicCode: 'duplicate_request',
+    };
   }
   if (code === 'context_window_exceeded') {
     return { status: 400, publicMessage: 'Le contenu à analyser est trop volumineux.', logMessage: 'AI context window exceeded' };
@@ -77,7 +114,20 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
     };
   }
   if (/^(Missing required fields|Invalid scenario type|Version du dossier ou scénario invalide|Identifiant de requête IA invalide)/.test(message)) {
-    return { status: 400, publicMessage: 'Requête de génération invalide.', logMessage: 'Invalid estimate request' };
+    return {
+      status: 400,
+      publicMessage: 'Certaines informations sont incomplètes. Vérifiez le chantier avant de réessayer.',
+      logMessage: 'Invalid estimate request',
+      publicCode: 'incomplete_data',
+    };
+  }
+  if (/^Failed to save estimate:/.test(message)) {
+    return {
+      status: 503,
+      publicMessage: 'Le résultat n’a pas pu être enregistré. Vos données sont conservées. Réessayez.',
+      logMessage: 'Estimate persistence failed',
+      publicCode: 'persistence_failed',
+    };
   }
 
   return {

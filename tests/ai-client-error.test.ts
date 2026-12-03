@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import {
+  aiErrorFromResponse,
+  beginAiOperation,
+  connectionAiError,
+  endAiOperation,
+  parseAiRegenerationResult,
+} from '../lib/ai-client';
+
+describe('AI client errors', () => {
+  it('préserve une référence de corrélation sûre et l’action utile', () => {
+    const error = aiErrorFromResponse(503, {
+      code: 'ai_emergency_stop',
+      error: 'Le service IA est temporairement suspendu. Vos données sont conservées.',
+      correlationId: '4bf92f35-fd8f-4ca4-bbbe-9f130f3dadc0',
+    });
+
+    expect(error).toMatchObject({
+      code: 'ai_emergency_stop',
+      retryable: true,
+      correlationId: '4bf92f35-fd8f-4ca4-bbbe-9f130f3dadc0',
+    });
+    expect(error.message).toContain('Réessayez après sa réouverture');
+  });
+
+  it('masque les codes et références non reconnus', () => {
+    const error = aiErrorFromResponse(500, {
+      code: 'private_database_error',
+      error: 'relation private.secret does not exist',
+      correlationId: '<script>',
+    });
+
+    expect(error.code).toBe('ai_unavailable');
+    expect(error.correlationId).toBeUndefined();
+    expect(error.message).not.toContain('private.secret');
+  });
+
+  it('rend une coupure réseau actionnable', () => {
+    expect(connectionAiError()).toMatchObject({ code: 'ai_connection_failed', retryable: true });
+  });
+
+  it('ne transforme pas un HTTP 429 inconnu en quota de devis', () => {
+    expect(aiErrorFromResponse(429, {})).toMatchObject({ code: 'ai_limit_reached' });
+  });
+
+  it('demande une reconnexion après une réponse 401', () => {
+    expect(aiErrorFromResponse(401, {})).toMatchObject({ code: 'ai_auth_required', retryable: false });
+  });
+
+  it.each([
+    ['invalid_answer', 'incomplete_data'],
+    ['monthly_limit_unavailable', 'ai_control_unavailable'],
+    ['request_budget_exceeded', 'ai_limit_reached'],
+    ['timeout', 'ai_unavailable'],
+  ] as const)('préserve la compatibilité du code historique %s', (code, expected) => {
+    expect(aiErrorFromResponse(500, { code })).toMatchObject({ code: expected });
+  });
+
+  it('refuse une réponse 2xx de régénération sans résultat persistant valide', () => {
+    expect(parseAiRegenerationResult({})).toBeNull();
+    expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: 'NaN' })).toBeNull();
+    expect(parseAiRegenerationResult({ newEstimateId: 'estimate-1', newTotal: 1250.5 }))
+      .toEqual({ newEstimateId: 'estimate-1', newTotal: 1250.5 });
+  });
+
+  it.each(['refine-project', 'generate-estimate'])('bloque deux clics immédiats pour %s', (operation) => {
+    const inFlight = new Set<string>();
+    expect(beginAiOperation(inFlight, operation)).toBe(true);
+    expect(beginAiOperation(inFlight, operation)).toBe(false);
+    endAiOperation(inFlight, operation);
+    expect(beginAiOperation(inFlight, operation)).toBe(true);
+  });
+});

@@ -1,6 +1,14 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **2 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## V1.2 — admission et erreurs IA, 3 décembre 2026
+
+La version V1.1 est en production sur la fusion de la PR #31, commit `10c76b070cc37757291a85dbe1324348d95be760`. Le profil Supabase comporte 47 migrations. L’arrêt d’urgence est actif. Les réservations sont refusées avant le fournisseur. Les 65 règles, les limites par organisation et les plafonds cumulés sont configurés. Le proxy historique reste neutralisé.
+
+Cette branche rend la suspension, les limites et les erreurs d’enregistrement compréhensibles dans le parcours chantier. Une référence de corrélation relie le message à un diagnostic Super Admin. La modification concerne les fonctions Edge de génération, d’affinage et de régénération et leurs clients. La mise en service de la version déjà déployée et la publication de ces corrections sont deux décisions distinctes.
+
+Sur une copie isolée du commit de production, trois générations synthétiques ont créé trois devis. Trois réservations ont été finalisées pour un total calculé de 0,018884 USD. Les modèles observés sont Luna, Terra et Sol pour Starter, Business et Pro. Le dossier opérateur V1.2 contient les reçus privés et le résultat des contrôles complémentaires. Toute ouverture en production requiert la décision du propriétaire et la surveillance de la fenêtre.
 
 ## Centre IA commercial, 2 décembre
 

@@ -5,10 +5,16 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey, Idempotency-Key',
+  'Access-Control-Expose-Headers': 'X-Correlation-Id',
 };
 
 class PublicRegenerationError extends Error {
-  constructor(message: string, readonly status: number, readonly code: string) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+    readonly correlationId?: string,
+  ) {
     super(message);
   }
 }
@@ -18,14 +24,20 @@ function finiteAmount(value: unknown): number {
   return Number.isFinite(amount) ? amount : 0;
 }
 
-function generationFailure(status: number, code?: string): PublicRegenerationError {
+function generationFailure(status: number, code?: string, correlationId?: string): PublicRegenerationError {
   const mapped = mapDelegatedGenerationFailure(status, code);
-  return new PublicRegenerationError(mapped.message, mapped.status, mapped.code);
+  return new PublicRegenerationError(mapped.message, mapped.status, mapped.code, correlationId);
 }
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: corsHeaders });
+
+  const requestedCorrelationId = req.headers.get('Idempotency-Key');
+  const correlationId = requestedCorrelationId
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedCorrelationId)
+    ? requestedCorrelationId
+    : crypto.randomUUID();
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -82,19 +94,21 @@ Deno.serve(async (req: Request) => {
         aiMode: body.aiMode,
         routingProfile: body.routingProfile,
         requestedModelId: body.requestedModelId,
-        requestId: body.requestId || req.headers.get('Idempotency-Key') || crypto.randomUUID(),
+        requestId: body.requestId || correlationId,
         regeneratedFromId: oldEstimate.id,
       }),
     });
 
     const generateResult = await generateResponse.json().catch(() => ({})) as {
       code?: unknown;
+      correlationId?: unknown;
       estimate?: { id?: unknown; total_ttc?: unknown };
     };
     if (!generateResponse.ok) {
       throw generationFailure(
         generateResponse.status,
         typeof generateResult.code === 'string' ? generateResult.code : undefined,
+        typeof generateResult.correlationId === 'string' ? generateResult.correlationId : correlationId,
       );
     }
     if (typeof generateResult.estimate?.id !== 'string')
@@ -115,10 +129,16 @@ Deno.serve(async (req: Request) => {
     const safe = error instanceof PublicRegenerationError
       ? error
       : new PublicRegenerationError('La régénération du devis a échoué.', 500, 'internal_error');
-    console.error('[regenerate-estimate]', safe.code);
-    return new Response(JSON.stringify({ success: false, error: safe.message, code: safe.code }), {
+    const safeCorrelationId = safe.correlationId || correlationId;
+    console.error(`[regenerate-estimate] ${safeCorrelationId} ${safe.code}`);
+    return new Response(JSON.stringify({
+      success: false,
+      error: safe.message,
+      code: safe.code,
+      correlationId: safeCorrelationId,
+    }), {
       status: safe.status,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json', 'X-Correlation-Id': safeCorrelationId },
     });
   }
 });

@@ -27,11 +27,13 @@ import {
   createAiUsageCsv,
   estimateAiMargin,
   groupAiUsage,
+  parseAiFailureDiagnostic,
   summarizeAiUsage,
   usdInputToMicros,
   usdMicrosToInput,
   type AiUsageEvent,
   type AiUsageBreakdown,
+  type AiFailureDiagnostic,
   type RoutingMode,
 } from '@/lib/ai-control-center';
 import {
@@ -279,6 +281,8 @@ export default function AiControlCenterPage() {
   const [connectionResult, setConnectionResult] = useState<ConnectionResult | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [failureDiagnostics, setFailureDiagnostics] = useState<AiFailureDiagnostic[]>([]);
+  const [diagnosticLoadError, setDiagnosticLoadError] = useState(false);
   const [usagePeriod, setUsagePeriod] = useState('30');
   const [usagePage, setUsagePage] = useState(0);
   const [usageReferenceTime, setUsageReferenceTime] = useState(0);
@@ -339,6 +343,17 @@ export default function AiControlCenterPage() {
     }
     setUsage(usageRows);
     setUsageReferenceTime(Date.now());
+
+    const { data: diagnosticRows, error: diagnosticError } = await supabase.from('api_usage_logs')
+      .select('id,endpoint,error_message,created_at')
+      .eq('status', 'error')
+      .like('error_message', 'AIREF:%')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    setDiagnosticLoadError(Boolean(diagnosticError));
+    setFailureDiagnostics(diagnosticError ? [] : (diagnosticRows ?? [])
+      .map((row) => parseAiFailureDiagnostic(row))
+      .filter((row): row is AiFailureDiagnostic => row !== null));
 
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
@@ -966,6 +981,7 @@ export default function AiControlCenterPage() {
           <TabsContent value="usage" className="space-y-4">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><SectionHeading title="Consommation et coûts" description="Estimations Devizia dérivées des tokens et tarifs du catalogue. Elles ne constituent pas une facture fournisseur." /><div className="flex gap-2"><Select value={usagePeriod} onValueChange={(value) => { setUsagePeriod(value); setUsagePage(0); }}><SelectTrigger className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="1">24 heures</SelectItem><SelectItem value="7">7 jours</SelectItem><SelectItem value="30">30 jours</SelectItem><SelectItem value="90">90 jours</SelectItem></SelectContent></Select><Button variant="outline" onClick={exportUsage}><Download className="mr-2 h-4 w-4" />CSV</Button></div></div>
             <Alert><CircleDollarSign className="h-4 w-4" /><AlertTitle>Rapprochement fournisseur</AlertTitle><AlertDescription><span className="block">Coût facturé vérifié : indisponible</span><span className="block">Crédits promotionnels : voir le relevé OpenAI</span></AlertDescription></Alert>
+            <Card><CardHeader><CardTitle>Diagnostics des échecs IA</CardTitle><CardDescription>Références sûres à communiquer au support. Les détails internes et données de chantier restent masqués.</CardDescription></CardHeader><CardContent className="overflow-x-auto">{diagnosticLoadError ? <p className="text-sm text-destructive">Les diagnostics ne sont pas disponibles.</p> : failureDiagnostics.length === 0 ? <p className="text-sm text-muted-foreground">Aucun échec corrélé récent.</p> : <Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Fonction</TableHead><TableHead>Code</TableHead><TableHead>Référence</TableHead></TableRow></TableHeader><TableBody>{failureDiagnostics.map((diagnostic) => <TableRow key={diagnostic.id}><TableCell className="whitespace-nowrap">{formatDate(diagnostic.created_at)}</TableCell><TableCell>{diagnostic.endpoint}</TableCell><TableCell><Badge variant="destructive">{diagnostic.code}</Badge></TableCell><TableCell className="font-mono text-xs">{diagnostic.correlationId}</TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"><MetricCard label="Requêtes" value={usageSummary.requests.toLocaleString('fr-FR')} detail={`${usageSummary.failures} erreur(s)`} /><MetricCard label="Coût calculé avant appel" value={formatUsdMicros(usageSummary.estimatedCostUsdMicros)} detail="Estimation tokens et catalogue" /><MetricCard label="Coût recalculé après appel" value={formatUsdMicros(usageSummary.actualCostUsdMicros)} detail={`${Math.round(usageSummary.actualCostCoverage * 100)} % des appels avec tokens finaux · hors facture OpenAI`} /><MetricCard label="Coût moyen par devis" value={formatUsdMicros(averageQuoteCost)} detail="Générations de devis enregistrées" /><MetricCard label="Coût moyen par entreprise" value={formatUsdMicros(averageOrganizationCost)} detail={`${organizationCount} entreprise(s) avec usage`} /><MetricCard label="Latence moyenne" value={`${usageSummary.averageLatencyMs} ms`} detail={`${(usageSummary.inputTokens + usageSummary.outputTokens).toLocaleString('fr-FR')} tokens`} /></div>
             <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3"><BreakdownCard title="Par abonnement" rows={usageByTier} /><BreakdownCard title="Par fonctionnalité" rows={usageByFeature} /><BreakdownCard title="Par modèle" rows={usageByModel} /><BreakdownCard title="Par entreprise" rows={usageByOrganization} /><BreakdownCard title="Par utilisateur" rows={usageByUser} /></div>
             <Card>

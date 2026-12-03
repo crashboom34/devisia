@@ -14,6 +14,14 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
   const message = error instanceof Error ? error.message : '';
   const code = errorCode(error);
 
+  if (code === 'ai_emergency_stop') {
+    return {
+      status: 503,
+      publicMessage: 'Le service IA est temporairement suspendu. Vos réponses sont conservées.',
+      publicCode: 'ai_emergency_stop',
+    };
+  }
+
   if (/Question inconnue|Réponse vide|Répondez à/.test(message)) {
     return { status: 400, publicMessage: message, publicCode: 'invalid_answer' };
   }
@@ -24,14 +32,27 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'duplicate_request',
     };
   }
-  if ([
-    'ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap',
-    'request_budget_exceeded', 'credit_balance_exhausted', 'rate_limited',
-  ].includes(code)) {
+  if (['ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap'].includes(code)) {
     return {
       status: 429,
-      publicMessage: 'Le budget ou quota IA disponible est atteint.',
-      publicCode: 'ai_limit_reached',
+      publicMessage: 'La limite de consommation IA est atteinte. Consultez votre administrateur.',
+      publicCode: 'ai_budget_reached',
+    };
+  }
+  if (['ai_plan_request_quota', 'ai_plan_token_quota', 'request_budget_exceeded',
+    'credit_balance_exhausted', 'rate_limited', 'ai_rate_limit', 'ai_concurrency_limit'].includes(code)) {
+    return {
+      status: 429,
+      publicMessage: 'Le nombre de demandes IA autorisées est atteint. Réessayez après le renouvellement du quota.',
+      publicCode: 'ai_quota_reached',
+    };
+  }
+  if (['ai_budget_rpc_error', 'ai_budget_denied', 'ai_settings_not_configured',
+    'ai_global_budget_not_configured'].includes(code)) {
+    return {
+      status: 503,
+      publicMessage: 'Le contrôle de consommation IA est momentanément indisponible. Réessayez plus tard.',
+      publicCode: 'ai_control_unavailable',
     };
   }
   if (['ai_model_not_entitled', 'ai_feature_not_entitled', 'ai_policy_changed'].includes(code)
@@ -51,6 +72,13 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       status: 503,
       publicMessage: 'Le service IA requis pour analyser ce chantier est momentanément indisponible.',
       publicCode: 'ai_unavailable',
+    };
+  }
+  if (/duplicate key|violates .*constraint|save_project_refinement/i.test(message)) {
+    return {
+      status: 503,
+      publicMessage: 'L’analyse n’a pas pu être enregistrée. Vos réponses sont conservées. Réessayez.',
+      publicCode: 'persistence_failed',
     };
   }
   return {

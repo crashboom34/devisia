@@ -14,14 +14,24 @@ const headers = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, apikey, x-client-info, Idempotency-Key',
+  'Access-Control-Expose-Headers': 'X-Correlation-Id',
   'Content-Type': 'application/json',
 };
 
-function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers });
+function response(body: unknown, status = 200, correlationId?: string) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: correlationId ? { ...headers, 'X-Correlation-Id': correlationId } : headers,
+  });
 }
 
 Deno.serve(async (req) => {
+  const startTime = Date.now();
+  let correlationId = crypto.randomUUID();
+  let supabase: any = null;
+  let userId: string | null = null;
+  let projectId: string | null = null;
+  let organizationId: string | null = null;
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers });
   if (req.method !== 'POST') return response({ error: 'Method not allowed' }, 405);
   try {
@@ -30,23 +40,26 @@ Deno.serve(async (req) => {
     if (!url || !key) return response({ error: 'Configuration indisponible' }, 503);
     const bearer = req.headers.get('Authorization');
     if (!bearer?.startsWith('Bearer ')) return response({ error: 'Authentification requise' }, 401);
-    const supabase = createClient(url, key);
+    supabase = createClient(url, key);
     const { data: { user }, error: authError } = await supabase.auth.getUser(bearer.slice(7));
     if (authError || !user) return response({ error: 'Authentification requise' }, 401);
+    userId = user.id;
 
     const body = await req.json();
-    const projectId = typeof body.projectId === 'string' ? body.projectId : '';
+    projectId = typeof body.projectId === 'string' ? body.projectId : '';
     if (!/^[0-9a-f-]{36}$/i.test(projectId)) return response({ error: 'Projet invalide' }, 400);
     const { data: project, error: projectError } = await supabase.from('projects').select('id, title, description, user_id, organization_id')
       .eq('id', projectId).maybeSingle();
     if (projectError) throw projectError;
     if (!project) return response({ error: 'Projet introuvable' }, 404);
+    organizationId = project.organization_id;
     const { data: membership } = await supabase.from('organization_members').select('role')
       .eq('organization_id', project.organization_id).eq('user_id', user.id).maybeSingle();
     if (!membership) return response({ error: 'Projet introuvable' }, 404);
     let requestId: string;
     try {
       requestId = resolveAiRequestId(body.requestId || req.headers.get('Idempotency-Key'));
+      correlationId = requestId;
     } catch {
       return response({ error: 'Identifiant de requête IA invalide.' }, 400);
     }
@@ -111,7 +124,31 @@ Deno.serve(async (req) => {
     return response({ refinement: saved, questionSource: source, complexity });
   } catch (error) {
     const safe = toSafeRefinementError(error);
-    console.error('[refine-project] Analyse interrompue');
-    return response({ error: safe.publicMessage, code: safe.publicCode }, safe.status);
+    const rawCode = typeof error === 'object' && error && 'code' in error ? String(error.code || '') : '';
+    const internalCode = /^[a-z0-9_]{1,64}$/i.test(rawCode) ? rawCode : 'unknown';
+    const errorType = error instanceof Error && /^[a-z0-9_]+$/i.test(error.name) ? error.name : 'unknown';
+    console.error(`[refine-project] ${correlationId} ${safe.publicCode} ${errorType}/${internalCode}: analysis interrupted`);
+    if (supabase && userId) {
+      await supabase.from('api_usage_logs').insert({
+        user_id: userId,
+        project_id: projectId,
+        organization_id: organizationId,
+        provider: 'ai-gateway',
+        model_used: 'unknown',
+        endpoint: 'refine-project',
+        tokens_input: 0,
+        tokens_output: 0,
+        cost: 0,
+        duration_ms: Date.now() - startTime,
+        status: 'error',
+        error_message: `AIREF:${correlationId}|${safe.publicCode}|analysis interrupted`,
+        task_type: 'quote_review',
+        fallback_used: false,
+        prompt_version: 'unresolved',
+      }).then(({ error: logError }) => {
+        if (logError) console.error(`[refine-project] ${correlationId} diagnostic log failed`);
+      });
+    }
+    return response({ error: safe.publicMessage, code: safe.publicCode, correlationId }, safe.status, correlationId);
   }
 });

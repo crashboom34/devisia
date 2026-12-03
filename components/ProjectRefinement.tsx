@@ -9,7 +9,14 @@ import { supabase } from '@/lib/supabase';
 import type { RefinementState } from '@/supabase/functions/_shared/btp-refinement';
 import { toast } from 'sonner';
 import AiRoutingSelector from '@/components/AiRoutingSelector';
-import { createAiRequestId, type AiRequestPreference } from '@/lib/ai-client';
+import {
+  aiErrorFromResponse,
+  beginAiOperation,
+  connectionAiError,
+  createAiRequestId,
+  endAiOperation,
+  type AiRequestPreference,
+} from '@/lib/ai-client';
 
 interface Props {
   projectId: string;
@@ -23,6 +30,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<'questions' | 'estimate' | null>(null);
   const [error, setError] = useState('');
+  const [failedOperation, setFailedOperation] = useState<'questions' | 'estimate' | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [complexity, setComplexity] = useState<1 | 2 | 3 | null>(null);
   const [aiPreference, setAiPreference] = useState<AiRequestPreference | null>(null);
@@ -46,30 +54,39 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
 
   async function invoke(name: string, payload: Record<string, unknown>) {
     const operationKey = `${name}:${JSON.stringify({ ...payload, ...aiPreference })}`;
-    if (inFlight.current.has(operationKey)) throw new Error('Cette demande est déjà en cours.');
+    if (!beginAiOperation(inFlight.current, operationKey)) {
+      throw aiErrorFromResponse(409, { code: 'duplicate_request' });
+    }
     const requestId = requestIds.current.get(operationKey) ?? createAiRequestId();
     requestIds.current.set(operationKey, requestId);
-    inFlight.current.add(operationKey);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Session expirée, reconnectez-vous.');
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (!url) throw new Error('Configuration Supabase manquante.');
-      const result = await fetch(`${url}/functions/v1/${name}`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': requestId,
-        },
-        body: JSON.stringify({ ...payload, ...aiPreference, requestId }),
-      });
+      let result: Response;
+      try {
+        result = await fetch(`${url}/functions/v1/${name}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': requestId,
+          },
+          body: JSON.stringify({ ...payload, ...aiPreference, requestId }),
+        });
+      } catch {
+        throw connectionAiError();
+      }
       const body = await result.json().catch(() => ({}));
-      if (!result.ok) throw new Error(body.error || 'La demande a échoué.');
+      if (!result.ok) {
+        requestIds.current.delete(operationKey);
+        throw aiErrorFromResponse(result.status, body);
+      }
       requestIds.current.delete(operationKey);
       return body;
     } finally {
-      inFlight.current.delete(operationKey);
+      endAiOperation(inFlight.current, operationKey);
     }
   }
 
@@ -84,9 +101,12 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       if ([1, 2, 3].includes(Number(result.complexity))) setComplexity(Number(result.complexity) as 1 | 2 | 3);
       onStateChanged?.(result.refinement.version);
       setAnswers({});
+      setFailedOperation(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.');
+      const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
+      setFailedOperation('questions');
       await load();
+      setError(message);
     } finally {
       setWorking(null);
     }
@@ -107,8 +127,10 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     try {
       await invoke('generate-estimate', { projectId, scenarioType: 'standard', refinementVersion: state.version });
       toast.success('Estimation préliminaire créée. Vérifiez les montants et la TVA avant remise.');
+      setFailedOperation(null);
       onEstimateCreated();
     } catch (cause) {
+      setFailedOperation('estimate');
       setError(cause instanceof Error ? cause.message : 'Le chiffrage a échoué.');
     } finally { setWorking(null); }
   }
@@ -137,7 +159,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
         </div>
       </div>
 
-      {error && <div role="alert" className="flex gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
+      {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
 
       {!state && !error && <Card className="border-slate-700 bg-slate-900"><CardContent className="p-6"><p className="mb-4 text-sm text-slate-300">{working ? 'Recherche des questions utiles…' : 'La description est enregistrée. Lancez l’analyse pour recevoir les premières questions utiles.'}</p><Button disabled={!!working} onClick={() => ask()} className="bg-cyan-600 hover:bg-cyan-500">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Analyser le chantier</Button></CardContent></Card>}
 
