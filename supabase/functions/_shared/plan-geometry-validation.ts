@@ -4,6 +4,7 @@ type Point = { x: number; y: number };
 export type PlanGeometrySource = {
   page: number;
   lot?: string;
+  heightMeters?: number;
   pageSize: { width: number; height: number; unit: "pt" | "px" };
   normalizedPoints: Point[];
   scale?: {
@@ -51,7 +52,9 @@ export function verifyPlanGeometry(
       0,
     );
   } else if (
-    kind === "area" && unit === "m²" && source.normalizedPoints.length >= 3
+    ((kind === "area" && unit === "m²") ||
+      (kind === "volume" && unit === "m³")) &&
+    source.normalizedPoints.length >= 3
   ) {
     assertSimple(source.normalizedPoints, source.pageSize);
     const points = source.normalizedPoints.map((point) =>
@@ -61,6 +64,14 @@ export function verifyPlanGeometry(
       const next = points[(index + 1) % points.length];
       return sum + point.x * next.y - next.x * point.y;
     }, 0)) * .5 * ratio * ratio;
+    if (kind === "volume") {
+      const height = source.heightMeters;
+      if (
+        typeof height !== "number" || !Number.isFinite(height) || height <= 0 ||
+        height > 100
+      ) throw new Error("INVALID_HEIGHT");
+      quantity *= height;
+    }
   } else throw new Error("INVALID_GEOMETRY_UNIT");
   if (
     !Number.isFinite(quantity) || quantity <= EPSILON ||

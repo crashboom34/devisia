@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { analyzePlanVisual } from '../analyze-plan-visual/handler.ts';
+
+Deno.test('a visual selection binds the session, project, version, format right and stored bytes before any external request', async () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const env = {
+    SUPABASE_URL: 'https://fixture.invalid',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service',
+    SUPABASE_ANON_KEY: 'test-public',
+    DEVIZIA_PLAN_VISION_ENABLED: 'true',
+    PLAN_MEASUREMENTS_BACKEND_ENABLED: 'true',
+    PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF: 'fixture.invalid',
+  };
+  const settings = Object.entries(env).map(([k, v]) => {
+    const old = Deno.env.get(k);
+    Deno.env.set(k, v);
+    return [k, old] as const;
+  });
+  const oldFetch = globalThis.fetch;
+  let visible = false, entitled = false, cached = false;
+  const calls: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const u = new URL(input instanceof Request ? input.url : String(input));
+    assert.equal(u.hostname, 'fixture.invalid');
+    const k = u.pathname.split('/').pop()!;
+    calls.push(k);
+    if (k === 'user') {
+      return Response.json({
+        id,
+        role: 'authenticated',
+        aud: 'authenticated',
+        app_metadata: {},
+        user_metadata: {},
+      });
+    }
+    if (k === 'get_plan_measurement_capability') {
+      return Response.json({ enabled: true });
+    }
+    if (k === 'claim_plan_page_review') {
+      return Response.json({
+        id,
+        result: cached ? { observations: [], questions: [] } : null,
+      });
+    }
+    if (k === 'fixture.png') return new Response(new Uint8Array([0]));
+    let rows: unknown[];
+    switch (k) {
+      case 'plan_document_versions':
+        assert.equal(u.searchParams.get('project_id'), 'eq.' + id);
+        assert.equal(u.searchParams.get('id'), 'eq.' + id);
+        assert.equal(u.searchParams.get('validation_status'), 'eq.validated');
+        assert.equal(u.searchParams.get('deleted_at'), 'is.null');
+        rows = visible
+          ? [{
+            id,
+            organization_id: id,
+            page_count: 1,
+            file_size_bytes: 1,
+            sha256_hex: 'a'.repeat(64),
+            storage_path: 'fixture.png',
+            plan_documents: { media_type: 'image/png' },
+          }]
+          : [];
+        break;
+      case 'ai_user_preferences':
+        rows = [];
+        break;
+      case 'ai_system_settings':
+        rows = [{ default_routing_mode: 'automatic' }];
+        break;
+      case 'organization_members':
+        rows = [{ role: 'owner' }];
+        break;
+      case 'organizations':
+        rows = [{ owner_user_id: id }];
+        break;
+      case 'user_subscriptions':
+        rows = [{ tier_id: id }];
+        break;
+      case 'subscription_tiers':
+        rows = [{
+          id,
+          name: 'pro',
+          ai_model_id: id,
+          ai_max_reasoning_effort: 'low',
+        }];
+        break;
+      case 'subscription_tier_ai_models':
+        rows = [{ is_premium: false }];
+        break;
+      case 'ai_providers':
+        rows = [{ key: 'openai' }];
+        break;
+      case 'feature_entitlements': {
+        const feature = u.searchParams.get('feature_key');
+        assert.ok(
+          ['eq.plan_analysis', 'eq.plan_visual_image'].includes(
+            String(feature),
+          ),
+        );
+        rows = feature === 'eq.plan_analysis' || entitled
+          ? [{
+            id,
+            limits: {
+              max_cost_usd_micros: 40000,
+              max_pages_per_project_month: 12,
+            },
+          }]
+          : [];
+        break;
+      }
+      case 'plan_ai_policies':
+        rows = [{
+          id,
+          primary_model_id: id,
+          reasoning_effort: 'low',
+          max_output_tokens: 800,
+          max_cost_usd_micros: 800000,
+          routing_mode: 'automatic',
+        }];
+        break;
+      case 'ai_models':
+        rows = [{
+          id,
+          provider: 'openai',
+          model_id: 'gpt-6.2-sol',
+          supports_vision: true,
+          supports_structured_outputs: true,
+          reasoning_efforts: ['low'],
+        }];
+        break;
+      default:
+        throw Error('Unexpected operation ' + k);
+    }
+    const one = new Headers(init?.headers).get('accept')?.includes(
+      'vnd.pgrst.object',
+    );
+    return Response.json(one ? rows[0] ?? null : rows);
+  };
+  const run = () =>
+    analyzePlanVisual(
+      new Request('https://edge.invalid', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer fixture-session' },
+        body: JSON.stringify({ projectId: id, versionId: id, page: 1 }),
+      }),
+    );
+  try {
+    assert.equal((await run()).status, 404);
+    visible = true;
+    assert.equal((await run()).status, 403);
+    assert.ok(!calls.includes('claim_plan_page_review'));
+    entitled = true;
+    assert.equal((await run()).status, 422);
+    cached = true;
+    const r = await run();
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).cached, true);
+    assert.equal(calls.filter((k) => k === 'fixture.png').length, 1);
+    assert.ok(!calls.includes('reserve_ai_budget'));
+  } finally {
+    globalThis.fetch = oldFetch;
+    for (const [k, v] of settings) {
+      if (v === undefined) Deno.env.delete(k);
+      else Deno.env.set(k, v);
+    }
+  }
+});

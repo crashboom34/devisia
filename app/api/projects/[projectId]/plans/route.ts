@@ -22,9 +22,10 @@ export async function GET(request: Request, context: Context): Promise<Response>
     if (failure) throw new PlansApiError(failure.code === '42501' ? 403 : 500, failure.code === '42501' ? 'Accès au projet refusé.' : 'Lecture impossible.');
     const mappedVersions = (versions.data || []).map(mapVersion);
     const readableVersions = mappedVersions.filter(version => version.validationStatus === 'validated');
-    if (readableVersions.length) {
+    for (let offset = 0; offset < readableVersions.length; offset += 50) {
+      const batch = readableVersions.slice(offset, offset + 50);
       const signed = await client.functions.invoke('manage-plan-storage', {
-        body: { action: 'createPreviewUrls', projectId, versionIds: readableVersions.map(version => version.id) },
+        body: { action: 'createPreviewUrls', projectId, versionIds: batch.map(version => version.id) },
       });
       if (signed.error) throw new PlansApiError(500, 'Prévisualisation indisponible.');
       for (const item of signed.data?.previews || []) {
@@ -111,7 +112,7 @@ async function executeCommand(client: SupabaseClient, projectId: string, command
     return { measurement: mapMeasurement(data.measurement) };
   }
   if (command.action === 'createQuoteProposal') {
-    const { data, error } = await client.rpc('create_plan_quote_proposal', { p_project_id: projectId, p_measurement_ids: command.measurementIds, p_operation_key: command.operationKey });
+    const { data, error } = await client.rpc('create_plan_quote_proposal', { p_project_id: projectId, p_measurement_ids: command.measurementIds, p_operation_key: command.operationKey, p_pricing_inputs: command.pricingInputs ?? {} });
     if (error) throwDatabaseError(error);
     return { proposal: Array.isArray(data) ? data[0] : data };
   }

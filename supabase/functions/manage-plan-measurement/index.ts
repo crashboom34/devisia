@@ -132,7 +132,8 @@ function validMeasurement(
   return isUuid(body.documentVersionId) &&
     (body.measurementId === undefined || isUuid(body.measurementId)) &&
     Number.isInteger(body.pageNumber) && Number(body.pageNumber) > 0 &&
-    ["length", "area", "count"].includes(String(body.kind)) &&
+    ["length", "area", "count", "volume"].includes(String(body.kind)) &&
+    (body.kind !== "volume" || body.unit === "m³") &&
     typeof body.label === "string" && body.label.trim().length > 0 &&
     body.label.length <= 240 && typeof body.quantity === "number" &&
     Number.isFinite(body.quantity) && body.quantity > 0 &&
@@ -178,6 +179,12 @@ function validSource(
     source.lot !== undefined &&
     (typeof source.lot !== "string" ||
       !/^[\p{L}0-9 _'&./-]{1,80}$/u.test(source.lot.trim()))
+  ) return false;
+  if (
+    source.heightMeters !== undefined &&
+    (typeof source.heightMeters !== "number" ||
+      !Number.isFinite(source.heightMeters) || source.heightMeters <= 0 ||
+      source.heightMeters > 100)
   ) return false;
   if (source.scale === undefined) return true;
   if (

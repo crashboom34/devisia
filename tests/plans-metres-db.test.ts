@@ -56,6 +56,7 @@ describe('Plans and measurements database contracts', () => {
       await db.exec(prerequisites);
       await db.exec(storageFixture);
       await db.exec(migration);
+      await db.exec(readFileSync('supabase/migrations/20261204180000_plan_quote_preparation.sql', 'utf8'));
       expect((await db.query('select enabled,max_pages,max_file_bytes from private.plan_measurement_settings')).rows[0])
         .toEqual({ enabled: false, max_pages: 50, max_file_bytes: 20_971_520 });
       await db.query('insert into auth.users(id,email) values ($1,$2),($3,$4),($5,$6)', [owner,'owner@test.invalid',member,'member@test.invalid',outsider,'outsider@test.invalid']);
@@ -116,10 +117,21 @@ describe('Plans and measurements database contracts', () => {
       await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
       await db.exec('set role authenticated');
       const applyKey=randomUUID();
-      const secondProposal=(await db.query<{id:string}>('select (created).id from (select create_plan_quote_proposal($1,$2,$3) created) result',[project,[measurement.id,secondMeasurement.id],randomUUID()])).rows[0];
+      const pricingKey = randomUUID();
+      const quoteInputs = { [secondMeasurement.id]: { wastePercent: 10, packSize: 2, unitsPerHour: 4 } };
+      const args = [project, [measurement.id, secondMeasurement.id], pricingKey, quoteInputs];
+      const create = 'select (created).id from (select create_plan_quote_proposal($1,$2,$3,$4) created) result';
+      const secondProposal = (await db.query<{ id: string }>(create, args)).rows[0];
+      expect((await db.query<{ id: string }>(create, args)).rows[0].id).toBe(secondProposal.id);
+      await expect(db.query(create, [...args.slice(0, 3), {}])).rejects.toMatchObject({code:'23505'});
+      await expect(db.query(create, [project, [secondMeasurement.id], randomUUID(), { [secondMeasurement.id]: { unitsPerHour: 0 } }])).rejects.toMatchObject({code:'22023'});
       await expect(db.query('select apply_plan_quote_proposal($1,$2,$3)',[randomUUID(),secondProposal.id,applyKey])).rejects.toMatchObject({code:'42501'});
       const estimate=(await db.query<{id:string;quote_status:string;is_active:boolean}>('select (applied).id,(applied).quote_status,(applied).is_active from (select apply_plan_quote_proposal($1,$2,$3) applied) result',[project,secondProposal.id,applyKey])).rows[0];
+      await expect(db.query('select apply_plan_quote_proposal($1,$2,null)',[project,secondProposal.id])).rejects.toMatchObject({code:'22023'});
       expect(estimate).toMatchObject({quote_status:'draft',is_active:false});
+      const basis=(await db.query<{ basis: Record<string, unknown> }>("select estimate_data->'pricingPreparation' basis from estimates where id=$1",[estimate.id])).rows[0].basis;
+      expect(basis[measurement.id]).toMatchObject({procurementQuantity:null,laborHours:null});
+      expect(basis[secondMeasurement.id]).toMatchObject({validatedQuantity:3,unit:'u',inputs:quoteInputs[secondMeasurement.id],procurementQuantity:4,laborHours:.75});
       expect((await db.query<{id:string}>('select (applied).id from (select apply_plan_quote_proposal($1,$2,$3) applied) result',[project,secondProposal.id,applyKey])).rows[0].id).toBe(estimate.id);
       const categories=(await db.query<{categories:Array<{name:string;items:Array<{reference:string;cost_line_key:string;plan_source:{documentFileName:string;page:number}}>}>}>('select categories from estimates where id=$1',[estimate.id])).rows[0].categories;
       expect(categories.map(category=>category.name).sort()).toEqual(['Maçonnerie','Menuiserie'].sort());

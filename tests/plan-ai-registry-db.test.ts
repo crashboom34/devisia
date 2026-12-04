@@ -18,7 +18,7 @@ it(
         await db.exec(readFileSync(file, 'utf8'));
       }
       await db.exec(
-        "update ai_models set is_active=true, availability='available' where model_id in ('gpt-6-luna','gpt-6.1-terra','gpt-6.2-sol'); create table plan_document_versions(id uuid primary key,project_id uuid,validation_status text default 'validated',deleted_at timestamptz); create function private.plan_measurement_enabled() returns boolean language sql as 'select true'",
+        "update ai_models set is_active=true, availability='available' where model_id in ('gpt-6-luna','gpt-6.1-terra','gpt-6.2-sol'); create table plan_document_versions(id uuid primary key,project_id uuid,organization_id uuid,validation_status text default 'validated',deleted_at timestamptz); create function private.plan_measurement_enabled() returns boolean language sql as 'select true'",
       );
       await db.exec(
         readFileSync(
@@ -26,6 +26,11 @@ it(
           'utf8',
         ),
       );
+      await db.exec("create table private.plan_measurement_settings(id boolean primary key, enabled boolean, max_pages int, max_file_bytes bigint, allowed_media_types text[]); insert into private.plan_measurement_settings values(true,true,50,20971520,array['application/pdf'])");
+      await db.exec(readFileSync('supabase/migrations/20261204170000_takeoff_capabilities.sql', 'utf8'));
+      const flags = await db.query("select feature_key from feature_entitlements where feature_key like 'plan_%' and limits->>'mode' in ('vision','local','study') and not enabled");
+      expect(flags.rows).toHaveLength(18);
+      await db.exec(readFileSync('supabase/migrations/20261204190000_plan_review_settlement.sql', 'utf8'));
       const rights = await db.query<{ enabled: boolean }>(
         "select enabled from feature_entitlements where feature_key in ('plan_page_review','plan_vision','architectural_render')",
       );
@@ -52,9 +57,14 @@ it(
         org,
       ]);
       await db.query("insert into organization_members(organization_id,user_id) values($1,$2),($1,$3)", [org, actor, other]);
-      await db.query('insert into plan_document_versions(id,project_id) values($1,$2)', [
-        version, project,
+      await db.query('insert into plan_document_versions(id,project_id,organization_id) values($1,$2,$3)', [
+        version, project, org,
       ]);
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+      const capabilities = () => db.query<{ c: { enabled: boolean; auto_takeoff: boolean; local_ocr: boolean } }>('select get_plan_measurement_capability($1) c',[project]);
+      expect((await capabilities()).rows[0].c).toMatchObject({enabled:true,auto_takeoff:false,local_ocr:false});
+      await db.query("update feature_entitlements set enabled=true where feature_key='plan_auto_takeoff' and tier_id=private.organization_tier_id($1)",[org]);
+      expect((await capabilities()).rows[0].c).toMatchObject({auto_takeoff:true,local_ocr:false});
       const claim = (user: string, page: number) =>
         db.query<{ receipt: { id: string; result: unknown } }>(
           'select claim_plan_page_review($1,$2,$3,$4,$5,1) receipt',
@@ -68,10 +78,27 @@ it(
       const initial = (await claim(actor, 1)).rows[0].receipt;
       expect(initial.result).toBeNull();
       expect((await claim(actor, 1)).rows[0].receipt.id).toBe(initial.id);
-      await db.query(
-        'select finish_plan_page_review($2,$1)',
-        [JSON.stringify({ observations: [], questions: [] }), initial.id],
-      );
+      await db.exec('reset role');
+      const reservation = randomUUID();
+      await db.query(`insert into ai_budget_reservations
+        (id,request_id,organization_id,user_id,tier_id,feature_key,model_id,estimated_cost_usd_micros,estimated_tokens,period_start,expires_at)
+        select $1,$2,$3,$4,t.id,'plan_analysis',m.id,38000,12800,current_date,now()+interval '5 minutes'
+        from subscription_tiers t,ai_models m where t.name='pro' and m.model_id='gpt-6.2-sol'`,
+        [reservation,initial.id+':0',org,actor]);
+      const receipt = {p_status:'success',p_provider_key:'openai',p_provider_request_id:'resp_fixture',
+        p_reservation_id:reservation,p_input_tokens:100,p_output_tokens:20,p_cached_input_tokens:0,p_reasoning_tokens:0,
+        p_actual_cost_usd_micros:400,p_latency_ms:2,p_routing_mode:'automatic'};
+      const review = {observations:[],questions:[]};
+      const settle = (claimId: string) => db.query<{saved:boolean}>('select settle_plan_visual_review($1,$2,$3) saved',[claimId,review,receipt]);
+      await db.exec('set role authenticated');
+      await expect(settle(initial.id)).rejects.toMatchObject({code:'42501'});
+      await db.exec('reset role; set role service_role');
+      await expect(settle(randomUUID())).rejects.toMatchObject({code:'42501'});
+      expect((await settle(initial.id)).rows[0].saved).toBe(true);
+      expect((await settle(initial.id)).rows[0].saved).toBe(true);
+      await db.exec('reset role');
+      expect((await db.query('select count(*)::int as n from ai_usage_events where reservation_id=$1',[reservation])).rows[0]).toEqual({n:1});
+      await db.exec('set role service_role');
       expect((await claim(actor, 1)).rows[0].receipt.result).toEqual({
         observations: [],
         questions: [],

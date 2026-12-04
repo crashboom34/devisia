@@ -47,3 +47,30 @@ Deno.test("rejects forged quantities and crossed polygons", () => {
     }
   }
 });
+
+Deno.test("checks a calibrated prism against its footprint and explicit height", () => {
+  const polygon = {
+    ...source,
+    normalizedPoints: [{ x: .1, y: .1 }, { x: .5, y: .1 }, { x: .5, y: .5 }, {
+      x: .1,
+      y: .5,
+    }],
+  };
+  const quantity = verifyPlanGeometry("volume", "geometric", "m³", 20, {
+    ...polygon,
+    heightMeters: 2.5,
+  });
+  if (Math.abs(quantity - 20) > 1e-8) throw Error("Wrong prism quantity");
+  for (const height of [undefined, 0, Infinity]) {
+    try {
+      verifyPlanGeometry("volume", "geometric", "m³", 20, {
+        ...polygon,
+        heightMeters: height,
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message === "INVALID_HEIGHT") continue;
+      throw e;
+    }
+    throw Error("Height required");
+  }
+});

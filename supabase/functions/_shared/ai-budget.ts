@@ -19,6 +19,7 @@ export interface AiTokenUsage {
   tokensOutput: number;
   tokensCached?: number;
   tokensReasoning?: number;
+  tokensWritten30m?: number;
 }
 
 export class AiBudgetError extends Error {
@@ -39,7 +40,8 @@ export function calculateAiCostMicros(model: AiCostModel, usage: AiTokenUsage): 
   const inputPrice = Number(model.input_cost_usd_per_million ?? perMillion(model, "cost_per_1m_tokens_input", "cost_per_1k_tokens_input"));
   const outputPrice = Number(model.output_cost_usd_per_million ?? perMillion(model, "cost_per_1m_tokens_output", "cost_per_1k_tokens_output"));
   const cachePrice = Number(model.cached_input_cost_usd_per_million ?? model.cost_per_1m_cached_input ?? inputPrice);
-  return Math.max(0, Math.ceil(uncached * inputPrice + cached * cachePrice + Math.max(0, usage.tokensOutput) * outputPrice));
+  const written = Math.min(uncached, Math.max(0, usage.tokensWritten30m || 0));
+  return Math.max(0, Math.ceil((uncached - written) * inputPrice + written * inputPrice * 1.25 + cached * cachePrice + Math.max(0, usage.tokensOutput) * outputPrice));
 }
 
 export function hasUsableAiPricing(model: AiCostModel): boolean {
