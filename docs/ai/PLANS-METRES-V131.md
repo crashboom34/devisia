@@ -14,6 +14,8 @@ Le dossier connecté demande les droits de son entreprise avant d'ouvrir l'analy
 
 La suppression d’un document libre entraîne la purge des objets. Un document auquel un métré est rattaché reste protégé pour conserver la preuve du devis. Les imports abandonnés et fichiers rejetés passent par le mécanisme de purge distinct.
 
+La réconciliation Storage reste fermée et bornée. Après la fenêtre de sécurité de 2 h 15, une version rejetée ou supprimée redevient réclamable si un objet existe encore au chemin exact dans le bucket `project-plans`, même si son reçu avait été marqué `purged`. Le claim repasse ce reçu à `pending`, incrémente sa tentative et reste idempotent ; seul le service Storage supprime l’objet. Le quota d’organisation conserve une seule réserve par chemin, à la plus grande valeur entre la taille déclarée et `metadata.size`. Si un objet est catalogué sans taille exploitable, la réserve vaut au moins `max_file_bytes`, soit 20 MiB par défaut. La capacité n’est libérée qu’après un reçu `purged` et l’absence de l’objet exact. Les recherches utilisent l’index Storage existant sur `(bucket_id, name)` et ne balaient pas globalement le catalogue.
+
 ## Budget et données du fournisseur
 
 La fonction `analyze-plan-visual` fonctionne uniquement sur la cible isolée autorisée. Un droit distinct gouverne le PDF et l'image. Le modèle primaire doit convenir à l'abonnement et supporter vision et sortie structurée. Les limites initiales sont une page, 2 000 000 octets, 12 000 tokens d'entrée et 800 de sortie (raisonnement inclus). Ce profil accepte PDF, JPEG et PNG. Les limites contractuelles de Devizia sont plus basses que les limites fournisseur. Un document multipage exige une préparation de pages validées avant envoi.
