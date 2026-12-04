@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, MoreHorizontal, Ruler } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +45,7 @@ import ProjectRefinement from '@/components/ProjectRefinement';
 import PreliminaryEstimateCard from '@/components/PreliminaryEstimateCard';
 import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
+import { cn } from '@/lib/utils';
 
 const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
@@ -52,6 +53,9 @@ const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
 
 const ProjectRoomsPhotos = dynamic(() => import('@/components/ProjectRoomsPhotos'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
+});
+const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/PlansMetresWorkspace'), {
+  loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
 import type { Project } from '@/lib/supabase';
 
@@ -61,6 +65,7 @@ interface ProjectDetailClientProps {
 }
 
 export default function ProjectDetailClient({ projectId, focusedQuoteId }: ProjectDetailClientProps) {
+  const plansEnabled = process.env.NEXT_PUBLIC_PLANS_METRES_ENABLED === 'true';
   const router = useRouter();
   const { user, loading: authLoading } = useAuthGuard();
   const [project, setProject] = useState<Project | null>(null);
@@ -363,7 +368,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 if (targetId) setExpandedEstimates(new Set([targetId]));
               }
             }} className="w-full">
-              <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5">
+              <TabsList className={cn("grid h-auto w-full rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5", plansEnabled ? "grid-cols-5" : "grid-cols-4")}>
                 <TabsTrigger value="infos" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
                   Description
@@ -379,6 +384,10 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
                   Devis
                 </TabsTrigger>
+                {plansEnabled && <TabsTrigger value="plans" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                  <Ruler className="hidden h-4 w-4 mr-2 sm:inline" />
+                  Plans
+                </TabsTrigger>}
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
@@ -549,6 +558,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               <TabsContent value="photos">
                 <ProjectRoomsPhotos projectId={projectId} />
               </TabsContent>
+              {plansEnabled && <TabsContent value="plans">
+                <PlansMetresWorkspace projectId={projectId} />
+              </TabsContent>}
             </Tabs>
           </div>
 

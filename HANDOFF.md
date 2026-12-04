@@ -2,6 +2,24 @@
 
 Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## Plans et métrés V1.3.2 · qualification isolée
+
+Le lot dérive du candidat V1.3.1 `37cc17543ceadd532b60d6fe52927abe8ab8e285` de la PR #34. Il ajoute l’analyse locale par dossier, la sélection des sources, les contours polygonaux simples et un worker ClamAV pour la quarantaine. Les quantités proposées passent par le parcours existant de validation et de préparation d’un nouveau brouillon. Le dossier et le protocole de contrôle sur plans du propriétaire sont documentés dans [Plans et métrés V1.3.2](docs/ai/PLANS-METRES-V132.md).
+
+La recette locale du 4 décembre a vérifié 91 oracles sur 21 pages de 13 PDF synthétiques. Chromium a exercé le dossier de quatre pages à 1 440 et 390 px, y compris le doublon, le conflit de cotes, la navigation à la page source et le transfert de 18 m² dans un brouillon synthétique. Les preuves sont dans `D:/Devisia-v132-preuves/`. Le module reste réservé à la qualification. La précision sur plans d’architecte reste à mesurer avec un relevé indépendant.
+
+## Production V1.2 et candidat V1.3.1 du 4 décembre 2026
+
+La PR #33 est en production sur `devisia.vercel.app`. Le commit servi est `0a57103aaf78b16b63663fd80a89a0fcff998a96`. La CI de main a réussi ([run 47287614086](https://github.com/crashboom34/devisia/actions/runs/47287614086)). Le registre contient 48 migrations, dont la dernière `20261203143000`. Les 11 sources de `refine-project` v11 correspondent au candidat. Le smoke postpublication confirme le frontend, l'accès du compte synthétique à ses devis, la protection des instantanés et la déduplication. Les 155 devis, dont quatre acceptés, ont conservé leur empreinte hors colonnes additives. Les quatre devis acceptés historiques ont un instantané documentaire nul. L'arrêt global est levé. Le plafond de 30 USD englobe encore 0,343525 USD de réservation antérieure expirée au résultat fournisseur inconnu.
+
+La [PR #34](https://github.com/crashboom34/devisia/pull/34) incorpore ce nouveau main. Le module reste candidat. Les migrations locales de réconciliation du stockage, des capacités et du préchiffrage sont propres à ce lot. Les propositions automatiques conservent leurs sources, nécessitent une validation professionnelle et alimentent un nouveau brouillon. Cinq lectures réelles de documents synthétiques ont consommé 0,028841 USD au tarif standard. Le protocole, les exemples de coûts et les limites sont décrits dans le [contrat V1.3.1](docs/ai/PLANS-METRES-V131.md). La recette détaillée se trouve dans `D:/Devisia-v131-preuves/ALL_IN_ONE.md`.
+
+La qualification isolée a exercé deux entreprises avec Auth, PostgreSQL 17.6, Storage et Edge Runtime. Un métré géométrique de 20 m² validé par le membre a créé un brouillon inactif avec 25 m² à approvisionner et 8 heures de pose selon ses hypothèses. L’autre entreprise n’a obtenu aucun aperçu. Une seule des deux demandes simultanées a obtenu la dernière place en quarantaine. La purge a traité quatre imports abandonnés et la suppression d’un document libre a invalidé son ancienne URL. La migration isolée `20261204210000` reprend aussi un reçu de purge si le chemin exact de l’objet subsiste au catalogue.
+
+Le corpus synthétique comprend 12 PDF, 17 pages et 73 résultats de référence concordants. ClamAV a analysé les 12 PDF sans détection. Avant une ouverture commerciale, restent à qualifier le traitement antivirus dans le service d’import, l’effacement d’une source liée à un devis, l’exploitation de la purge planifiée, la précision sur plans réels et le taux de correction professionnelle. La PR brouillon conserve le lien vers la Preview du candidat et sa CI.
+
+Les sections suivantes conservent les étapes de qualification antérieures.
+
 ## V1.2 — parcours chantier et devis, candidat du 4 décembre 2026
 
 Le lot B se relit au-dessus de la branche du lot A et de la fusion de la PR #32 sur `main`. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
@@ -13,6 +31,14 @@ La migration candidate `20261203143000_organization_quote_document_settings.sql`
 L’inventaire Supabase en lecture seule montre que `refine-project` est encore en production en v10 avec 11 fichiers, sans le contrat `body.corrections` ni `reviseAnswers`. La PR #33 modifie uniquement cette fonction Edge et `_shared/btp-refinement.ts` dans sa fermeture de dépendances ; elle exige donc une publication ciblée de `refine-project` avant le frontend, après autorisation de production explicite. Le paquet v10 de repli est archivé dans `D:/Devisia-v12-ouverture/edge/postdeploy/` : empreinte eszip compressée `8a1db430bf726034fe7728adf577b3bc8e3a1b2f008d4457384a4f8e4cb8f79e`, SHA-256 brut `185e816e58c98c97e6753ecaf1228a2e1c26db2a464d49d0e4fc67f629e84d0c`. Le paquet v9 du répertoire parent n’est pas le repli attendu.
 
 La correction a été rejouée le 4 décembre sur le véritable handler Deno avec Supabase simulé et réseau limité à la boucle locale : HTTP 200, version 7 → 8, fait obsolète retiré, puis rejeu périmé refusé en HTTP 409. Une seule sauvegarde, zéro appel fournisseur et zéro requête inattendue sont observés. Reçu : `D:/Devisia-v12-preuves/refine-handler/handler-qualification.json`. Aucun runtime ou déploiement de production n’a été appelé.
+
+## V1.3 · Plans & Métrés · candidat isolé du 4 décembre
+
+Branche `codex/v13-plans-metres` issue de la fusion de la PR 32 (`eba0a12`). Les changements de présentation du devis restent dans la PR 33. Cette branche a son propre MVP et sa propre démonstration `/demo/plans`. La [PR 34](https://github.com/crashboom34/devisia/pull/34) rassemble ce candidat. Le parcours métier couvre le document versionné, la calibration par page, le métré revu et la proposition de nouveau brouillon à chiffrer. Les droits documentaires sont fermés par défaut. Les migrations locales `20261204120000` et `20261204133000` et les fonctions Edge documentaires attendent une autorisation de production distincte.
+
+La lecture d’extraits passe par Responses API et la passerelle budgétaire existante. Les essais utilisent un fournisseur simulé. La lecture authentifiée du catalogue a confirmé Luna, Terra, Sol et des modèles GPT Image ; la mission n’a consommé aucun appel fournisseur payant. Les scans restent mesurables après calibration. L’étude IFC hors ligne retrouve 24 m² et 4,8 m³ sur le témoin. La rotation, le zoom, la visibilité du niveau et la sélection ont été exercés sur son GLB. Le rapport consolidé et la vue autonome sont conservés dans le dossier opérateur `D:/Devisia-finalisation-preuves`. [Architecture, coût et périmètre des traitements](docs/ai/PLANS-METRES-ARCHITECTURE.md).
+
+La Preview synthétique a été exercée au navigateur sur le parcours 24 m² → validation → lot et nouveau brouillon. Une deuxième recette ouvre les deux niveaux, relève les deux portes, bloque deux cotes contradictoires et garde les pages sans échelle en validation manuelle. L’historique connecté affiche les analyses terminées de l’utilisateur pour la version courante. Le bucket privé réserve signature, lecture et purge aux services après vérification des droits du demandeur. Avant une ouverture à des clients, rejouer la chaîne connectée avec un projet de qualification disposant des services Storage et Edge, organiser la purge des imports abandonnés et demander l’accord sur le lot à ouvrir. Le projet de production est refusé par les fonctions documentaires.
 
 ## Admissions IA ouvertes le 3 décembre 2026 à 21 h 11, heure de Paris
 
