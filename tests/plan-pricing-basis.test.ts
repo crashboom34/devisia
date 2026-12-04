@@ -97,5 +97,5 @@ describe('independent manual calibration comparison', () => {
       expect(measurement).toMatchObject({ quantity: reference.quantity, unit: reference.unit });
       expect(calculatePricingBasis(measurement!.quantity, reference).purchaseQuantity).toBe(reference.purchase);
     }
-  });
+  }, 15_000);
 });

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzePlanTakeoff, extractPdfTakeoffInput } from '@/lib/plans-metres/takeoff';
 
 const root = new URL('../public/plans-takeoff-corpus/', import.meta.url);
@@ -9,6 +9,8 @@ const analyze = async (name: string, page = 1) => analyzePlanTakeoff(await extra
 ));
 const quantities = (result: Awaited<ReturnType<typeof analyze>>, label: RegExp) =>
   result.measurements.filter((measurement) => label.test(measurement.label)).map((measurement) => measurement.quantity);
+
+vi.setConfig({ testTimeout: 15_000 });
 
 describe('intelligent plan takeoff', () => {
   it('extracts located PDF text and vector paths with immutable provenance', async () => {

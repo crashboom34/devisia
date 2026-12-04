@@ -30,12 +30,18 @@ try {
       if (!access?.ok() || new URL(page.url()).origin !== origin) throw new Error('Accès à la Preview refusé.');
     }
     const businessRequests = [];
+    const ocrAssetRequests = [];
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.protocol === 'blob:' || url.protocol === 'data:') return route.continue();
-      if (url.origin !== origin || /\/api\/projects\/|\/rest\/v1\/|\/functions\/v1\/|\/auth\/v1\//.test(url.pathname)) {
+      const localOcrAsset = url.origin === origin && url.pathname.startsWith('/api/plans/ocr-assets/');
+      if (localOcrAsset) {
+        ocrAssetRequests.push(url.pathname);
+        return route.continue();
+      }
+      if (url.origin !== origin || /\/api\/|\/rest\/v1\/|\/functions\/v1\/|\/auth\/v1\//.test(url.pathname)) {
         if (!['fonts.googleapis.com', 'fonts.gstatic.com', 'vercel.live'].includes(url.hostname) && !url.pathname.startsWith('/_vercel/insights')) {
           businessRequests.push(`${url.hostname}${url.pathname}`);
         }
@@ -80,11 +86,48 @@ try {
     await page.getByRole('button', { name: 'Voir la lecture OpenAI enregistrée' }).click();
     await page.getByText(/Lecture enregistrée · modèle/).waitFor();
     assert(await page.locator('svg[aria-label="Annotations du plan"] rect').count() >= 1, 'Zones de relecture enregistrée absentes.');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'Débordement horizontal.');
+    const horizontalOverflow = await page.evaluate(() => {
+      const viewportWidth = document.documentElement.clientWidth;
+      const overflow = document.documentElement.scrollWidth - viewportWidth;
+      const selectorFor = (element) => {
+        if (element.id) return `#${element.id}`;
+        const testId = element.getAttribute('data-testid');
+        if (testId) return `[data-testid="${testId}"]`;
+        const classes = Array.from(element.classList).slice(0, 3).map((name) => `.${CSS.escape(name)}`).join('');
+        return `${element.tagName.toLowerCase()}${classes}`;
+      };
+      const offenders = Array.from(document.body.querySelectorAll('*')).flatMap((element) => {
+        const rect = element.getBoundingClientRect();
+        if (rect.right <= viewportWidth + 1 && rect.left >= -1) return [];
+        const style = getComputedStyle(element);
+        if (style.position === 'fixed' || element.closest('[data-nextjs-toast], [data-next-badge-root]')) return [];
+        return [{ selector: selectorFor(element), left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) }];
+      }).slice(0, 12);
+      return { viewportWidth, scrollWidth: document.documentElement.scrollWidth, overflow, offenders };
+    });
+    assert(horizontalOverflow.overflow <= 1,
+      `Débordement horizontal largeur ${width}: viewport=${horizontalOverflow.viewportWidth}, scroll=${horizontalOverflow.scrollWidth}, dépassement=${horizontalOverflow.overflow}, éléments=${JSON.stringify(horizontalOverflow.offenders)}`);
     assert.deepEqual(businessRequests, []);
     assert.deepEqual(pageErrors, []);
+    const proposalCount = await results.locator('[data-testid^="takeoff-proposal-"]').count();
     await page.screenshot({ path: join(output, `takeoff-${width}.png`), fullPage: true });
-    checks.push({ width, proposals: await results.locator('[data-testid^="takeoff-proposal-"]').count(), businessRequests: 0, providerCalls: 0 });
+    if (width === 1440) {
+      await page.locator('input[type="file"][multiple]').setInputFiles({
+        name: 'plan-scanne-ocr.pdf',
+        mimeType: 'application/pdf',
+        buffer: await readFile(new URL('../public/plans-takeoff-corpus/plan-scanne.pdf', import.meta.url)),
+      });
+      await page.getByRole('button', { name: /^plan-scanne-ocr\.pdf v1/ }).click();
+      await page.getByRole('heading', { name: 'plan-scanne-ocr.pdf' }).waitFor();
+      await page.getByRole('button', { name: 'Analyser automatiquement' }).click();
+      await page.getByText(/proposition\(s\) à contrôler|Aucune quantité fiable proposée/).waitFor({ timeout: 45_000 });
+      assert(ocrAssetRequests.some((request) => request.endsWith('/worker.min.js')), 'Worker OCR local non chargé.');
+      assert(ocrAssetRequests.some((request) => request.endsWith('/fra.traineddata.gz')), 'Langue OCR locale non chargée.');
+      assert(ocrAssetRequests.some((request) => /\/core\/tesseract-core-.*-lstm\.wasm\.js$/.test(request)), 'Moteur WASM OCR local non chargé.');
+      assert.deepEqual(businessRequests, []);
+      await page.screenshot({ path: join(output, 'takeoff-ocr-1440.png'), fullPage: true });
+    }
+    checks.push({ width, proposals: proposalCount, ocrAssets: ocrAssetRequests.length, businessRequests: 0, providerCalls: 0 });
     await page.close();
   }
   await writeFile(join(output, 'takeoff-browser.json'), JSON.stringify({ checks }, null, 2));

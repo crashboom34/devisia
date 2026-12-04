@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const prerequisites = readFileSync('tests/fixtures/ai-control-center-prerequisites.sql','utf8');
 const foundation = readFileSync('supabase/migrations/20261204120000_plan_measurement_foundation.sql','utf8');
+const reconciliation = readFileSync('supabase/migrations/20261204150000_plan_storage_reconciliation.sql','utf8');
 const limits = readFileSync('supabase/migrations/20261204200000_plan_storage_org_limits.sql','utf8');
 const storageFixture = `
   create schema storage;
@@ -16,12 +17,12 @@ const storageFixture = `
 `;
 
 describe('Plan storage organization limits',()=>{
-  it('serializes admissions per tenant and refuses bytes, quarantine and hourly excess independently',async()=>{
+  it('refuses bytes, quarantine and hourly excess independently per tenant',async()=>{
     const db=new PGlite();
     const owner=randomUUID();
     const orgA=randomUUID(),orgB=randomUUID(),projectA=randomUUID(),projectB=randomUUID();
     try {
-      await db.exec(prerequisites); await db.exec(storageFixture); await db.exec(foundation); await db.exec(limits);
+      await db.exec(prerequisites); await db.exec(storageFixture); await db.exec(foundation); await db.exec(reconciliation); await db.exec(limits);
       await db.query('insert into auth.users(id,email) values ($1,$2)',[owner,'owner@test.invalid']);
       await db.query("insert into organizations(id,name,owner_user_id) values ($1,'A',$3),($2,'B',$3)",[orgA,orgB,owner]);
       await db.query("insert into projects(id,organization_id,user_id,title) values ($1,$2,$5,'A'),($3,$4,$5,'B')",[projectA,orgA,projectB,orgB,owner]);
@@ -50,8 +51,20 @@ describe('Plan storage organization limits',()=>{
       const orgC=randomUUID(),projectC=randomUUID();
       await db.query("insert into organizations(id,name,owner_user_id) values ($1,'C',$2)",[orgC,owner]);
       await db.query("insert into projects(id,organization_id,user_id,title) values ($1,$2,$3,'C')",[projectC,orgC,owner]);
-      await addVersion(orgC,projectC,'validated',1073741824);
+      await addVersion(orgC,projectC,'rejected',1073741824);
+      await db.query("insert into private.plan_storage_purge_receipts(version_id,storage_path,status,reason_code,last_error_code) select id,storage_path,'retry','REJECTED_FILE','STORAGE_DELETE_FAILED' from plan_document_versions where organization_id=$1",[orgC]);
       await expect(addVersion(orgC,projectC,'validated',1)).rejects.toMatchObject({code:'23514',message:'PLAN_STORAGE_ORG_BYTES'});
+      await db.query("update private.plan_storage_purge_receipts set status='purged',last_error_code=null,purged_at=now() where version_id in (select id from plan_document_versions where organization_id=$1)",[orgC]);
+      await expect(addVersion(orgC,projectC,'validated',1)).resolves.toBeDefined();
+
+      const orgD=randomUUID(),projectD=randomUUID();
+      await db.query("insert into organizations(id,name,owner_user_id) values ($1,'D',$2)",[orgD,owner]);
+      await db.query("insert into projects(id,organization_id,user_id,title) values ($1,$2,$3,'D')",[projectD,orgD,owner]);
+      await addVersion(orgD,projectD,'validated',1073741824);
+      await db.query('update plan_document_versions set deleted_at=now() where organization_id=$1',[orgD]);
+      await expect(addVersion(orgD,projectD,'validated',1)).rejects.toMatchObject({code:'23514',message:'PLAN_STORAGE_ORG_BYTES'});
+      await db.query("update private.plan_storage_purge_receipts set status='purged',purged_at=now() where version_id in (select id from plan_document_versions where organization_id=$1)",[orgD]);
+      await expect(addVersion(orgD,projectD,'validated',1)).resolves.toBeDefined();
     } finally { await db.close(); }
-  },30000);
+  },60_000);
 });

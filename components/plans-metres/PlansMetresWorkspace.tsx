@@ -1085,7 +1085,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     && draftPoints.length >= requiredPointCount(tool);
 
   return (
-    <div className="space-y-4" data-testid="plans-workspace">
+    <div className="min-w-0 max-w-full space-y-4" data-testid="plans-workspace">
       {mode === 'demo' && (
         <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">
           Démonstration locale. Les documents restent dans ce navigateur et aucun service IA n’est appelé.
@@ -1104,7 +1104,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardTitle className="text-xl text-white">Plans & métrés</CardTitle>
               <p className="mt-1 text-sm text-slate-400">Mesurez sur le plan, contrôlez la source, puis validez avant le devis.</p>
             </div>
-            <div className="flex items-center gap-2 text-xs text-slate-400">
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-2 text-xs text-slate-400">
               <span className="rounded-full border border-slate-700 px-3 py-1">1 · Documents</span>
               <span className="rounded-full border border-slate-700 px-3 py-1">2 · Mesures</span>
               <span className="rounded-full border border-slate-700 px-3 py-1">3 · Validation</span>
