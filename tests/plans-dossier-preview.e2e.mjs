@@ -47,7 +47,21 @@ try {
     await dossier.getByRole('checkbox', { name: /maison-plain-pied/ }).uncheck();
     await dossier.getByRole('checkbox', { name: /atelier-cote/ }).uncheck();
     await dossier.getByText('Choisir les PDF', { exact: true }).click();
+    const cancellation = page.evaluate(() => new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        const cancel = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === 'Interrompre');
+        if (!cancel) return;
+        observer.disconnect();
+        clearTimeout(deadline);
+        cancel.click();
+        resolve(true);
+      });
+      const deadline = setTimeout(() => { observer.disconnect(); resolve(false); }, 5000);
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    }));
     await dossier.getByRole('button', { name: 'Analyser le dossier', exact: true }).click();
+    assert.equal(await cancellation, true);
+    await dossier.getByRole('button', { name: 'Reprendre le dossier', exact: true }).click();
     await dossier.getByText('4 pages lues · voir par niveau').waitFor({ timeout: 45_000 });
     await dossier.getByText(/est identique à.*SHA-256/).waitFor();
     const conflict = dossier.getByText(/Cotes incompatibles pour/);
@@ -57,7 +71,8 @@ try {
     await results.getByText(/Vérifiez les sources concurrentes/).waitFor();
     assert(await results.getByRole('button', { name: 'Ajouter aux métrés' }).first().isDisabled());
     await dossier.getByText('4 pages lues · voir par niveau').click();
-    await dossier.getByRole('button', { name: /p\. 2 · plan de niveau/i }).click();
+    await dossier.getByText('Revêtements de sol · 1', { exact: true }).click();
+    await dossier.getByRole('button', { name: /Sol · Bureau · 18 m²/ }).click();
     await results.getByText('Sol · Bureau', { exact: true }).waitFor();
     await page.screenshot({ path: resolve(output, `dossier-${width}.png`), fullPage: true });
     const proposal = results.getByTestId(/-bureau-floor$/);
@@ -70,7 +85,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     assert.deepEqual(errors, []);
     assert.deepEqual(foreign, []);
-    receipt.push({ width, pages: 4, exactDuplicate: true, conflictBlocked: true, sourcePage: 2, quantityM2: 18, draft: true, externalRequests: 0 });
+    receipt.push({ width, pages: 4, resumed: true, exactDuplicate: true, conflictBlocked: true, sourcePage: 2, quantityM2: 18, draft: true, externalRequests: 0 });
     await page.close();
   }
 } finally {

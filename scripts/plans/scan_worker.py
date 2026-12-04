@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 MAX_BYTES = 20 * 1024 * 1024
-MAX_ENGINE_SECONDS = 22
+MAX_ENGINE_SECONDS = 45
 SCAN_SLOT = threading.BoundedSemaphore(1)
 
 

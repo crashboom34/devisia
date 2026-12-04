@@ -6,10 +6,13 @@ import {
   currentDossierVersions, readPlanDossier, reconcilePlanDossier, uniquePageFact,
   type DossierDocument, type DossierPage,
 } from '@/lib/plans-metres/dossier';
+import type { TakeoffMeasurement } from '@/lib/plans-metres/takeoff';
+
+const quantityFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 });
 
 interface Props {
   documents: DossierDocument[];
-  onOpen: (page: DossierPage, factId?: string) => void;
+  onOpen: (page: DossierPage, factId?: string, measurementId?: string) => void;
   onReview: (pages: DossierPage[], blockedPages: Set<string>) => void;
 }
 
@@ -30,17 +33,18 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
   const selectedIds = new Set(selected.map(({ versionId }) => versionId));
   const visiblePages = pages.filter(({ document }) => selectedIds.has(document.versionId));
   const { issues, blockedPages } = reconcilePlanDossier(visiblePages.filter(({ key }) => !excludedPages.has(key)));
-  const byLot = new Map<string, Array<{ page: DossierPage; count: number }>>();
+  const byLot = new Map<string, Array<{ page: DossierPage; measurement: TakeoffMeasurement }>>();
   const byLevel = new Map<string, DossierPage[]>();
   for (const page of visiblePages) {
     const level = uniquePageFact(page, 'level') ?? 'Niveau non identifié';
     byLevel.set(level, [...(byLevel.get(level) ?? []), page]);
     if (blockedPages.has(page.key) || excludedPages.has(page.key)) continue;
-    const counts = new Map<string, number>();
-    for (const proposal of page.analysis.measurements) {
-      if (proposal.status === 'proposed') counts.set(proposal.lot, (counts.get(proposal.lot) ?? 0) + 1);
+    for (const measurement of page.analysis.measurements) {
+      if (measurement.status !== 'proposed') continue;
+      const entries = byLot.get(measurement.lot) ?? [];
+      entries.push({ page, measurement });
+      byLot.set(measurement.lot, entries);
     }
-    for (const [lot, count] of Array.from(counts)) byLot.set(lot, [...(byLot.get(lot) ?? []), { page, count }]);
   }
 
   async function run() {
@@ -168,10 +172,16 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
             <summary className="cursor-pointer font-medium text-white">Propositions par lot</summary>
             <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {Array.from(byLot).map(([lot, rows]) => (
-                <div key={lot} className="min-w-0 rounded border border-slate-800 p-2">
-                  <h3 className="font-medium text-white">{lot}</h3>
-                  {rows.map(({ page, count }) => pageLink(page, onOpen, `${count} métré(s)`))}
-                </div>
+                <details key={lot} className="min-w-0 rounded border border-slate-800 p-2">
+                  <summary className="cursor-pointer font-medium text-white">{lot} · {rows.length}</summary>
+                  {rows.map(({ page, measurement }) => (
+                    <button key={measurement.id} type="button" className="block w-full break-words py-1 text-left text-xs"
+                      onClick={() => onOpen(page, undefined, measurement.id)}>
+                      <span className="block text-cyan-100">{measurement.label} · {quantityFormat.format(measurement.quantity)} {measurement.unit}</span>
+                      <span className="text-slate-400">{page.document.name} · v{page.document.version} · p. {page.page}</span>
+                    </button>
+                  ))}
+                </details>
               ))}
             </div>
           </details>}

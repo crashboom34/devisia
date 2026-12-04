@@ -186,7 +186,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string>();
   const [pageTakeoff, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
-  const [dossierSource, setDossierSource] = useState<{ page: DossierPage; factId?: string }>();
+  const [dossierSource, setDossierSource] = useState<{ page: DossierPage; factId?: string; measurementId?: string }>();
   const [dossierBlocked, setDossierBlocked] = useState<Set<string>>(new Set());
   const [takeoffStatus, setTakeoffStatus] = useState<string>();
   const [takeoffProgress, setTakeoffProgress] = useState(0);
@@ -248,8 +248,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     quantity: Math.round(measurement.quantity * 1_000_000) / 1_000_000,
     unit: measurement.unit,
   }));
-  const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === selectedTakeoffId);
-  const activeFactId = selectedTakeoffFactId ?? (!selectedTakeoffId && !pageTakeoff ? openedDossier?.factId : undefined);
+  const activeTakeoffId = selectedTakeoffId ?? (!selectedTakeoffFactId && !pageTakeoff ? openedDossier?.measurementId : undefined);
+  const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === activeTakeoffId);
+  const activeFactId = selectedTakeoffFactId ?? (!activeTakeoffId && !pageTakeoff ? openedDossier?.factId : undefined);
   const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === activeFactId);
   const measurementsByLot = useMemo(() => {
     const groups = new Map<string, WorkspaceMeasurement[]>();
@@ -859,16 +860,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     return measurements.some((measurement) => measurement.assumptions.includes(`Proposition automatique ${proposalId}.`));
   }
 
-  function openDossierPage(sourcePage: DossierPage, factId?: string) {
+  function openDossierPage(sourcePage: DossierPage, factId?: string, measurementId?: string) {
     if (!documents.some(({ versionId, status }) => versionId === sourcePage.document.versionId && status === 'ready')) return;
     if (sourcePage.document.versionId !== selectedDocumentId) pendingDossierPage.current = sourcePage.page;
     setSelectedDocumentId(sourcePage.document.versionId);
     setPage(sourcePage.page);
     setTakeoffAnalysis(undefined);
     setTakeoffPageSize(undefined);
-    setSelectedTakeoffId(undefined);
+    setSelectedTakeoffId(measurementId);
     setSelectedTakeoffFactId(factId);
-    setDossierSource({ page: sourcePage, factId });
+    setDossierSource({ page: sourcePage, factId, measurementId });
     planViewRef.current?.scrollIntoView({ block: 'start' });
   }
 
@@ -1372,7 +1373,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <div className="space-y-2">
                         {(takeoffExpanded ? takeoffAnalysis.measurements : takeoffAnalysis.measurements.slice(0, 8)).map((proposal) => {
                           const added = automaticProposalAlreadyAdded(proposal.id);
-                          const selected = proposal.id === selectedTakeoffId;
+                          const selected = proposal.id === activeTakeoffId;
                           return (
                             <div key={proposal.id} data-testid={`takeoff-proposal-${proposal.id}`} className={cn('rounded-lg border p-2.5', selected ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/50')}>
                               <button type="button" className="w-full text-left" aria-pressed={selected} onClick={() => { setSelectedTakeoffId(proposal.id); setSelectedTakeoffFactId(undefined); }}>
