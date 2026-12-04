@@ -36,6 +36,18 @@ test('analyse, corrige, valide un lot et prépare un brouillon sans réseau mét
   const results = page.getByTestId('takeoff-results');
   await expect(results).toBeVisible();
   await expect(results.getByText('Sol · Séjour')).toBeVisible();
+  const factsDisclosure = results.locator('details').filter({ hasText: 'Cotes et annotations' });
+  await expect(factsDisclosure).not.toHaveAttribute('open', '');
+  await factsDisclosure.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(factsDisclosure).toHaveAttribute('open', '');
+  const writtenWidth = factsDisclosure.getByRole('button', { name: 'Afficher la source de largeur · 5.00 x 4.00 m' });
+  await expect(writtenWidth).toContainText('5 m');
+  await expect(writtenWidth).toContainText('Source : 5.00 x 4.00 m');
+  await writtenWidth.focus();
+  await page.keyboard.press('Enter');
+  await expect(writtenWidth).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('takeoff-fact-source')).toBeVisible();
   const sejourProposal = results.locator('[data-testid^="takeoff-proposal-"]').filter({ hasText: 'Sol · Séjour' });
   await sejourProposal.getByRole('button', { name: 'Ajouter aux métrés' }).click();
   await expect(page.getByText('Proposition ajoutée aux métrés. Contrôlez-la puis validez-la.')).toBeVisible();

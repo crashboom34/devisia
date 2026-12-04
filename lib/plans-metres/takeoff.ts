@@ -27,7 +27,7 @@ export interface TakeoffSource {
 
 export interface TakeoffFact {
   id: string;
-  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension';
+  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension' | 'element';
   label: string;
   value: string | number;
   unit?: string;
@@ -55,7 +55,7 @@ export interface TakeoffMeasurement {
 }
 
 export interface TakeoffMissingData { code: string; message: string; requiredFor: string[] }
-export interface TakeoffContradiction { factIds: string[]; message: string }
+export interface TakeoffContradiction { factIds: string[]; message: string; affectedMeasurementIds?: string[] }
 export interface TakeoffAnalysis {
   facts: TakeoffFact[];
   measurements: TakeoffMeasurement[];
@@ -127,14 +127,22 @@ function explicitMetadata(input: TakeoffInput, analysis: TakeoffAnalysis) {
       const match = run.text.match(pattern);
       if (!match) continue;
       analysis.facts.push({
-        id: safeId(type, input.versionId, input.page, match[1]), type, label, value: match[1].trim(),
+        id: safeId(type, input.versionId, input.page, match[1], run.bounds.x, run.bounds.y), type, label, value: match[1].trim(),
         confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
       });
     }
     const documentType = run.text.match(/\b(plan de niveau|plan de masse|coupe|façade|facade|fondations?)\b/iu)?.[1];
     if (documentType) analysis.facts.push({
-      id: safeId('document', input.versionId, input.page, documentType), type: 'document_type', label: 'Type de document',
+      id: safeId('document', input.versionId, input.page, documentType, run.bounds.x, run.bounds.y), type: 'document_type', label: 'Type de document',
       value: documentType, confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
+    });
+    const elementPattern = /(?:^|[\s|;,:])((?:murs?\s+porteurs?)|cloisons?|cloisonnements?|dalles?|planchers?|toitures?|gaines?(?:\s+techniques?)?|ouvrages?\s+techniques?)(?=$|[\s|;,:])/giu;
+    let element: RegExpExecArray | null;
+    while ((element = elementPattern.exec(run.text)) !== null) analysis.facts.push({
+      id: safeId('element', input.versionId, input.page, element[1], element.index, run.bounds.x, run.bounds.y),
+      type: 'element', label: 'Élément explicitement annoté', value: element[1], confidence: 1, status: 'proposed',
+      source: source(input, run.bounds, run.text),
+      hypotheses: ['Mention littérale du plan. Aucune fonction structurelle, longueur ou quantité n’est inférée.'],
     });
   }
 }
@@ -175,7 +183,7 @@ function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
   });
 }
 
-type OpeningGroup = { doors: number; windows: number; deduction: number; excerpt: string };
+type OpeningGroup = { doors: number; windows: number; deduction: number; excerpt: string; run?: TakeoffTextRun };
 function openingsForRoom(room: string, runs: TakeoffTextRun[]): OpeningGroup {
   const relevant = runs.filter((run) => {
     const target = run.text.match(/^\s*ouvertures\s+([^:;]+)\s*:/iu)?.[1];
@@ -192,7 +200,7 @@ function openingsForRoom(room: string, runs: TakeoffTextRun[]): OpeningGroup {
       deduction += count * Number(match[3].replace(',', '.')) * Number(match[4].replace(',', '.'));
     }
   }
-  return { doors, windows, deduction, excerpt: relevant.map((run) => run.text).join(' | ') };
+  return { doors, windows, deduction, excerpt: relevant.map((run) => run.text).join(' | '), run: relevant[0] };
 }
 
 function heightForRoom(roomRun: TakeoffTextRun, runs: TakeoffTextRun[]): {
@@ -241,20 +249,21 @@ function addRoomMeasurements(input: TakeoffInput, analysis: TakeoffAnalysis, roo
   });
   const openings = openingsForRoom(room, input.textRuns);
   if (openings.doors + openings.windows) {
-    const openingRun = input.textRuns.find((run) => run.text === openings.excerpt) ?? roomRun;
+    const openingRun = openings.run ?? roomRun;
+    const openingSource = source(input, openingRun.bounds, openings.excerpt);
     analysis.facts.push({
       id: `${baseId}-openings`, type: 'opening', label: `Ouvertures · ${room}`,
       value: openings.doors + openings.windows, unit: 'u', confidence: 1, status: 'proposed',
-      source: source(input, openingRun.bounds, openings.excerpt), hypotheses: [],
+      source: openingSource, hypotheses: [],
     });
     if (openings.doors) analysis.measurements.push({
       id: `${baseId}-doors`, lot: 'Menuiseries', label: `Portes · ${room}`, kind: 'count', quantity: openings.doors,
-      unit: 'u', method: 'explicit_dimension', confidence: 1, status: 'proposed', source: roomSource, assumptions: [],
+      unit: 'u', method: 'explicit_dimension', confidence: 1, status: 'proposed', source: openingSource, assumptions: [],
       gross: openings.doors, deductions: 0, net: openings.doors,
     });
     if (openings.windows) analysis.measurements.push({
       id: `${baseId}-windows`, lot: 'Menuiseries', label: `Fenêtres · ${room}`, kind: 'count', quantity: openings.windows,
-      unit: 'u', method: 'explicit_dimension', confidence: 1, status: 'proposed', source: roomSource, assumptions: [],
+      unit: 'u', method: 'explicit_dimension', confidence: 1, status: 'proposed', source: openingSource, assumptions: [],
       gross: openings.windows, deductions: 0, net: openings.windows,
     });
   }
@@ -275,13 +284,18 @@ function addRoomMeasurements(input: TakeoffInput, analysis: TakeoffAnalysis, roo
   });
   const wallGross = round(perimeter * height.value);
   const wallNet = round(wallGross - openings.deduction);
-  analysis.measurements.push({
-    id: `${baseId}-walls`, lot: 'Peinture et revêtements muraux', label: `Surface verticale intérieure · ${room}`,
-    kind: 'area', quantity: wallNet, unit: 'm²', method: 'derived', confidence: openings.deduction ? .92 : .88,
-    status: 'proposed', source: roomSource,
-    assumptions: ['Une face de chaque limite de pièce.', 'Hauteur explicitement inscrite.', openings.deduction ? 'Ouvertures explicitement rattachées à la pièce.' : 'Aucune ouverture déduite.'],
-    gross: wallGross, deductions: round(openings.deduction), net: wallNet,
+  if (wallNet < 0) analysis.contradictions.push({
+    factIds: [`${baseId}-height`, `${baseId}-openings`],
+    affectedMeasurementIds: [`${baseId}-walls`],
+    message: `Les déductions d’ouvertures (${round(openings.deduction)} m²) dépassent la surface verticale brute (${wallGross} m²) de « ${room} » : le métré de paroi est refusé.`,
   });
+  else analysis.measurements.push({
+      id: `${baseId}-walls`, lot: 'Peinture et revêtements muraux', label: `Surface verticale intérieure · ${room}`,
+      kind: 'area', quantity: wallNet, unit: 'm²', method: 'derived', confidence: openings.deduction ? .92 : .88,
+      status: 'proposed', source: roomSource,
+      assumptions: ['Une face de chaque limite de pièce.', 'Hauteur explicitement inscrite.', openings.deduction ? 'Ouvertures explicitement rattachées à la pièce.' : 'Aucune ouverture déduite.'],
+      gross: wallGross, deductions: round(openings.deduction), net: wallNet,
+    });
   analysis.measurements.push({
     id: `${baseId}-volume`, lot: 'Données géométriques', label: `Volume intérieur · ${room}`, kind: 'volume',
     quantity: round(area * height.value), unit: 'm³', method: 'derived', confidence: .95, status: 'proposed', source: roomSource,
@@ -295,7 +309,7 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
   explicitDimensions(input, analysis);
   const scales = findScales(input.textRuns);
   for (const scale of scales) analysis.facts.push({
-    id: safeId('scale', input.versionId, input.page, scale.denominator, scale.run.bounds.x), type: 'scale', label: 'Échelle proposée',
+    id: safeId('scale', input.versionId, input.page, scale.denominator, scale.run.bounds.x, scale.run.bounds.y), type: 'scale', label: 'Échelle proposée',
     value: `1:${scale.denominator}`, confidence: 1, status: 'proposed', source: source(input, scale.run.bounds, scale.run.text, scale),
     hypotheses: ['Échelle lue dans le cartouche ou la zone du dessin. Validation requise avant usage contractuel.'],
   });
@@ -329,7 +343,10 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
     addRoomMeasurements(input, analysis, roomRun, enclosing, scale);
   }
   if (analysis.contradictions.length) {
-    analysis.measurements = analysis.measurements.map((measurement) => ({ ...measurement, status: 'blocked' }));
+    const pageBlocking = analysis.contradictions.some((contradiction) => contradiction.affectedMeasurementIds === undefined);
+    const affected = new Set(analysis.contradictions.flatMap((contradiction) => contradiction.affectedMeasurementIds ?? []));
+    analysis.measurements = analysis.measurements.map((measurement) =>
+      pageBlocking || affected.has(measurement.id) ? { ...measurement, status: 'blocked' } : measurement);
   }
   return analysis;
 }

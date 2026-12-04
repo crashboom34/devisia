@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { analyzePlanTakeoff, extractPdfTakeoffInput } from '@/lib/plans-metres/takeoff';
+import { analyzePlanTakeoff, extractPdfTakeoffInput, type TakeoffInput } from '@/lib/plans-metres/takeoff';
 
 const root = new URL('../public/plans-takeoff-corpus/', import.meta.url);
 const read = async (name: string) => new Uint8Array(await readFile(new URL(name, root)));
@@ -9,6 +9,11 @@ const analyze = async (name: string, page = 1) => analyzePlanTakeoff(await extra
 ));
 const quantities = (result: Awaited<ReturnType<typeof analyze>>, label: RegExp) =>
   result.measurements.filter((measurement) => label.test(measurement.label)).map((measurement) => measurement.quantity);
+const syntheticInput = (textRuns: TakeoffInput['textRuns']): TakeoffInput => ({
+  documentId: 'synthetic-document', versionId: 'synthetic-version', page: 1,
+  pageSize: { width: 1000, height: 1000, unit: 'pt' }, textRuns,
+  vectorPaths: [{ bounds: { x: .1, y: .1, width: .226771654, height: .17007874 }, closed: true }],
+});
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -120,5 +125,64 @@ describe('intelligent plan takeoff', () => {
     expect(quantities(noHeight, /^Fenêtres/)).toEqual([2]);
     expect(noHeight.measurements.some((item) => item.kind === 'volume' || item.label.startsWith('Surface verticale'))).toBe(false);
     expect(noHeight.missingData.some((item) => item.code.startsWith('height:'))).toBe(true);
+  });
+
+  it('refuses a negative wall surface while preserving independent quantities and annotation provenance', async () => {
+    const openingBounds = { x: .7, y: .6, width: .25, height: .02 };
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: 'Echelle 1:50', bounds: { x: .05, y: .05, width: .1, height: .02 } },
+      { text: 'Salon', bounds: { x: .18, y: .17, width: .05, height: .02 } },
+      { text: 'HSP : 0,50 m', bounds: { x: .7, y: .55, width: .1, height: .02 } },
+      { text: 'Ouvertures Salon: 2 portes 2,00 x 2,00 m', bounds: openingBounds },
+    ]));
+    expect(result.measurements.some((item) => item.label.startsWith('Surface verticale'))).toBe(false);
+    expect(result.measurements.find((item) => item.label === 'Portes · Salon')).toMatchObject({
+      quantity: 2, status: 'proposed', source: { bounds: openingBounds, excerpt: 'Ouvertures Salon: 2 portes 2,00 x 2,00 m' },
+    });
+    expect(result.measurements.filter((item) => !item.label.startsWith('Surface verticale')).every((item) => item.status === 'proposed')).toBe(true);
+    expect(result.contradictions).toContainEqual(expect.objectContaining({
+      affectedMeasurementIds: ['synthetic-version-1-salon-walls'],
+      message: expect.stringMatching(/déductions.+surface verticale brute/iu),
+    }));
+  });
+
+  it('preserves literal building-element annotations without inferring structure or dimensions', async () => {
+    const annotation = 'Mur porteur existant | Cloison 72/48 | Dalle BA | Plancher bois | Toiture zinc | Gaine technique GT-01 | Ouvrage technique CTA';
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: annotation, bounds: { x: .1, y: .1, width: .8, height: .03 } },
+      { text: 'Mur existant sans qualification', bounds: { x: .1, y: .2, width: .3, height: .03 } },
+    ]));
+    const elements = result.facts.filter((fact) => fact.type === 'element');
+    expect(elements.map((fact) => fact.value)).toEqual([
+      'Mur porteur', 'Cloison', 'Dalle', 'Plancher', 'Toiture', 'Gaine technique', 'Ouvrage technique',
+    ]);
+    expect(elements.every((fact) => fact.source.excerpt === annotation && fact.hypotheses.some((value) => /aucune fonction structurelle/iu.test(value)))).toBe(true);
+    expect(result.measurements).toHaveLength(0);
+  });
+
+  it('keeps element and repeated-cartouche fact identifiers unique by source zone', async () => {
+    const pluralAnnotation = 'Murs porteurs | Cloisons | Dalles | Planchers | Toitures | Gaines techniques | Ouvrages techniques';
+    const cartouche = 'TYPE : PLAN DE NIVEAU | PLAN N° A-100 | REVISION A | NIVEAU : RDC | UNITE : m';
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: pluralAnnotation, bounds: { x: .1, y: .25, width: .8, height: .03 } },
+      { text: 'Dalle zone A', bounds: { x: .1, y: .35, width: .2, height: .03 } },
+      { text: 'Dalle zone B', bounds: { x: .6, y: .35, width: .2, height: .03 } },
+      { text: cartouche, bounds: { x: .05, y: .02, width: .7, height: .03 } },
+      { text: cartouche, bounds: { x: .05, y: .82, width: .7, height: .03 } },
+      { text: 'Echelle 1:50', bounds: { x: .8, y: .02, width: .1, height: .03 } },
+      { text: 'Echelle 1:50', bounds: { x: .8, y: .82, width: .1, height: .03 } },
+    ]));
+    const elements = result.facts.filter((fact) => fact.type === 'element');
+    expect(elements.map((fact) => fact.value)).toEqual(expect.arrayContaining([
+      'Murs porteurs', 'Cloisons', 'Dalles', 'Planchers', 'Toitures', 'Gaines techniques', 'Ouvrages techniques',
+    ]));
+    const repeatedDalles = elements.filter((fact) => fact.value === 'Dalle');
+    expect(repeatedDalles).toHaveLength(2);
+    expect(new Set(repeatedDalles.map((fact) => fact.id)).size).toBe(2);
+    for (const type of ['document_type', 'plan_number', 'revision', 'level', 'unit', 'scale'] as const) {
+      const facts = result.facts.filter((fact) => fact.type === type);
+      expect(facts).toHaveLength(2);
+      expect(new Set(facts.map((fact) => fact.id)).size).toBe(2);
+    }
   });
 });

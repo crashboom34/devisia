@@ -47,6 +47,7 @@ import {
   analyzePlanTakeoff,
   extractPdfTakeoffInput,
   type TakeoffAnalysis,
+  type TakeoffFact,
   type TakeoffInput,
   type TakeoffMeasurement,
   type TakeoffPageSize,
@@ -187,6 +188,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [takeoffAnalyzing, setTakeoffAnalyzing] = useState(false);
   const [takeoffExpanded, setTakeoffExpanded] = useState(false);
   const [selectedTakeoffId, setSelectedTakeoffId] = useState<string>();
+  const [selectedTakeoffFactId, setSelectedTakeoffFactId] = useState<string>();
   const [takeoffPageSize, setTakeoffPageSize] = useState<TakeoffPageSize>();
   const [visualAnalysis, setVisualAnalysis] = useState<VisualPlanAnalysis>();
   const [visualAnalysisError, setVisualAnalysisError] = useState<string>();
@@ -235,6 +237,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     unit: measurement.unit,
   }));
   const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === selectedTakeoffId);
+  const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === selectedTakeoffFactId);
   const measurementsByLot = useMemo(() => {
     const groups = new Map<string, WorkspaceMeasurement[]>();
     for (const measurement of measurements) {
@@ -408,6 +411,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setTakeoffAnalyzing(false);
     setTakeoffExpanded(false);
     setSelectedTakeoffId(undefined);
+    setSelectedTakeoffFactId(undefined);
     setTakeoffPageSize(undefined);
     setVisualAnalysis(undefined);
     setVisualAnalysisError(undefined);
@@ -427,6 +431,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setTakeoffAnalyzing(false);
     setTakeoffExpanded(false);
     setSelectedTakeoffId(undefined);
+    setSelectedTakeoffFactId(undefined);
     setTakeoffPageSize(undefined);
     setVisualAnalysis(undefined);
     setVisualAnalysisError(undefined);
@@ -772,6 +777,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     takeoffRequestRef.current = requestId;
     setTakeoffAnalysis(undefined);
     setSelectedTakeoffId(undefined);
+    setSelectedTakeoffFactId(undefined);
     setTakeoffProgress(0);
     setTakeoffAnalyzing(true);
     setTakeoffStatus(selectedFile.type === 'application/pdf' ? 'Lecture de la structure du PDF…' : 'Lecture OCR locale de la page…');
@@ -1216,6 +1222,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
                     ))}
                     {selectedTakeoff && <TakeoffShape measurement={selectedTakeoff} />}
+                    {selectedTakeoffFact && <TakeoffFactShape fact={selectedTakeoffFact} />}
                     {visualAnalysis?.observations.map((observation, index) => {
                       const [x0, y0, x1, y1] = observation.zone;
                       return <rect key={`${observation.kind}-${index}`} x={x0 * 1000} y={y0 * 1000} width={Math.max(4, (x1 - x0) * 1000)} height={Math.max(4, (y1 - y0) * 1000)} fill="rgba(168,85,247,.12)" stroke="#c084fc" strokeWidth="5" strokeDasharray="12 8" />;
@@ -1278,6 +1285,43 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <Badge variant="outline" className="border-cyan-500/30 text-cyan-200">{takeoffAnalysis.measurements.length} proposition(s)</Badge>
                       <Badge variant="outline" className="border-amber-500/30 text-amber-200">{takeoffAnalysis.missingData.length} donnée(s) manquante(s)</Badge>
                     </div>
+                    {takeoffAnalysis.facts.length > 0 && (
+                      <details className="group rounded-lg border border-slate-800 bg-slate-950/50">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs font-medium text-slate-200 outline-none transition hover:bg-slate-900 focus-visible:ring-2 focus-visible:ring-cyan-400">
+                          <span>Cotes et annotations</span>
+                          <span className="flex shrink-0 items-center gap-1 text-[11px] font-normal text-slate-500">
+                            {takeoffAnalysis.facts.length} source(s)
+                            <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+                          </span>
+                        </summary>
+                        <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-slate-800 p-2" aria-label="Cotes et annotations détectées">
+                          {takeoffAnalysis.facts.map((fact) => {
+                            const selected = fact.id === selectedTakeoffFactId;
+                            return (
+                              <li key={fact.id}>
+                                <button
+                                  type="button"
+                                  className={cn('w-full rounded-md border px-2.5 py-2 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-cyan-400', selected ? 'border-violet-400 bg-violet-500/10' : 'border-transparent hover:border-slate-700 hover:bg-slate-900')}
+                                  aria-label={`Afficher la source de ${fact.label}`}
+                                  aria-pressed={selected}
+                                  data-testid={`takeoff-fact-${fact.id}`}
+                                  onClick={() => {
+                                    setSelectedTakeoffFactId(fact.id);
+                                    setSelectedTakeoffId(undefined);
+                                  }}
+                                >
+                                  <span className="flex items-start justify-between gap-3">
+                                    <span className="min-w-0 text-xs font-medium text-slate-100">{fact.label}</span>
+                                    <strong className="shrink-0 text-xs text-violet-200">{takeoffFactValueLabel(fact)}</strong>
+                                  </span>
+                                  {fact.source.excerpt && <span className="mt-1 block break-words text-[11px] text-slate-500">Source : {fact.source.excerpt}</span>}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </details>
+                    )}
                     {takeoffAnalysis.contradictions.map((contradiction, index) => (
                       <p key={`contradiction-${index}`} className="rounded border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200"><strong>Bloqué :</strong> {contradiction.message}</p>
                     ))}
@@ -1291,7 +1335,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                           const selected = proposal.id === selectedTakeoffId;
                           return (
                             <div key={proposal.id} data-testid={`takeoff-proposal-${proposal.id}`} className={cn('rounded-lg border p-2.5', selected ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/50')}>
-                              <button type="button" className="w-full text-left" aria-pressed={selected} onClick={() => setSelectedTakeoffId(proposal.id)}>
+                              <button type="button" className="w-full text-left" aria-pressed={selected} onClick={() => { setSelectedTakeoffId(proposal.id); setSelectedTakeoffFactId(undefined); }}>
                                 <span className="flex items-start justify-between gap-2">
                                   <span className="min-w-0"><span className="block text-xs font-medium text-white">{proposal.label}</span><span className="block text-[11px] text-slate-400">{proposal.lot} · {takeoffMethodLabel(proposal.method)} · confiance {Math.round(proposal.confidence * 100)} %</span></span>
                                   <strong className="shrink-0 text-xs text-cyan-200">{quantityLabel(proposal.quantity, proposal.unit)}</strong>
@@ -1449,6 +1493,20 @@ function TakeoffShape({ measurement }: { measurement: TakeoffMeasurement }) {
     return <>{points.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="18" fill="rgba(34,211,238,.35)" stroke="#22d3ee" strokeWidth="6" />)}</>;
   }
   return <polygon points={rendered} fill="rgba(34,211,238,.14)" stroke="#22d3ee" strokeWidth="7" strokeDasharray="15 9" />;
+}
+
+function TakeoffFactShape({ fact }: { fact: TakeoffFact }) {
+  const points = fact.source.normalizedPoints;
+  if (!points.length) return null;
+  const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
+  return <polygon data-testid="takeoff-fact-source" points={rendered} fill="rgba(167,139,250,.2)" stroke="#a78bfa" strokeWidth="8" strokeDasharray="12 8" />;
+}
+
+function takeoffFactValueLabel(fact: TakeoffFact) {
+  const value = typeof fact.value === 'number'
+    ? fact.value.toLocaleString('fr-FR', { maximumFractionDigits: 3 })
+    : fact.value;
+  return fact.unit ? `${value} ${fact.unit}` : value;
 }
 
 function takeoffMethodLabel(method: TakeoffMeasurement['method']) {
