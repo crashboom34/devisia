@@ -115,8 +115,15 @@ describe('Plan storage orphan reconciliation', () => {
       await seedPurgedReceipt(db, recent.version, recent.storagePath, 'REJECTED_FILE');
       await seedCatalogObject(db, 'project-plans', recent.storagePath, { size: 1600 });
 
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
+      await db.exec('set role authenticated');
+      await expect(db.query("select count_stale_plan_storage(now()-interval '135 minutes')"))
+        .rejects.toMatchObject({ code: '42501' });
+      await db.exec('reset role');
       await db.query("select set_config('request.jwt.claim.role','service_role',false)");
       await db.exec('set role service_role');
+      await expect(db.query("select count_stale_plan_storage(now()-interval '2 hours')"))
+        .rejects.toMatchObject({ code: '22023' });
       expect((await db.query<{ count: number }>("select count_stale_plan_storage(now()-interval '135 minutes') count")).rows[0]).toEqual({ count: 2 });
 
       const firstClaim = (await db.query<{ receipt_id: string; version_id: string }>(

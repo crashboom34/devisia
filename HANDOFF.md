@@ -8,6 +8,10 @@ La PR #33 est en production sur `devisia.vercel.app`. Le commit servi est `0a571
 
 La [PR #34](https://github.com/crashboom34/devisia/pull/34) incorpore ce nouveau main. Le module reste candidat. Les migrations locales de réconciliation du stockage, des capacités et du préchiffrage sont propres à ce lot. Les propositions automatiques conservent leurs sources, nécessitent une validation professionnelle et alimentent un nouveau brouillon. Cinq lectures réelles de documents synthétiques ont consommé 0,028841 USD au tarif standard. Le protocole, les exemples de coûts et les limites sont décrits dans le [contrat V1.3.1](docs/ai/PLANS-METRES-V131.md). La recette détaillée se trouve dans `D:/Devisia-v131-preuves/ALL_IN_ONE.md`.
 
+La qualification isolée a exercé deux entreprises avec Auth, PostgreSQL 17.6, Storage et Edge Runtime. Un métré géométrique de 20 m² validé par le membre a créé un brouillon inactif avec 25 m² à approvisionner et 8 heures de pose selon ses hypothèses. L’autre entreprise n’a obtenu aucun aperçu. Une seule des deux demandes simultanées a obtenu la dernière place en quarantaine. La purge a traité quatre imports abandonnés et la suppression d’un document libre a invalidé son ancienne URL. La migration isolée `20261204210000` reprend aussi un reçu de purge si le chemin exact de l’objet subsiste au catalogue.
+
+Le corpus synthétique comprend 12 PDF, 17 pages et 73 résultats de référence concordants. ClamAV a analysé les 12 PDF sans détection. Avant une ouverture commerciale, restent à qualifier le traitement antivirus dans le service d’import, l’effacement d’une source liée à un devis, l’exploitation de la purge planifiée, la précision sur plans réels et le taux de correction professionnelle. La PR brouillon conserve le lien vers la Preview du candidat et sa CI.
+
 Les sections suivantes conservent les étapes de qualification antérieures.
 
 ## V1.2 — parcours chantier et devis, candidat du 4 décembre 2026
