@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswers, buildRefinedDescription, fallbackQuestions, normalizeQuestions, type RefinementState } from '../supabase/functions/_shared/btp-refinement';
+import { applyAnswers, buildRefinedDescription, fallbackQuestions, normalizeQuestions, reviseAnswers, type RefinementState } from '../supabase/functions/_shared/btp-refinement';
 
 const state = (): RefinementState => ({
   project_id: 'project', version: 1, status: 'REFINEMENT', facts: [],
@@ -39,5 +39,19 @@ describe('project refinement contract', () => {
     const initial = state();
     const next = fallbackQuestions('Toiture terrasse avec poteaux et façade', initial.questions);
     expect(next.some(q => initial.questions.some(old => old.id === q.id))).toBe(false);
+  });
+
+  it('revises a confirmed answer without retaining the obsolete current fact', () => {
+    const initial = state();
+    const answered = applyAnswers(initial, [{ id: initial.questions[0].id, value: 'Appuis sur la dalle existante' }]);
+    const revised = reviseAnswers(answered, [{ id: initial.questions[0].id, value: 'Deux fondations ponctuelles à créer' }]);
+
+    expect(revised.version).toBe(answered.version + 1);
+    expect(revised.questions[0].answer).toBe('Deux fondations ponctuelles à créer');
+    expect(revised.facts.filter((fact) => fact.key === initial.questions[0].id)).toEqual([
+      expect.objectContaining({ value: 'Deux fondations ponctuelles à créer', revision: revised.version }),
+    ]);
+    expect(buildRefinedDescription('Toiture existante', revised)).not.toContain('Appuis sur la dalle existante');
+    expect(answered.questions[0].answer).toBe('Appuis sur la dalle existante');
   });
 });

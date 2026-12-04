@@ -1,6 +1,18 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **3 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## V1.2 — parcours chantier et devis, candidat du 4 décembre 2026
+
+Le lot B se relit au-dessus de la branche du lot A et de la fusion de la PR #32 sur `main`. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
+
+Le tableau conserve maintenant l’intégralité des intitulés et descriptions, y compris en édition multiligne auto-ajustable. Les données restent séparées. La même information est conservée dans l’aperçu client et le PDF. Les tests couvrent des intitulés de 50, 150 et 500 caractères. Le 4 décembre, TypeScript, le lint ciblé, le build Next.js et les 337 tests applicatifs passent. La suite complète a été rejouée en série après sept expirations liées à la concurrence locale.
+
+La migration candidate `20261203143000_organization_quote_document_settings.sql` ajoute les réglages documentaires, les champs de devis et leur conservation à l’acceptation. Elle est validée sur une restauration PostgreSQL 17 du profil de production à 47 migrations. La sortie contient 48 migrations, les 4 devis acceptés et les 2 834 lignes publiques hors nouveaux champs restent identiques, les 13 nouvelles colonnes sont nulles sur l’historique, et les contrôles RLS, instantané, acceptation et immutabilité passent. Reçu privé : `D:/Devisia-finalisation-preuves/restauration/migration-qualification.json`. Son application en production reste soumise à un accord distinct. Le plan de livraison ciblé est dans [DEVISIA_V1_2_RELEASE.md](docs/operations/DEVISIA_V1_2_RELEASE.md).
+
+L’inventaire Supabase en lecture seule montre que `refine-project` est encore en production en v10 avec 11 fichiers, sans le contrat `body.corrections` ni `reviseAnswers`. La PR #33 modifie uniquement cette fonction Edge et `_shared/btp-refinement.ts` dans sa fermeture de dépendances ; elle exige donc une publication ciblée de `refine-project` avant le frontend, après autorisation de production explicite. Le paquet v10 de repli est archivé dans `D:/Devisia-v12-ouverture/edge/postdeploy/` : empreinte eszip compressée `8a1db430bf726034fe7728adf577b3bc8e3a1b2f008d4457384a4f8e4cb8f79e`, SHA-256 brut `185e816e58c98c97e6753ecaf1228a2e1c26db2a464d49d0e4fc67f629e84d0c`. Le paquet v9 du répertoire parent n’est pas le repli attendu.
+
+La correction a été rejouée le 4 décembre sur le véritable handler Deno avec Supabase simulé et réseau limité à la boucle locale : HTTP 200, version 7 → 8, fait obsolète retiré, puis rejeu périmé refusé en HTTP 409. Une seule sauvegarde, zéro appel fournisseur et zéro requête inattendue sont observés. Reçu : `D:/Devisia-v12-preuves/refine-handler/handler-qualification.json`. Aucun runtime ou déploiement de production n’a été appelé.
 
 ## V1.3 · Plans & Métrés · candidat isolé du 4 décembre
 
@@ -18,7 +30,7 @@ Une seule génération synthétique en production a utilisé GPT-6.2 Sol via Ope
 
 La [PR 32](https://github.com/crashboom34/devisia/pull/32) livre les messages d’erreur et la protection des nouvelles tentatives. Les trois sources Edge du lot sont en production aux versions 45 pour la génération, 10 pour l’affinage et 15 pour la régénération. La version 8 du proxy reste neutralisée. Les trois paquets précédents ont été récupérés. Une sauvegarde chiffrée locale couvre le profil à 47 migrations.
 
-Le rapport opérateur `D:/Devisia-v12-ouverture/ALL_IN_ONE.md` rassemble le SHA réellement servi, les résultats des 30 premières minutes, le contrôle du prochain jour ouvré et les reçus de retour arrière. La [PR 33](https://github.com/crashboom34/devisia/pull/33) et sa [démonstration synthétique](https://devisia-rhoq56iqw-alexs-projects-8cfc52b5.vercel.app/demonstration.html) attendent la validation visuelle du propriétaire.
+Le rapport opérateur `D:/Devisia-v12-ouverture/ALL_IN_ONE.md` rassemble le SHA réellement servi, les résultats des 30 premières minutes, le contrôle du prochain jour ouvré et les reçus de retour arrière. La [PR 33](https://github.com/crashboom34/devisia/pull/33) et sa [démonstration synthétique actuelle](https://devisia-fxma88lkv-alexs-projects-8cfc52b5.vercel.app/demonstration.html) attendent la validation visuelle du propriétaire. L’ancienne URL `devisia-rhoq56iqw-…` est historique.
 
 ## V1.2 — admission et erreurs IA, 3 décembre 2026
 

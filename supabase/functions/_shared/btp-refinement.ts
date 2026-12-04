@@ -107,6 +107,42 @@ export function applyAnswers(state: RefinementState, answers: AnswerInput[]): Re
   return { ...state, version: state.version + 1, status: 'REFINEMENT', facts, questions };
 }
 
+export function reviseAnswers(state: RefinementState, corrections: AnswerInput[]): RefinementState {
+  if (!Array.isArray(corrections) || corrections.length === 0 || corrections.length > 3) {
+    throw new Error('Corrigez une à trois réponses.');
+  }
+  const answered = new Map(state.questions.filter((q) => q.status === 'ANSWERED').map((q) => [q.id, q]));
+  const seen = new Set<string>();
+  const questions = state.questions.map((question) => ({ ...question }));
+  const correctedIds = new Set<string>();
+  for (const correction of corrections) {
+    if (!correction || !answered.has(correction.id) || seen.has(correction.id) || typeof correction.value !== 'string') {
+      throw new Error('Réponse inconnue ou encore ouverte. Actualisez le dossier.');
+    }
+    const value = correction.value.trim();
+    if (!value || value.length > 2000) throw new Error('Réponse vide ou trop longue.');
+    seen.add(correction.id);
+    correctedIds.add(correction.id);
+    const question = questions.find((candidate) => candidate.id === correction.id)!;
+    question.answer = value;
+  }
+  const revision = state.version + 1;
+  const facts = state.facts.filter((fact) => !correctedIds.has(fact.key));
+  for (const correction of corrections) {
+    const value = correction.value.trim();
+    const unknown = /^(je ne sais pas|je ne sais pas encore|inconnu|à vérifier|a verifier)$/i.test(value);
+    facts.push({
+      key: correction.id,
+      value,
+      status: unknown ? 'MISSING' : 'KNOWN',
+      scope: 'UNDECIDED',
+      source: 'user',
+      revision,
+    });
+  }
+  return { ...state, version: revision, status: 'REFINEMENT', facts, questions };
+}
+
 export function fallbackQuestions(brief: string, previous: RefinementQuestion[]): RefinementQuestion[] {
   const text = brief.toLocaleLowerCase('fr-FR');
   const candidates: Omit<RefinementQuestion, 'status'>[] = [];

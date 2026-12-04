@@ -188,6 +188,7 @@ export function calculateTotalMargin(categories: EstimateCategory[]): Margin | n
 
 /** Formats a monetary amount as French-locale EUR, e.g. "1 234,50 €". */
 export function formatCurrencyEUR(amount: number): string {
+  if (!Number.isFinite(amount)) return 'Montant à vérifier';
   return new Intl.NumberFormat('fr-FR', {
     style: 'currency',
     currency: 'EUR',

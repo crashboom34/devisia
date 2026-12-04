@@ -35,7 +35,7 @@ export function PageHeader({ title, subtitle, breadcrumbs, actions, showBackButt
                   {crumb.label}
                 </Link>
               ) : (
-                <span className="text-slate-500">{crumb.label}</span>
+                <span className="text-slate-400">{crumb.label}</span>
               )}
               {index < breadcrumbs.length - 1 && (
                 <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
@@ -52,6 +52,7 @@ export function PageHeader({ title, subtitle, breadcrumbs, actions, showBackButt
               variant="ghost"
               size="icon"
               onClick={handleBack}
+              aria-label="Revenir à la page précédente"
               className="mt-0.5 h-8 w-8 text-slate-400 hover:text-white shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />

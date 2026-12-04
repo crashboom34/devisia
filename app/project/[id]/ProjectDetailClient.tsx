@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, Ruler } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, MoreHorizontal, Ruler } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,6 +32,13 @@ import dynamic from 'next/dynamic';
 import { supabase } from '@/lib/supabase';
 import UserMenu from '@/components/UserMenu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { toast } from 'sonner';
 import ProjectRefinement from '@/components/ProjectRefinement';
@@ -63,7 +70,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   const { user, loading: authLoading } = useAuthGuard();
   const [project, setProject] = useState<Project | null>(null);
   const [estimates, setEstimates] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState(focusedQuoteId ? 'devis' : 'cadrage');
+  const [activeTab, setActiveTab] = useState(focusedQuoteId ? 'devis' : 'infos');
   const [refinementVersion, setRefinementVersion] = useState<number | undefined>();
   const onRefinementChanged = useCallback((version: number) => setRefinementVersion(version), []);
   const [loading, setLoading] = useState(true);
@@ -133,16 +140,21 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
     }
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string | null | undefined) => {
     switch (status) {
       case 'draft':
         return <Badge variant="outline" className="bg-gray-100 text-gray-900">Brouillon</Badge>;
       case 'processing':
+      case 'in_progress':
         return <Badge variant="outline" className="bg-blue-100 text-blue-700">En cours</Badge>;
+      case 'active':
+        return <Badge variant="outline" className="bg-cyan-100 text-cyan-800">Actif</Badge>;
       case 'completed':
         return <Badge variant="outline" className="bg-green-100 text-green-700">Terminé</Badge>;
+      case 'archived':
+        return <Badge variant="outline" className="bg-slate-100 text-slate-700">Archivé</Badge>;
       default:
-        return null;
+        return <Badge variant="outline" className="bg-gray-100 text-gray-700">Statut à préciser</Badge>;
     }
   };
 
@@ -187,7 +199,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   const expandedIds = expandedEstimates ?? new Set(
     estimates.filter((estimate) => ['eco', 'standard'].includes(estimate.scenario_type)).map((estimate) => estimate.id),
   );
-  const allExpanded = estimates.length > 0 && estimates.every((estimate) => expandedIds.has(estimate.id));
+  const commercialEstimates = estimates.filter((estimate) => estimate.estimate_kind !== 'preliminary');
+  const visibleEstimates = activeTab === 'devis' ? commercialEstimates : estimates;
+  const allExpanded = visibleEstimates.length > 0 && visibleEstimates.every((estimate) => expandedIds.has(estimate.id));
 
   const toggleEstimate = (id: string) => {
     const next = new Set(expandedIds);
@@ -293,11 +307,11 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
       <header className="bg-brand-darkCard border-b border-gray-800 sticky top-0 z-10 shadow-lg">
         <div className="container mx-auto px-3 sm:px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-            <Link href="/dashboard">
-              <Button variant="ghost" size="icon" className="h-8 w-8 sm:h-10 sm:w-10 flex-shrink-0 text-gray-300 hover:text-white hover:bg-brand-darkLight">
+            <Button asChild variant="ghost" size="icon" className="h-11 w-11 flex-shrink-0 text-gray-300 hover:text-white hover:bg-brand-darkLight">
+              <Link href="/dashboard" aria-label="Retour au tableau de bord">
                 <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
-              </Button>
-            </Link>
+              </Link>
+            </Button>
             <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               <div className="p-1.5 rounded-lg bg-brand-green">
                 <FileText className="h-5 w-5 sm:h-6 sm:w-6 text-white flex-shrink-0" />
@@ -309,41 +323,68 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
         </div>
       </header>
 
-      <main className="container mx-auto px-3 sm:px-4 py-4 sm:py-8 max-w-6xl">
-        <div className="mb-6 sm:mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 sm:mb-4 gap-2">
-            <h1 className="text-xl sm:text-3xl font-bold text-white break-words">{project.title}</h1>
-            {getStatusBadge(project.status)}
+      <main className="container mx-auto max-w-7xl px-3 py-5 sm:px-6 sm:py-8">
+        <div className="mb-6 rounded-2xl bg-brand-darkCard/60 p-4 ring-1 ring-white/5 sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {getStatusBadge(project.status)}
+                {project.work_type && <span className="text-xs font-medium text-gray-400">{project.work_type}</span>}
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">{project.title}</h1>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button type="button" variant="ghost" onClick={() => setActiveTab('photos')} aria-label="Photos du chantier" aria-pressed={activeTab === 'photos'} className={`min-h-[44px] min-w-[44px] px-3 text-gray-300 hover:bg-brand-darkLight hover:text-white ${activeTab === 'photos' ? 'bg-brand-darkLight text-white' : ''}`}><Camera className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Photos</span></Button>
+              <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Actions du chantier" className="min-h-[44px] min-w-[44px] shrink-0 text-gray-300 hover:bg-brand-darkLight hover:text-white"><MoreHorizontal className="h-5 w-5" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={handleEditProject}><Pencil className="mr-2 h-4 w-4" />Modifier le chantier</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-red-500 focus:text-red-400" onClick={() => setShowDeleteDialog(true)} disabled={estimates.some((estimate) => estimate.quote_status === 'accepted')}><Trash2 className="mr-2 h-4 w-4" />Supprimer le chantier</DropdownMenuItem>
+              </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
-          <p className="text-sm sm:text-base text-gray-400">
+          <p className="mt-3 text-sm text-gray-400">
             Créé le {new Date(project.created_at).toLocaleDateString('fr-FR', {
               day: 'numeric',
               month: 'long',
               year: 'numeric',
             })}
           </p>
+          {estimates.some((estimate) => estimate.quote_status === 'accepted') && <p className="mt-3 text-xs text-amber-300">Ce chantier est conservé car il contient un devis accepté.</p>}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-          <div className="lg:col-span-2 space-y-4 sm:space-y-6">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-              <TabsList className={cn('grid w-full bg-brand-darkCard border-gray-800', plansEnabled ? 'grid-cols-5' : 'grid-cols-4')}>
-                <TabsTrigger value="cadrage" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">
-                  <ClipboardList className="hidden h-4 w-4 mr-2 sm:inline" />Affiner
-                </TabsTrigger>
-                <TabsTrigger value="infos" className="data-[state=active]:bg-brand-green data-[state=active]:text-white">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="space-y-4 sm:space-y-6">
+            <Tabs value={activeTab} onValueChange={(value) => {
+              setActiveTab(value);
+              if (value === 'devis') {
+                const targetId = commercialEstimates.some((estimate) => estimate.id === focusedQuoteId)
+                  ? focusedQuoteId
+                  : commercialEstimates[0]?.id;
+                if (targetId) setExpandedEstimates(new Set([targetId]));
+              }
+            }} className="w-full">
+              <TabsList className={cn("grid h-auto w-full rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5", plansEnabled ? "grid-cols-5" : "grid-cols-4")}>
+                <TabsTrigger value="infos" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
-                  Infos
+                  Description
                 </TabsTrigger>
-                <TabsTrigger value="devis" className="data-[state=active]:bg-brand-green data-[state=active]:text-white">
+                <TabsTrigger value="cadrage" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                  <ClipboardList className="hidden h-4 w-4 mr-2 sm:inline" />Affinage
+                </TabsTrigger>
+                <TabsTrigger value="chiffrage" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <Sparkles className="hidden h-4 w-4 mr-2 sm:inline" />
-                  Chiffrages
+                  Chiffrage
                 </TabsTrigger>
-                <TabsTrigger value="photos" className="data-[state=active]:bg-brand-green data-[state=active]:text-white">
-                  <Camera className="hidden h-4 w-4 mr-2 sm:inline" />
-                  Photos
+                <TabsTrigger value="devis" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                  <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
+                  Devis
                 </TabsTrigger>
-                {plansEnabled && <TabsTrigger value="plans" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">
+                {plansEnabled && <TabsTrigger value="plans" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <Ruler className="hidden h-4 w-4 mr-2 sm:inline" />
                   Plans
                 </TabsTrigger>}
@@ -352,24 +393,24 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               <TabsContent value="cadrage" className="mt-4">
                 <ProjectRefinement projectId={projectId} organizationId={project.organization_id} onEstimateCreated={() => {
                   if (user) void loadProject();
-                  setActiveTab('devis');
+                  setActiveTab('chiffrage');
                 }} onStateChanged={onRefinementChanged} />
               </TabsContent>
 
               <TabsContent value="infos" className="space-y-4">
-                <Card className="bg-brand-darkCard border-gray-800">
-                  <CardHeader>
-                    <CardTitle className="text-white">Description du Projet</CardTitle>
+                <Card className="border-0 bg-brand-darkCard/70 shadow-sm ring-1 ring-white/5">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg text-white">Description des travaux</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-gray-300 whitespace-pre-wrap">{project.description}</p>
+                    <p className="whitespace-pre-wrap text-sm leading-6 text-gray-300 sm:text-base">{project.description}</p>
                   </CardContent>
                 </Card>
 
                 {project.client_name && (
-                  <Card className="bg-brand-darkCard border-gray-800">
-                    <CardHeader>
-                      <CardTitle className="text-white">Informations Client</CardTitle>
+                  <Card className="border-0 bg-brand-darkCard/70 shadow-sm ring-1 ring-white/5">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-lg text-white">Client et chantier</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2">
                       {project.client_name && (
@@ -417,37 +458,37 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 )}
               </TabsContent>
 
-              <TabsContent value="devis" className="space-y-4">
+              {(activeTab === 'chiffrage' || activeTab === 'devis') && <div role="tabpanel" aria-label={activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'} className="space-y-4 pt-4">
 
-            {estimates.length === 0 ? (
+            {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">
                 <CardHeader>
-                  <CardTitle className="text-white">Chiffrages</CardTitle>
-                  <CardDescription className="text-gray-400">Aucun chiffrage disponible</CardDescription>
+                  <CardTitle className="text-white">{activeTab === 'devis' ? 'Devis commercial' : 'Chiffrages'}</CardTitle>
+                  <CardDescription className="text-gray-400">{activeTab === 'devis' ? 'Aucun devis commercial disponible' : 'Aucun chiffrage disponible'}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="text-center py-8">
-                    <p className="text-gray-400 mb-4">Les réponses du dossier servent à préparer votre premier chiffrage.</p>
-                    <Button onClick={() => setActiveTab('cadrage')} variant="outline" className="border-cyan-600 text-cyan-200">Préciser le chantier</Button>
+                    <p className="text-gray-400 mb-4">{activeTab === 'devis' ? 'Finalisez un chiffrage pour préparer sa présentation client.' : 'Les réponses du dossier servent à préparer votre premier chiffrage.'}</p>
+                    <Button onClick={() => setActiveTab(activeTab === 'devis' ? 'chiffrage' : 'cadrage')} variant="outline" className="border-cyan-600 text-cyan-200">{activeTab === 'devis' ? 'Ouvrir le chiffrage' : 'Préciser le chantier'}</Button>
                   </div>
                 </CardContent>
               </Card>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xl font-semibold text-white">Estimations et devis</h2>
+                  <h2 className="text-xl font-semibold text-white">{activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'}</h2>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setExpandedEstimates(allExpanded ? new Set() : new Set(estimates.map((estimate) => estimate.id)));
+                      setExpandedEstimates(allExpanded ? new Set() : new Set(visibleEstimates.map((estimate) => estimate.id)));
                     }}
-                    className="text-xs border-gray-700 text-gray-300 hover:bg-brand-darkCard"
+                    className="min-h-[44px] text-xs border-gray-700 text-gray-300 hover:bg-brand-darkCard"
                   >
                     {allExpanded ? 'Tout replier' : 'Tout déplier'}
                   </Button>
                 </div>
-                {estimates.map((estimate) => {
+                {visibleEstimates.map((estimate) => {
                   const isExpanded = expandedIds.has(estimate.id);
                   return (
                     <div key={estimate.id} id={`devis-${estimate.id}`} className="scroll-mt-24 border border-gray-800 bg-brand-darkCard rounded-lg overflow-hidden">
@@ -464,7 +505,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                           {isExpanded ? <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" /> : <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />}
                         </button>
                         {estimate.quote_status !== 'accepted' && <Button type="button" variant="ghost" size="icon" aria-label="Supprimer ce devis"
-                          onClick={() => confirmDeleteEstimate(estimate.id)} className="min-h-11 min-w-11 text-red-400 hover:text-red-300 hover:bg-red-500/10">
+                          onClick={() => confirmDeleteEstimate(estimate.id)} className="h-[44px] w-[44px] min-h-[44px] min-w-[44px] text-red-400 hover:text-red-300 hover:bg-red-500/10">
                           <Trash2 className="h-4 w-4" />
                         </Button>}
                       </div>
@@ -503,6 +544,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                             onRegenerate={() => user && loadProject()}
                             canCreateJob={canCreateJob}
                             showAiModelName={showAiModelNames}
+                            initialView={activeTab === 'devis' ? 'client' : 'detailed'}
                           />}
                         </div>
                       )}
@@ -511,7 +553,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 })}
               </div>
             )}
-              </TabsContent>
+              </div>}
 
               <TabsContent value="photos">
                 <ProjectRoomsPhotos projectId={projectId} />
@@ -522,44 +564,6 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
             </Tabs>
           </div>
 
-          <div className="space-y-4 sm:space-y-6">
-            <Card className="bg-brand-darkCard border-gray-800">
-              <CardHeader>
-                <CardTitle className="text-lg sm:text-xl text-white">Actions</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 sm:space-y-3">
-                <Button
-                  variant="outline"
-                  className="w-full text-sm sm:text-base border-gray-700 text-gray-300 hover:bg-brand-darkLight"
-                  onClick={handleEditProject}
-                >
-                  <Pencil className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                  Modifier le Projet
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full text-red-400 hover:text-red-300 hover:bg-red-500/10 border-red-500/50 text-sm sm:text-base"
-                  onClick={() => setShowDeleteDialog(true)}
-                  disabled={estimates.some((estimate) => estimate.quote_status === 'accepted')}
-                >
-                  <Trash2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
-                  Supprimer le Projet
-                </Button>
-                {estimates.some((estimate) => estimate.quote_status === 'accepted') && <p className="text-xs text-amber-300">Projet conservé : un devis accepté fait partie de son historique.</p>}
-              </CardContent>
-            </Card>
-
-            <Card className="bg-brand-green/10 border-brand-green/30">
-              <CardContent className="pt-4 sm:pt-6">
-                <h3 className="font-semibold mb-2 text-brand-green text-sm sm:text-base">Prochaines Étapes</h3>
-                <ol className="text-xs sm:text-sm text-gray-300 space-y-1 sm:space-y-2">
-                  <li>1. Décrivez les travaux et répondez aux questions utiles.</li>
-                  <li>2. Demandez une estimation préliminaire si vous le souhaitez.</li>
-                  <li>3. Vérifiez les prix, la structure et la TVA avant un devis.</li>
-                </ol>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       </main>
 
