@@ -142,7 +142,7 @@ Deno.test('a visual selection binds the session, project, version, format right 
       new Request('https://edge.invalid', {
         method: 'POST',
         headers: { Authorization: 'Bearer fixture-session' },
-        body: JSON.stringify({ projectId: id, versionId: id, page: 1 }),
+        body: JSON.stringify({ projectId: id, versionId: id, page: 1, consent: true }),
       }),
     );
   try {

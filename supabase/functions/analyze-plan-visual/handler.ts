@@ -74,8 +74,8 @@ export async function analyzePlanVisual(req: Request) {
     }
     if (
       !uuid.test(body?.projectId) || !uuid.test(body?.versionId) ||
-      body?.page !== 1 || Object.keys(body).some((k) =>
-        !['projectId', 'versionId', 'page'].includes(k)
+      body?.page !== 1 || body?.consent !== true || Object.keys(body).some((k) =>
+        !['projectId', 'versionId', 'page', 'consent'].includes(k)
       )
     ) {
       return reply({ error: 'Sélection invalide.' }, 400);

@@ -12,7 +12,10 @@ const quantities = (result: Awaited<ReturnType<typeof analyze>>, label: RegExp) 
 const syntheticInput = (textRuns: TakeoffInput['textRuns']): TakeoffInput => ({
   documentId: 'synthetic-document', versionId: 'synthetic-version', page: 1,
   pageSize: { width: 1000, height: 1000, unit: 'pt' }, textRuns,
-  vectorPaths: [{ bounds: { x: .1, y: .1, width: .226771654, height: .17007874 }, closed: true }],
+  vectorPaths: [{
+    bounds: { x: .1, y: .1, width: .226771654, height: .17007874 }, closed: true,
+    vertices: [{ x: .1, y: .1 }, { x: .326771654, y: .1 }, { x: .326771654, y: .27007874 }, { x: .1, y: .27007874 }],
+  }],
 });
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -29,7 +32,7 @@ describe('intelligent plan takeoff', () => {
     const result = await analyzePlanTakeoff(input);
     expect(result.measurements.every((measurement) =>
       measurement.source.documentId === 'document-a' && measurement.source.documentVersionId === 'version-b' &&
-      measurement.source.page === 1 && measurement.source.normalizedPoints.length === 4)).toBe(true);
+      measurement.source.page === 1 && measurement.source.normalizedPoints.length === (measurement.kind === 'length' ? 5 : 4))).toBe(true);
   });
 
   it('computes room areas, perimeters, volumes and explicit opening counts', async () => {
@@ -82,14 +85,15 @@ describe('intelligent plan takeoff', () => {
     expect(upper.measurements.every((measurement) => measurement.source.page === 2)).toBe(true);
   });
 
-  it('rejects open, triangular and compound paths instead of measuring their bounding boxes', async () => {
+  it('measures a triangle and refuses neighboring open and compound paths', async () => {
     const input = await extractPdfTakeoffInput(await read('geometries-piegeuses.pdf'), {
       documentId: 'path-traps', versionId: 'path-traps-v1', page: 1,
     });
-    expect(input.vectorPaths).toHaveLength(0);
+    expect(input.vectorPaths).toHaveLength(1);
     const result = await analyzePlanTakeoff(input);
-    expect(result.measurements).toHaveLength(0);
-    expect(result.missingData.map((item) => item.code)).toContain('vector_geometry');
+    expect(result.measurements.find((item) => item.label === 'Sol · Atelier')?.quantity).toBeCloseTo(8.587, 2);
+    expect(result.measurements.every((item) => item.label.endsWith('Atelier'))).toBe(true);
+    expect(result.missingData.map((item) => item.code)).toContain('unsupported_contour');
   });
 
   it('applies graphics transforms, crop and page rotation before accepting a proven rectangle', async () => {

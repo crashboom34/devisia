@@ -1,4 +1,4 @@
-const plansBranch = process.env.VERCEL_GIT_COMMIT_REF === 'codex/v13-plans-metres';
+const plansBranch = ['codex/v13-plans-metres', 'codex/v132-plans-professionnels'].includes(process.env.VERCEL_GIT_COMMIT_REF);
 const isolatedPlansPreview = process.env.VERCEL_ENV === 'preview' && plansBranch;
 
 if (plansBranch && process.env.VERCEL_ENV === 'production') {
@@ -25,6 +25,7 @@ const nextConfig = {
     formats: ['image/avif', 'image/webp'],
   },
   env: {
+    NEXT_PUBLIC_PLANS_ISOLATED_PREVIEW: isolatedPlansPreview ? 'true' : 'false',
     NEXT_PUBLIC_SUPABASE_URL: isolatedPlansPreview ? 'https://devizia-plans.invalid' : process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: isolatedPlansPreview ? 'sb_publishable_synthetic_preview_only' : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   },

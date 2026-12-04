@@ -10,8 +10,7 @@ export const metadata: Metadata = {
   },
 };
 
-const isolatedPlansPreview = process.env.VERCEL_ENV === 'preview' &&
-  process.env.VERCEL_GIT_COMMIT_REF === 'codex/v13-plans-metres';
+const isolatedPlansPreview = process.env.NEXT_PUBLIC_PLANS_ISOLATED_PREVIEW === 'true';
 
 export default function RootLayout({
   children,

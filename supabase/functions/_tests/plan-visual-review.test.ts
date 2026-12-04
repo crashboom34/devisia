@@ -35,6 +35,7 @@ Deno.test('a visual preflight covers the exact same file and schema; an oversize
     observations: [{
       kind: 'dimension',
       text: '6 m',
+      evidence: 'written',
       zone: [0.1, 0.1, 0.3, 0.2],
     }],
     questions: [],

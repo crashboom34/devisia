@@ -1,9 +1,13 @@
+import { calculateArea, calculateLength, clampPoint } from './geometry';
+import { contourKey, isSimpleContour, pointInContour } from './takeoff-contour';
+import type { NormalizedPoint } from './types';
+
 export type TakeoffMethod = 'explicit_dimension' | 'vector_geometry' | 'derived' | 'manual_required';
 export type TakeoffStatus = 'proposed' | 'blocked';
 
 export interface TakeoffBounds { x: number; y: number; width: number; height: number }
 export interface TakeoffTextRun { text: string; bounds: TakeoffBounds }
-export interface TakeoffVectorPath { bounds: TakeoffBounds; closed: boolean }
+export interface TakeoffVectorPath { bounds: TakeoffBounds; closed: boolean; vertices: NormalizedPoint[] }
 export interface TakeoffPageSize { width: number; height: number; unit: 'pt' | 'px' }
 
 export interface TakeoffInput {
@@ -13,6 +17,7 @@ export interface TakeoffInput {
   pageSize: TakeoffPageSize;
   textRuns: TakeoffTextRun[];
   vectorPaths?: TakeoffVectorPath[];
+  unsupportedPaths?: number;
 }
 
 export interface TakeoffSource {
@@ -27,7 +32,7 @@ export interface TakeoffSource {
 
 export interface TakeoffFact {
   id: string;
-  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension' | 'element';
+  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension' | 'element' | 'material';
   label: string;
   value: string | number;
   unit?: string;
@@ -43,6 +48,8 @@ export interface TakeoffMeasurement {
   label: string;
   kind: 'length' | 'area' | 'count' | 'volume';
   quantity: number;
+  exactQuantity?: number;
+  heightMeters?: number;
   unit: 'm' | 'm²' | 'm³' | 'u';
   method: TakeoffMethod;
   confidence: number;
@@ -131,12 +138,18 @@ function explicitMetadata(input: TakeoffInput, analysis: TakeoffAnalysis) {
         confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
       });
     }
-    const documentType = run.text.match(/\b(plan de niveau|plan de masse|coupe|façade|facade|fondations?)\b/iu)?.[1];
+    const documentType = run.text.match(/(?:^\s*TYPE\s*:\s*|^\s*)(plan de niveau|plan de masse|plan de structure|plan de toiture|plan électrique|plan de plomberie|coupe|façade|facade|fondations?|CCTP)\b/iu)?.[1];
     if (documentType) analysis.facts.push({
       id: safeId('document', input.versionId, input.page, documentType, run.bounds.x, run.bounds.y), type: 'document_type', label: 'Type de document',
       value: documentType, confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
     });
-    const elementPattern = /(?:^|[\s|;,:])((?:murs?\s+porteurs?)|cloisons?|cloisonnements?|dalles?|planchers?|toitures?|gaines?(?:\s+techniques?)?|ouvrages?\s+techniques?)(?=$|[\s|;,:])/giu;
+    const material = run.text.match(/^(?:matériau(?:x)?|materiau(?:x)?)(?:\s+[^:;|]{1,60})?\s*:\s*([^|;]{1,80})/iu);
+    if (material) analysis.facts.push({
+      id: safeId('material', input.versionId, input.page, material[1], run.bounds.x, run.bounds.y),
+      type: 'material', label: 'Matériau mentionné', value: material[1].trim(), confidence: 1,
+      status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
+    });
+    const elementPattern = /(?:^|[\s|;,:])((?:murs?\s+(?:porteurs?|périphériques?))|refends?|cloisons?|cloisonnements?|dalles?|planchers?|toitures?|terrasses?|escaliers?|poteaux?|poutres?|gaines?(?:\s+techniques?)?|ouvrages?\s+techniques?)(?=$|[\s|;,:])/giu;
     let element: RegExpExecArray | null;
     while ((element = elementPattern.exec(run.text)) !== null) analysis.facts.push({
       id: safeId('element', input.versionId, input.page, element[1], element.index, run.bounds.x, run.bounds.y),
@@ -229,23 +242,35 @@ function addRoomMeasurements(input: TakeoffInput, analysis: TakeoffAnalysis, roo
   const width = path.bounds.width * input.pageSize.width * scale.metersPerPoint;
   const depth = path.bounds.height * input.pageSize.height * scale.metersPerPoint;
   if (width < 1 || depth < 1 || width > 40 || depth > 40) return;
-  const roomSource = source(input, path.bounds, roomRun.text, scale);
-  const area = round(width * depth);
-  const perimeter = round(2 * (width + depth));
+  const vertices = path.vertices;
+  const closed = [...vertices, vertices[0]];
+  const roomSource = { ...source(input, path.bounds, roomRun.text, scale), normalizedPoints: vertices };
+  const calibration = {
+    page: input.page,
+    points: [{ x: 0, y: 0 }, { x: 1 / input.pageSize.width, y: 0 }] as [NormalizedPoint, NormalizedPoint],
+    knownDistance: scale.metersPerPoint, unit: 'm' as const, pageSize: input.pageSize,
+  };
+  const area = calculateArea(vertices, calibration);
+  const perimeter = calculateLength(closed, calibration);
+  const rectangle = vertices.length === 4 && vertices.every((point, index) => {
+    const next = vertices[(index + 1) % vertices.length];
+    return Math.abs(point.x - next.x) < 1e-8 || Math.abs(point.y - next.y) < 1e-8;
+  });
+  const contourDescription = rectangle ? 'Contour vectoriel rectangulaire.' : 'Contour vectoriel polygonal fermé.';
   const baseId = safeId(input.versionId, input.page, room);
   analysis.facts.push({
     id: `${baseId}-room`, type: 'room', label: 'Pièce', value: room, confidence: .98,
-    status: 'proposed', source: roomSource, hypotheses: ['Contour vectoriel rectangulaire associé au libellé de la pièce.'],
+    status: 'proposed', source: roomSource, hypotheses: [contourDescription],
   });
   for (const [suffix, label, kind, quantity, unit, lot] of [
     ['floor', `Sol · ${room}`, 'area', area, 'm²', 'Revêtements de sol'],
     ['ceiling', `Plafond · ${room}`, 'area', area, 'm²', 'Plafonds'],
     ['perimeter', `Périmètre intérieur · ${room}`, 'length', perimeter, 'm', 'Cloisons et doublages'],
   ] as const) analysis.measurements.push({
-    id: `${baseId}-${suffix}`, lot, label, kind, quantity, unit, method: 'vector_geometry', confidence: .95,
-    status: 'proposed', source: roomSource,
-    assumptions: ['Échelle lue sur le plan, à confirmer par le professionnel.', 'Contour vectoriel rectangulaire sans décroché.'],
-    gross: quantity, deductions: 0, net: quantity,
+    id: `${baseId}-${suffix}`, lot, label, kind, quantity: round(quantity), exactQuantity: quantity, unit, method: 'vector_geometry', confidence: .95,
+    status: 'proposed', source: kind === 'length' ? { ...roomSource, normalizedPoints: closed } : roomSource,
+    assumptions: ['Échelle lue sur le plan, à confirmer par le professionnel.', contourDescription],
+    gross: round(quantity), deductions: 0, net: round(quantity),
   });
   const openings = openingsForRoom(room, input.textRuns);
   if (openings.doors + openings.windows) {
@@ -298,7 +323,8 @@ function addRoomMeasurements(input: TakeoffInput, analysis: TakeoffAnalysis, roo
     });
   analysis.measurements.push({
     id: `${baseId}-volume`, lot: 'Données géométriques', label: `Volume intérieur · ${room}`, kind: 'volume',
-    quantity: round(area * height.value), unit: 'm³', method: 'derived', confidence: .95, status: 'proposed', source: roomSource,
+    quantity: round(area * height.value), exactQuantity: area * height.value, heightMeters: height.value,
+    unit: 'm³', method: 'derived', confidence: .95, status: 'proposed', source: roomSource,
     assumptions: ['Surface vectorielle multipliée par la hauteur explicitement inscrite.'],
   });
 }
@@ -319,6 +345,16 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
   if (!input.vectorPaths?.length) analysis.missingData.push({
     code: 'vector_geometry', message: 'Aucun contour vectoriel exploitable sur cette page.', requiredFor: ['surface automatique'],
   });
+  if (input.unsupportedPaths) analysis.missingData.push({
+    code: 'unsupported_contour',
+    message: 'Des tracés courbes, complexes ou non mesurables nécessitent un contrôle manuel.',
+    requiredFor: ['surface automatique'],
+  });
+  const contours = new Map<string, TakeoffVectorPath>();
+  for (const path of input.vectorPaths ?? []) {
+    if (path.closed && isSimpleContour(path.vertices)) contours.set(contourKey(path.vertices), path);
+  }
+  const knownContours = Array.from(contours.values());
   const roomGroups = new Map<string, TakeoffTextRun[]>();
   for (const run of input.textRuns.filter((candidate) => roomNames.test(candidate.text.trim()))) {
     const key = normalizeLabel(run.text);
@@ -335,12 +371,22 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
       continue;
     }
     const roomRun = roomRuns[0];
-    const enclosing = (input.vectorPaths ?? []).filter((path) => path.closed && contains(path.bounds, roomRun.bounds))
-      .filter((path) => path.bounds.width > .03 && path.bounds.height > .03)
-      .toSorted((a, b) => a.bounds.width * a.bounds.height - b.bounds.width * b.bounds.height)[0];
+    const enclosing = knownContours.filter((path) => path.bounds.width > .03 && path.bounds.height > .03
+      && contains(path.bounds, roomRun.bounds) && pointInContour(center(roomRun.bounds), path.vertices));
+    const contour = enclosing.length === 1 ? enclosing[0] : undefined;
+    const hasNestedContour = contour && knownContours.some((other) =>
+      other !== contour && other.vertices.every((vertex) => pointInContour(vertex, contour.vertices)));
+    if (enclosing.length > 1 || hasNestedContour) {
+      analysis.missingData.push({
+        code: `ambiguous_contour:${safeId(roomRun.text)}`,
+        message: `Plusieurs contours ou une réservation possible pour « ${roomRun.text} ». Vérifiez la topologie sur le plan.`,
+        requiredFor: ['surface automatique', 'longueur automatique', 'volume automatique'],
+      });
+      continue;
+    }
     const scale = nearestScale(roomRun, scales);
-    if (!enclosing || !scale) continue;
-    addRoomMeasurements(input, analysis, roomRun, enclosing, scale);
+    if (!contour || !scale || input.pageSize.unit !== 'pt') continue;
+    addRoomMeasurements(input, analysis, roomRun, contour, scale);
   }
   if (analysis.contradictions.length) {
     const pageBlocking = analysis.contradictions.some((contradiction) => contradiction.affectedMeasurementIds === undefined);
@@ -372,54 +418,30 @@ function applyMatrix(matrix: AffineMatrix, point: { x: number; y: number }) {
   return { x: matrix[0] * point.x + matrix[2] * point.y + matrix[4], y: matrix[1] * point.x + matrix[3] * point.y + matrix[5] };
 }
 
-function boundsFromViewportPoints(
-  viewportPoints: Array<{ x: number; y: number }>,
-  viewport: { width: number; height: number },
-): TakeoffBounds | undefined {
-  if (viewportPoints.length !== 4 || viewportPoints.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return undefined;
-  const tolerance = 1e-5;
-  for (let index = 0; index < 4; index += 1) {
-    const next = viewportPoints[(index + 1) % 4];
-    const current = viewportPoints[index];
-    const horizontal = Math.abs(current.y - next.y) <= tolerance;
-    const vertical = Math.abs(current.x - next.x) <= tolerance;
-    if (horizontal === vertical) return undefined;
-  }
-  const xs = viewportPoints.map((point) => point.x);
-  const ys = viewportPoints.map((point) => point.y);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  if (minX < -tolerance || minY < -tolerance || maxX > viewport.width + tolerance || maxY > viewport.height + tolerance) return undefined;
-  const width = maxX - minX, height = maxY - minY;
-  if (width <= tolerance || height <= tolerance) return undefined;
-  const corners = new Set(viewportPoints.map((point) => `${round(point.x, 5)}:${round(point.y, 5)}`));
-  if (corners.size !== 4) return undefined;
-  return { x: Math.max(0, minX) / viewport.width, y: Math.max(0, minY) / viewport.height, width: width / viewport.width, height: height / viewport.height };
-}
-
-function rectangleFromDrawCommands(
+function contourFromDrawCommands(
   data: unknown,
   graphicsMatrix: AffineMatrix,
   viewport: { width: number; height: number; convertToViewportPoint: (x: number, y: number) => number[] },
 ): TakeoffVectorPath | undefined {
   if (!data || typeof data !== 'object' || !('length' in data)) return undefined;
-  const commands = Array.from(data as ArrayLike<number>);
-  if (commands.length < 13 || commands[0] !== 0 || commands.at(-1) !== 4) return undefined;
-  const rawPoints: Array<{ x: number; y: number }> = [{ x: commands[1], y: commands[2] }];
-  let cursor = 3;
-  while (cursor < commands.length - 1) {
-    if (commands[cursor] !== 1 || cursor + 2 >= commands.length) return undefined;
-    rawPoints.push({ x: commands[cursor + 1], y: commands[cursor + 2] });
-    cursor += 3;
-  }
-  if (rawPoints.length === 5 && rawPoints[0].x === rawPoints[4].x && rawPoints[0].y === rawPoints[4].y) rawPoints.pop();
-  if (rawPoints.length !== 4) return undefined;
-  const viewportPoints = rawPoints.map((point) => {
-    const transformed = applyMatrix(graphicsMatrix, point);
+  const commands = data as ArrayLike<number>;
+  if (commands.length < 10 || commands.length > 772 || commands[0] !== 0 || commands[commands.length - 1] !== 4
+    || (commands.length - 1) % 3 !== 0) return undefined;
+  const vertices: NormalizedPoint[] = [];
+  for (let cursor = 0; cursor < commands.length - 1; cursor += 3) {
+    if (cursor && commands[cursor] !== 1) return undefined;
+    const transformed = applyMatrix(graphicsMatrix, { x: commands[cursor + 1], y: commands[cursor + 2] });
     const [x, y] = viewport.convertToViewportPoint(transformed.x, transformed.y);
-    return { x, y };
-  });
-  const bounds = boundsFromViewportPoints(viewportPoints, viewport);
-  return bounds ? { bounds, closed: true } : undefined;
+    const normalized = { x: x / viewport.width, y: y / viewport.height };
+    if (Object.values(normalized).some((value) => !Number.isFinite(value) || value < -1e-8 || value > 1 + 1e-8)) return undefined;
+    vertices.push(clampPoint(normalized));
+  }
+  const last = vertices.at(-1)!;
+  if (Math.hypot(vertices[0].x - last.x, vertices[0].y - last.y) < 1e-10) vertices.pop();
+  if (!isSimpleContour(vertices)) return undefined;
+  const xs = vertices.map((point) => point.x), ys = vertices.map((point) => point.y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { bounds: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }, closed: true, vertices };
 }
 
 function textRunBounds(
@@ -448,64 +470,108 @@ function textRunBounds(
   return { x: minX / viewport.width, y: minY / viewport.height, width: Math.max(maxX - minX, .0001) / viewport.width, height: Math.max(maxY - minY, .0001) / viewport.height };
 }
 
-export async function extractPdfTakeoffInput(
-  bytes: Uint8Array,
-  identity: Pick<TakeoffInput, 'documentId' | 'versionId' | 'page'>,
-): Promise<TakeoffInput> {
+type PageIdentity = Pick<TakeoffInput, 'documentId' | 'versionId' | 'page'>;
+
+export async function openPdfTakeoff(bytes: Uint8Array, signal?: AbortSignal) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  signal?.throwIfAborted();
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes), useWorkerFetch: false, useSystemFonts: true });
-  try {
-    const document = await task.promise;
-    if (!Number.isSafeInteger(identity.page) || identity.page < 1 || identity.page > document.numPages) throw new Error('Page PDF invalide.');
-    const page = await document.getPage(identity.page);
-    const viewport = page.getViewport({ scale: 1 });
-    const text = await page.getTextContent({ disableNormalization: false });
-    const textRuns: TakeoffTextRun[] = text.items.flatMap((item) => {
-      if (!('str' in item) || !item.str.trim()) return [];
-      const bounds = textRunBounds(item, viewport);
-      return bounds ? [{ text: item.str.trim(), bounds }] : [];
-    });
-    const operators = await page.getOperatorList();
-    const vectorPaths: TakeoffVectorPath[] = [];
-    let graphicsMatrix = identityMatrix();
-    let reliable = true;
-    const stack: Array<{ matrix: AffineMatrix; reliable: boolean }> = [];
-    const save = () => stack.push({ matrix: [...graphicsMatrix], reliable });
-    const restore = () => {
-      const state = stack.pop();
-      if (!state) { reliable = false; return; }
-      graphicsMatrix = state.matrix;
-      reliable = state.reliable;
-    };
-    for (let index = 0; index < operators.fnArray.length; index += 1) {
-      const operation = operators.fnArray[index];
-      const args = operators.argsArray[index] ?? [];
-      if (operation === pdfjs.OPS.save) { save(); continue; }
-      if (operation === pdfjs.OPS.restore) { restore(); continue; }
-      if (operation === pdfjs.OPS.transform) {
-        const matrix = asMatrix(args);
-        if (matrix) graphicsMatrix = multiplyMatrices(graphicsMatrix, matrix);
-        else reliable = false;
-        continue;
-      }
-      if (operation === pdfjs.OPS.paintFormXObjectBegin) {
-        save();
-        const matrix = asMatrix(args[0]);
-        if (args[0] === null || args[0] === undefined) continue;
-        if (matrix) graphicsMatrix = multiplyMatrices(graphicsMatrix, matrix);
-        else reliable = false;
-        continue;
-      }
-      if (operation === pdfjs.OPS.paintFormXObjectEnd) { restore(); continue; }
-      if (operation === pdfjs.OPS.beginGroup) { save(); reliable = false; continue; }
-      if (operation === pdfjs.OPS.endGroup) { restore(); continue; }
-      if (operation !== pdfjs.OPS.constructPath || !reliable) continue;
-      const pathData = Array.isArray(args[1]) && args[1].length === 1 ? args[1][0] : undefined;
-      const rectangle = rectangleFromDrawCommands(pathData, graphicsMatrix, viewport);
-      if (rectangle) vectorPaths.push(rectangle);
+  let closing: Promise<void> | undefined;
+  function interrupt() {
+    void close().catch(() => undefined);
+  }
+  function close() {
+    signal?.removeEventListener('abort', interrupt);
+    return closing ??= task.destroy();
+  }
+  async function bounded<T>(work: Promise<T>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([work, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          interrupt();
+          reject(new Error('La lecture du PDF a dépassé 15 secondes.'));
+        }, 15_000);
+      })]);
+    } finally {
+      clearTimeout(timer);
     }
-    return { ...identity, pageSize: { width: viewport.width, height: viewport.height, unit: 'pt' }, textRuns, vectorPaths };
+  }
+  signal?.addEventListener('abort', interrupt, { once: true });
+  try {
+    const document = await bounded(task.promise);
+    if (document.numPages > 40) throw new Error('Ce PDF dépasse la limite de 40 pages.');
+    const readPage = async (identity: PageIdentity): Promise<TakeoffInput> => {
+      signal?.throwIfAborted();
+      if (!Number.isSafeInteger(identity.page) || identity.page < 1 || identity.page > document.numPages) throw new Error('Page PDF invalide.');
+      const page = await document.getPage(identity.page);
+      const viewport = page.getViewport({ scale: 1 });
+      const text = await page.getTextContent({ disableNormalization: false });
+      if (text.items.length > 8000) throw new Error('Cette page contient trop d’objets texte pour le relevé automatique.');
+      const textRuns: TakeoffTextRun[] = text.items.flatMap((item) => {
+        if (!('str' in item) || !item.str.trim()) return [];
+        const bounds = textRunBounds(item, viewport);
+        return bounds ? [{ text: item.str.trim(), bounds }] : [];
+      });
+      const operators = await page.getOperatorList();
+      if (operators.fnArray.length > 100_000) throw new Error('Cette page contient trop de tracés pour le relevé automatique.');
+      const vectorPaths: TakeoffVectorPath[] = [];
+      let unsupportedPaths = 0;
+      let graphicsMatrix = identityMatrix();
+      let reliable = true;
+      const stack: Array<{ matrix: AffineMatrix; reliable: boolean }> = [];
+      const save = () => stack.push({ matrix: [...graphicsMatrix], reliable });
+      const restore = () => {
+        const state = stack.pop();
+        if (!state) { reliable = false; return; }
+        graphicsMatrix = state.matrix;
+        reliable = state.reliable;
+      };
+      for (let index = 0; index < operators.fnArray.length; index += 1) {
+        const operation = operators.fnArray[index];
+        const args = operators.argsArray[index] ?? [];
+        if (operation === pdfjs.OPS.save) { save(); continue; }
+        if (operation === pdfjs.OPS.restore) { restore(); continue; }
+        if (operation === pdfjs.OPS.transform) {
+          const matrix = asMatrix(args);
+          if (matrix) graphicsMatrix = multiplyMatrices(graphicsMatrix, matrix);
+          else reliable = false;
+          continue;
+        }
+        if (operation === pdfjs.OPS.paintFormXObjectBegin) {
+          save();
+          const matrix = asMatrix(args[0]);
+          if (args[0] === null || args[0] === undefined) continue;
+          if (matrix) graphicsMatrix = multiplyMatrices(graphicsMatrix, matrix);
+          else reliable = false;
+          continue;
+        }
+        if (operation === pdfjs.OPS.paintFormXObjectEnd) { restore(); continue; }
+        if (operation === pdfjs.OPS.beginGroup) { save(); reliable = false; continue; }
+        if (operation === pdfjs.OPS.endGroup) { restore(); continue; }
+        if (operation !== pdfjs.OPS.constructPath || !reliable) continue;
+        const pathData = Array.isArray(args[1]) && args[1].length === 1 ? args[1][0] : undefined;
+        const contour = contourFromDrawCommands(pathData, graphicsMatrix, viewport);
+        if (contour) {
+          if (vectorPaths.length >= 2000) throw new Error('Cette page contient trop de contours pour le relevé automatique.');
+          vectorPaths.push(contour);
+        }
+        else if (!pathData || pathData.length > 6) unsupportedPaths += 1;
+      }
+      return { ...identity, pageSize: { width: viewport.width, height: viewport.height, unit: 'pt' }, textRuns, vectorPaths, unsupportedPaths };
+    };
+    return { pageCount: document.numPages, close, read: (identity: PageIdentity) => bounded(readPage(identity)) };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+export async function extractPdfTakeoffInput(bytes: Uint8Array, identity: PageIdentity): Promise<TakeoffInput> {
+  const document = await openPdfTakeoff(bytes);
+  try {
+    return await document.read(identity);
   } finally {
-    await task.destroy();
+    await document.close();
   }
 }

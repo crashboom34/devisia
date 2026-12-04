@@ -2,6 +2,12 @@
 
 Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## Plans et métrés V1.3.2 · qualification isolée
+
+Le lot dérive du candidat V1.3.1 `37cc17543ceadd532b60d6fe52927abe8ab8e285` de la PR #34. Il ajoute l’analyse locale par dossier, la sélection des sources, les contours polygonaux simples et un worker ClamAV pour la quarantaine. Les quantités proposées passent par le parcours existant de validation et de préparation d’un nouveau brouillon. Le dossier et le protocole de contrôle sur plans du propriétaire sont documentés dans [Plans et métrés V1.3.2](docs/ai/PLANS-METRES-V132.md).
+
+La recette locale du 4 décembre a vérifié 91 oracles sur 21 pages de 13 PDF synthétiques. Chromium a exercé le dossier de quatre pages à 1 440 et 390 px, y compris le doublon, le conflit de cotes, la navigation à la page source et le transfert de 18 m² dans un brouillon synthétique. Les preuves sont dans `D:/Devisia-v132-preuves/`. Le module reste réservé à la qualification. La précision sur plans d’architecte reste à mesurer avec un relevé indépendant.
+
 ## Production V1.2 et candidat V1.3.1 du 4 décembre 2026
 
 La PR #33 est en production sur `devisia.vercel.app`. Le commit servi est `0a57103aaf78b16b63663fd80a89a0fcff998a96`. La CI de main a réussi ([run 47287614086](https://github.com/crashboom34/devisia/actions/runs/47287614086)). Le registre contient 48 migrations, dont la dernière `20261203143000`. Les 11 sources de `refine-project` v11 correspondent au candidat. Le smoke postpublication confirme le frontend, l'accès du compte synthétique à ses devis, la protection des instantanés et la déduplication. Les 155 devis, dont quatre acceptés, ont conservé leur empreinte hors colonnes additives. Les quatre devis acceptés historiques ont un instantané documentaire nul. L'arrêt global est levé. Le plafond de 30 USD englobe encore 0,343525 USD de réservation antérieure expirée au résultat fournisseur inconnu.

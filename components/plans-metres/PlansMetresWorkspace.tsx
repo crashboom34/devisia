@@ -42,6 +42,8 @@ import {
 import { openPdfPreview, type PdfPagePreview } from '@/lib/plans-metres/pdf';
 import PlanAnalysisHistory from './PlanAnalysisHistory';
 import PlanPricingBasis from './PlanPricingBasis';
+import { PlanDossier } from './PlanDossier';
+import type { DossierPage } from '@/lib/plans-metres/dossier';
 import { readPlanDimensions } from '@/lib/plans-metres/dimensions';
 import {
   analyzePlanTakeoff,
@@ -125,6 +127,7 @@ interface VisualPlanObservation {
   kind: string;
   text: string;
   zone: [number, number, number, number];
+  evidence?: 'written' | 'visual' | 'uncertain';
 }
 
 interface VisualPlanAnalysis {
@@ -182,17 +185,20 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string; sourceText: string }>; questions: string[] }>();
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string>();
-  const [takeoffAnalysis, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
+  const [pageTakeoff, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
+  const [dossierSource, setDossierSource] = useState<{ page: DossierPage; factId?: string }>();
+  const [dossierBlocked, setDossierBlocked] = useState<Set<string>>(new Set());
   const [takeoffStatus, setTakeoffStatus] = useState<string>();
   const [takeoffProgress, setTakeoffProgress] = useState(0);
   const [takeoffAnalyzing, setTakeoffAnalyzing] = useState(false);
   const [takeoffExpanded, setTakeoffExpanded] = useState(false);
   const [selectedTakeoffId, setSelectedTakeoffId] = useState<string>();
   const [selectedTakeoffFactId, setSelectedTakeoffFactId] = useState<string>();
-  const [takeoffPageSize, setTakeoffPageSize] = useState<TakeoffPageSize>();
+  const [localTakeoffPageSize, setTakeoffPageSize] = useState<TakeoffPageSize>();
   const [visualAnalysis, setVisualAnalysis] = useState<VisualPlanAnalysis>();
   const [visualAnalysisError, setVisualAnalysisError] = useState<string>();
   const [visualAnalyzing, setVisualAnalyzing] = useState(false);
+  const [visionConsentFor, setVisionConsentFor] = useState<string>();
   const [recordedVision, setRecordedVision] = useState<(typeof recordedVisionBySha256)[string]>();
   const [visualAnalysisRecorded, setVisualAnalysisRecorded] = useState(false);
   const [proposalCreated, setProposalCreated] = useState(false);
@@ -220,6 +226,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const analysisRequestRef = useRef(0);
   const takeoffRequestRef = useRef(0);
   const visualAnalysisRequestRef = useRef(0);
+  const pendingDossierPage = useRef<number | undefined>(undefined);
+  const planViewRef = useRef<HTMLDivElement>(null);
 
   const selectedDocument = documents.find((document) => document.versionId === selectedDocumentId);
   const selectedFile = selectedDocument?.file;
@@ -229,6 +237,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const pageKey = selectedDocument ? `${selectedDocument.versionId}:${page}` : '';
   const calibration = pageKey ? calibrations[pageKey] : undefined;
   const selectedMeasurement = measurements.find((measurement) => measurement.id === selectedMeasurementId);
+  const openedDossier = dossierSource?.page.key === pageKey ? dossierSource : undefined;
+  const takeoffAnalysis = pageTakeoff ?? openedDossier?.page.analysis;
+  const takeoffPageSize = localTakeoffPageSize ?? openedDossier?.page.pageSize;
+  const pageBlocked = dossierBlocked.has(pageKey);
   const validatedMeasurements = measurements.filter((measurement) => measurement.status === 'validated');
   const pricingMeasurements = validatedMeasurements.map((measurement) => ({
     id: measurement.id,
@@ -237,7 +249,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     unit: measurement.unit,
   }));
   const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === selectedTakeoffId);
-  const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === selectedTakeoffFactId);
+  const activeFactId = selectedTakeoffFactId ?? (!selectedTakeoffId && !pageTakeoff ? openedDossier?.factId : undefined);
+  const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === activeFactId);
   const measurementsByLot = useMemo(() => {
     const groups = new Map<string, WorkspaceMeasurement[]>();
     for (const measurement of measurements) {
@@ -400,7 +413,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }, [addFiles, additionalSampleUrl, documents.length, initialSampleUrl, mode]);
 
   useEffect(() => {
-    setPage(1);
+    setPage(pendingDossierPage.current ?? 1);
+    pendingDossierPage.current = undefined;
     setDraftPoints([]);
     setTool('select');
     setAnalysis(undefined);
@@ -845,16 +859,26 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     return measurements.some((measurement) => measurement.assumptions.includes(`Proposition automatique ${proposalId}.`));
   }
 
+  function openDossierPage(sourcePage: DossierPage, factId?: string) {
+    if (!documents.some(({ versionId, status }) => versionId === sourcePage.document.versionId && status === 'ready')) return;
+    if (sourcePage.document.versionId !== selectedDocumentId) pendingDossierPage.current = sourcePage.page;
+    setSelectedDocumentId(sourcePage.document.versionId);
+    setPage(sourcePage.page);
+    setTakeoffAnalysis(undefined);
+    setTakeoffPageSize(undefined);
+    setSelectedTakeoffId(undefined);
+    setSelectedTakeoffFactId(factId);
+    setDossierSource({ page: sourcePage, factId });
+    planViewRef.current?.scrollIntoView({ block: 'start' });
+  }
+
   async function addAutomaticProposal(proposal: TakeoffMeasurement) {
-    if (!selectedDocument || proposal.status === 'blocked' || automaticProposalAlreadyAdded(proposal.id)) return;
+    if (!selectedDocument || proposal.status === 'blocked' || pageBlocked || automaticProposalAlreadyAdded(proposal.id)) return;
     const now = new Date().toISOString();
-    const canVerifyGeometry = proposal.method === 'vector_geometry' && Boolean(proposal.source.scale && takeoffPageSize);
+    const canVerifyGeometry = (proposal.method === 'vector_geometry' || proposal.heightMeters !== undefined)
+      && Boolean(proposal.source.scale && takeoffPageSize);
     const method: MeasurementMethod = canVerifyGeometry ? 'geometric' : 'explicit_dimension';
-    const roomName = proposal.label.includes(' · ') ? proposal.label.split(' · ').slice(1).join(' · ') : '';
-    const sourceArea = proposal.kind === 'volume'
-      ? takeoffAnalysis?.measurements.find((measurement) => measurement.kind === 'area' && measurement.label === `Sol · ${roomName}`)
-      : undefined;
-    const heightMeters = sourceArea && sourceArea.quantity > 0 ? proposal.quantity / sourceArea.quantity : undefined;
+    const heightMeters = proposal.heightMeters;
     const pageSize = takeoffPageSize ?? { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' as const };
     const measurement: WorkspaceMeasurement = {
       id: uid('measurement'),
@@ -863,7 +887,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       kind: proposal.kind,
       label: proposal.label,
       lot: proposal.lot,
-      quantity: proposal.quantity,
+      quantity: proposal.exactQuantity ?? proposal.quantity,
       unit: proposal.unit,
       method,
       source: {
@@ -954,7 +978,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function analyzePageVisually() {
-    if (!selectedDocument || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    if (!selectedDocument || visionConsentFor !== pageKey || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    setVisionConsentFor(undefined);
     const requestId = visualAnalysisRequestRef.current + 1;
     visualAnalysisRequestRef.current = requestId;
     setVisualAnalyzing(true);
@@ -963,7 +988,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setVisualAnalysisError(undefined);
     try {
       const { data, error } = await supabase.functions.invoke('analyze-plan-visual', {
-        body: { projectId, versionId: selectedDocument.versionId, page: 1 },
+        body: { projectId, versionId: selectedDocument.versionId, page: 1, consent: true },
       });
       if (error) throw error;
       if (visualAnalysisRequestRef.current !== requestId) return;
@@ -977,6 +1002,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           )).map((observation: VisualPlanObservation) => ({
             kind: observation.kind.slice(0, 80),
             text: observation.text.slice(0, 500),
+            evidence: observation.evidence,
             zone: observation.zone.map((value) => Math.min(1, Math.max(0, value))) as [number, number, number, number],
           }))
         : [];
@@ -1171,8 +1197,21 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         </CardContent>
       </Card>
 
+      {capabilityEnabled && localCapabilities.autoTakeoff && (
+        <PlanDossier key={projectId} documents={documents.filter(({ status }) => status === 'ready')}
+          onOpen={openDossierPage}
+          onReview={(pages, blocked) => {
+            setDossierSource(undefined);
+            setDossierBlocked((current) => {
+              const next = new Set(current);
+              pages.forEach(({ key }) => next.delete(key));
+              blocked.forEach((key) => next.add(key));
+              return next;
+            });
+          }} />
+      )}
       {selectedDocument && (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
+        <div ref={planViewRef} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
           <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
             <CardHeader className="min-w-0 border-b border-slate-800 pb-3">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -1280,6 +1319,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
 
                 {takeoffAnalysis && (
                   <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-950/40 p-3" data-testid="takeoff-results">
+                    {pageBlocked && <p className="text-xs text-red-200">Vérifiez les sources concurrentes dans l’analyse du dossier avant d’ajouter ces métrés.</p>}
                     <div className="flex flex-wrap gap-2 text-[11px]">
                       <Badge variant="outline" className="border-cyan-500/30 text-cyan-200">{takeoffAnalysis.facts.length} fait(s)</Badge>
                       <Badge variant="outline" className="border-cyan-500/30 text-cyan-200">{takeoffAnalysis.measurements.length} proposition(s)</Badge>
@@ -1344,7 +1384,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                               </button>
                               <div className="mt-2 flex items-center justify-between gap-2">
                                 <span className={cn('text-[11px]', proposal.status === 'blocked' ? 'text-red-300' : 'text-slate-500')}>{proposal.status === 'blocked' ? 'Conflit à résoudre' : 'Cliquez pour voir la source'}</span>
-                                <Button type="button" variant="outline" size="xs" disabled={proposal.status === 'blocked' || added || saving} onClick={() => void addAutomaticProposal(proposal)}>{added ? 'Ajouté' : 'Ajouter aux métrés'}</Button>
+                                <Button type="button" variant="outline" size="xs" disabled={proposal.status === 'blocked' || pageBlocked || added || saving} onClick={() => void addAutomaticProposal(proposal)}>{added ? 'Ajouté' : 'Ajouter aux métrés'}</Button>
                               </div>
                             </div>
                           );
@@ -1359,15 +1399,19 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 {mode === 'project' && PLAN_VISION_ENABLED && selectedDocument.pageCount === 1 && page === 1 && (
                   <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-3">
                     <p className="text-sm font-medium text-white">Relecture visuelle facultative</p>
-                    <p className="mt-1 text-xs text-slate-400">La page est envoyée uniquement après votre clic. Les indices reçus ne créent aucune quantité.</p>
-                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" disabled={visualAnalyzing} onClick={() => void analyzePageVisually()}>
+                    <label className="mt-2 flex items-start gap-2 text-xs text-slate-300">
+                      <input type="checkbox" className="mt-0.5 accent-violet-400" checked={visionConsentFor === pageKey}
+                        onChange={(event) => setVisionConsentFor(event.currentTarget.checked ? pageKey : undefined)} />
+                      J’autorise l’envoi de cette page à OpenAI pour la relecture.
+                    </label>
+                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" disabled={visualAnalyzing || visionConsentFor !== pageKey} onClick={() => void analyzePageVisually()}>
                       {visualAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                       Lire cette page avec OpenAI
                     </Button>
                     {visualAnalysisError && <p className="mt-2 text-xs text-red-300" role="alert">{visualAnalysisError}</p>}
                     {visualAnalysis && <div className="mt-3 space-y-2 text-xs">
                       <p className="text-violet-200">{visualAnalysis.cached ? 'Résultat déjà contrôlé en cache.' : 'Nouvelle relecture reçue.'}</p>
-                      {visualAnalysis.observations.map((observation, index) => <div key={`${observation.kind}-${index}`} className="rounded border border-violet-500/20 p-2 text-slate-300"><strong className="text-violet-200">{observation.kind}</strong><p className="mt-1">{observation.text}</p></div>)}
+                      {visualAnalysis.observations.map((observation, index) => <div key={`${observation.kind}-${index}`} className="rounded border border-violet-500/20 p-2 text-slate-300"><strong className="text-violet-200">{observation.evidence === 'written' ? 'Texte relevé · à vérifier sur la page' : observation.evidence === 'visual' ? 'Hypothèse visuelle' : 'Point à vérifier'}</strong><p className="mt-1">{observation.text}</p></div>)}
                       {visualAnalysis.questions.map((question, index) => <p key={`visual-question-${index}`} className="text-amber-200">À confirmer : {question}</p>)}
                     </div>}
                   </div>

@@ -37,7 +37,7 @@
     "pages": [{ "document_type": "COUPE" }, { "document_type": "FACADE" }]
   },
   "geometries-piegeuses.pdf": {
-    "pages": [{ "automatic_measurements": 0, "missing": ["vector_geometry"], "scales": [50] }]
+    "pages": [{ "areas_m2": { "Atelier": 8.587 }, "automatic_measurements": 5, "missing": ["unsupported_contour"], "scales": [50] }]
   },
   "rectangle-transforme.pdf": {
     "pages": [{
@@ -55,6 +55,14 @@
       { "areas_m2": { "Chambre 1": 12 }, "perimeters_m": { "Chambre 1": 14 }, "volumes_m3": { "Chambre 1": 30 }, "doors": 0, "windows": 0 },
       { "areas_m2": { "Séjour": 20 }, "perimeters_m": { "Séjour": 18 }, "automatic_measurements": 3, "contradictions": 1, "all_measurements_blocked": true, "missing_prefixes": ["height_ambiguous:"] },
       { "areas_m2": { "Salon": 12 }, "perimeters_m": { "Salon": 14 }, "automatic_measurements": 5, "doors": 1, "windows": 2, "missing_prefixes": ["height:"] }
+    ]
+  },
+  "maison-irreguliere-tce.pdf": {
+    "pages": [
+      { "areas_m2": { "Séjour": 16, "Atelier": 24 }, "perimeters_m": { "Séjour": 18, "Atelier": 28 }, "volumes_m3": { "Séjour": 40, "Atelier": 60 }, "doors": 1, "wall_gross_m2": 45, "wall_deductions_m2": 1.8, "wall_net_m2": 43.2 },
+      { "areas_m2": { "Bureau": 18 }, "perimeters_m": { "Bureau": 18 }, "volumes_m3": { "Bureau": 42.3 } },
+      { "document_type": "COUPE", "dimension_values_m": [12.5, 2.5], "automatic_measurements": 0 },
+      { "automatic_measurements": 0, "missing": ["ambiguous_contour:cellier", "unsupported_contour"] }
     ]
   }
 }

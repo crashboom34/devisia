@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { inspectPlanFile } from "../_shared/plan-file-validation.ts";
+import { scanQuarantinedPlan } from "../_shared/plan-malware-scan.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -83,24 +84,27 @@ Deno.serve(async (request) => {
       return json({ error: "Quarantined file unavailable" }, 422);
     }
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    const sizeValid = bytes.byteLength === Number(version.file_size_bytes) &&
+      bytes.byteLength > 0 && bytes.byteLength <= Number(capability.maxFileBytes);
+    const verdict = sizeValid ? await scanQuarantinedPlan(bytes) : null;
+    if (verdict === "error" || verdict === "timeout") {
+      return json({
+        reasonCode: verdict === "timeout" ? "SCAN_TIMEOUT" : "SCAN_UNAVAILABLE",
+        error: "Le contrôle antivirus doit aboutir avant l’ouverture du document.",
+      }, 503);
+    }
     const mediaType = (Array.isArray(version.plan_documents)
       ? version.plan_documents[0]
       : version.plan_documents)?.media_type;
-    let inspected = await inspectPlanFile(
+    const inspected = verdict === "clean" ? await inspectPlanFile(
       bytes,
       mediaType,
       Number(capability.maxPages),
       Number(capability.maxFileBytes),
-    );
-    if (bytes.byteLength !== Number(version.file_size_bytes)) {
-      inspected = {
-        valid: false,
-        pageCount: null,
-        width: null,
-        height: null,
-        reasonCode: "INVALID_STRUCTURE",
-      };
-    }
+    ) : {
+      valid: false, pageCount: null, width: null, height: null,
+      reasonCode: verdict === "infected" ? "SCAN_INFECTED" : "INVALID_STRUCTURE",
+    };
     const sha = inspected.valid ? await sha256(bytes) : null;
     const { data: finalized, error: finalizeError } = await admin.rpc(
       "finalize_plan_document_version",

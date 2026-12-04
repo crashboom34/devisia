@@ -250,5 +250,51 @@ def main():
     pdf("rectangle-transforme.pdf", [transformed_rectangle])
     crop_transformed_fixture()
     pdf("associations-ambigues.pdf", [duplicated_room_labels, opening_prefix, ambiguous_heights, openings_without_height])
+def polygon_room(c, x, y, vertices, name, label_at):
+    contour = c.beginPath()
+    for index, (dx, dy) in enumerate(vertices):
+        drawing_command = contour.moveTo if index == 0 else contour.lineTo
+        drawing_command(x + dx * PT_PER_M_50, y + dy * PT_PER_M_50)
+    contour.close()
+    c.drawPath(contour, stroke=1, fill=0)
+    note(c, x + label_at[0] * PT_PER_M_50, y + label_at[1] * PT_PER_M_50, name, size=11)
+
+
+def irregular_ground_floor(c: Canvas):
+    header(c, "MAISON TEST - RDC", "Q-132", "A", "RDC")
+    polygon_room(c, 90, 370, [(0, 0), (5, 0), (5, 2), (3, 2), (3, 4), (0, 4)], "Séjour", (1, 1))
+    polygon_room(c, 560, 370, [(0, 0), (6, 0), (6, 5), (4, 5), (4, 2), (2, 2), (2, 5), (0, 5)], "Atelier", (.4, 3))
+    note(c, 90, 280, "HSP : 2,50 m")
+    note(c, 90, 255, "Ouvertures Séjour: 1 porte 0,90 x 2,00 m")
+    note(c, 90, 230, "Largeur bâtiment : 12,00 m")
+    note(c, 90, 205, "Refend RF-01 | Poteau P01 | Escalier E01")
+
+
+def irregular_attic(c: Canvas):
+    header(c, "MAISON TEST - ETAGE", "Q-133", "A", "R+1")
+    polygon_room(c, 130, 410, [(0, 0), (6, 0), (3, 4), (0, 4)], "Bureau", (1, 1))
+    note(c, 90, 280, "HSP Bureau : 2,35 m")
+
+
+def irregular_section(c: Canvas):
+    header(c, "MAISON TEST - COUPE", "Q-134", "A", "RDC", document_type="COUPE")
+    note(c, 90, 690, "Largeur bâtiment : 12,50 m")
+    note(c, 90, 660, "HSP Séjour : 2,50 m")
+    note(c, 90, 630, "Matériau parois : brique")
+
+
+def topology_traps(c: Canvas):
+    header(c, "MAISON TEST - RESERVATIONS", "Q-135", "A", "R+2")
+    polygon_room(c, 80, 320, [(0, 0), (5, 0), (5, 5), (0, 5)], "Cellier", (.4, .4))
+    c.rect(145, 410, 45, 50, stroke=1, fill=0)
+    polygon_room(c, 480, 320, [(0, 0), (5, 0), (5, 2), (2, 2), (2, 5), (0, 5)], "Chambre 1", (3, 3))
+    polygon_room(c, 820, 320, [(0, 0), (4, 3), (0, 3), (4, 0)], "Chambre 2", (1, 1))
+
+
+def v132_corpus():
+    pdf("maison-irreguliere-tce.pdf", [irregular_ground_floor, irregular_attic, irregular_section, topology_traps])
+
+
 if __name__ == "__main__":
     main()
+    v132_corpus()

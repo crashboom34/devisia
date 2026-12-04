@@ -60,6 +60,7 @@ jobs:
           node tests/plans-preview.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
           node tests/plans-corpus.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
           DEVIZIA_TAKEOFF_PREVIEW_URL=http://127.0.0.1:3113 DEVIZIA_TAKEOFF_EVIDENCE_DIR="$RUNNER_TEMP/plans-parcours" node tests/plans-takeoff-preview.e2e.mjs
+          PLANS_CI_BLOCK_STATIC_FONTS=true node tests/plans-dossier-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/plans-dossier"
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend servi le 2 décembre
