@@ -3,8 +3,9 @@
 
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { AutoGrowingTextarea } from '@/components/ui/auto-growing-textarea';
 import { Button } from '@/components/ui/button';
-import { Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react';
 import type { EstimateItem } from '@/lib/pricing/engine';
 import {
   AlertDialog,
@@ -28,6 +29,10 @@ interface EditableEstimateRowProps {
   onDelete: (categoryIndex: number, itemIndex: number) => void;
   formatCurrency: (amount: number) => string;
   calculateMargin: (item: EstimateItem) => { margin: number; marginPercent: number } | null;
+  onDuplicate: (categoryIndex: number, itemIndex: number) => void;
+  onMove: (categoryIndex: number, itemIndex: number, direction: -1 | 1) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
 }
 
 export default function EditableEstimateRow({
@@ -40,6 +45,10 @@ export default function EditableEstimateRow({
   onDelete,
   formatCurrency,
   calculateMargin,
+  onDuplicate,
+  onMove,
+  canMoveUp,
+  canMoveDown,
 }: EditableEstimateRowProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const margin = viewMode === 'internal' ? calculateMargin(item) : null;
@@ -55,43 +64,39 @@ export default function EditableEstimateRow({
     <tr
       className={`border-b border-gray-800 ${itemIndex % 2 === 0 ? 'bg-brand-darkCard' : 'bg-brand-darkLight'} hover:bg-brand-dark transition-colors`}
     >
-      <td className="p-3 font-medium text-sm text-white">
+      <td className="min-w-72 whitespace-normal break-words p-3 align-top text-sm text-white">
         {isEditing ? (
-          <Input
-            value={item.poste}
-            onChange={(e) => handleChange('poste', e.target.value)}
-            className="h-8 text-sm bg-brand-darkLight border-gray-700 text-white"
-          />
+          <div className="space-y-2">
+            <AutoGrowingTextarea
+              aria-label="Intitulé du poste"
+              value={item.poste}
+              rows={2}
+              onChange={(e) => handleChange('poste', e.target.value)}
+              className="min-h-14 bg-brand-darkLight text-sm font-medium leading-5 text-white border-gray-700"
+            />
+            <AutoGrowingTextarea
+              aria-label="Description technique du poste"
+              value={item.description}
+              rows={2}
+              onChange={(e) => handleChange('description', e.target.value)}
+              className="min-h-14 bg-brand-darkLight text-xs leading-5 text-gray-200 border-gray-700"
+            />
+          </div>
         ) : (
-          item.poste
+          <div className="space-y-1">
+            <p className="font-medium leading-5"><span className="mr-2 text-xs text-gray-500">{categoryIndex + 1}.{itemIndex + 1}</span>{item.poste}</p>
+            {item.description && <p className="whitespace-pre-wrap break-words text-xs font-normal leading-5 text-gray-400">{item.description}</p>}
+            {viewMode === 'detailed' && (item.materials_cost || item.labor_cost) && (
+              <div className="space-y-0.5 pt-1 text-xs font-normal text-gray-500">
+                {item.materials_cost && <div className="text-gray-400">Matériaux: {formatCurrency(item.materials_cost)}</div>}
+                {item.labor_cost && <div className="text-gray-400">Main-d'œuvre: {formatCurrency(item.labor_cost)}</div>}
+              </div>
+            )}
+          </div>
         )}
       </td>
-      {viewMode !== 'client' && (
-        <>
-          <td className="p-3 text-sm max-w-xs text-gray-300">
-            {isEditing ? (
-              <Input
-                value={item.description}
-                onChange={(e) => handleChange('description', e.target.value)}
-                className="h-8 text-sm bg-brand-darkLight border-gray-700 text-white"
-              />
-            ) : (
-              <>
-                {item.description}
-                {viewMode === 'detailed' && (item.materials_cost || item.labor_cost) && (
-                  <div className="text-xs text-gray-500 mt-1 space-y-0.5">
-                    {item.materials_cost && (
-                      <div className="text-gray-400">Matériaux: {formatCurrency(item.materials_cost)}</div>
-                    )}
-                    {item.labor_cost && (
-                      <div className="text-gray-400">Main-d'œuvre: {formatCurrency(item.labor_cost)}</div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </td>
-          <td className="p-3 text-center text-sm text-gray-300">
+      <>
+          <td className="w-20 p-3 text-center text-sm text-gray-300">
             {isEditing ? (
               <Input
                 type="number"
@@ -105,7 +110,7 @@ export default function EditableEstimateRow({
               item.quantity
             )}
           </td>
-          <td className="p-3 text-center text-xs text-gray-300">
+          <td className="w-20 p-3 text-center text-xs text-gray-300">
             {isEditing ? (
               <Input
                 value={item.unit}
@@ -116,7 +121,7 @@ export default function EditableEstimateRow({
               item.unit
             )}
           </td>
-          <td className="p-3 text-right text-sm text-gray-300">
+          <td className="w-28 p-3 text-right text-sm text-gray-300">
             {isEditing ? (
               <Input
                 type="number"
@@ -130,8 +135,8 @@ export default function EditableEstimateRow({
               formatCurrency(item.unit_price_ht)
             )}
           </td>
-          <td className="p-3 text-right font-semibold text-sm text-white">{formatCurrency(item.amount_ht)}</td>
-          <td className="p-3 text-center text-xs text-gray-300">
+          <td className="w-28 p-3 text-right font-semibold text-sm text-white">{formatCurrency(item.amount_ht)}</td>
+          <td className="w-20 p-3 text-center text-xs text-gray-300">
             {isEditing ? (
               <Input
                 type="number"
@@ -146,9 +151,8 @@ export default function EditableEstimateRow({
               `${item.tva_percent}%`
             )}
           </td>
-        </>
-      )}
-      <td className="p-3 text-right font-bold text-brand-green text-sm">
+      </>
+      <td className="w-28 p-3 text-right font-bold text-brand-green text-sm">
         {formatCurrency(item.amount_ttc)}
       </td>
       {viewMode === 'internal' && (margin || isEditing) && (
@@ -169,7 +173,11 @@ export default function EditableEstimateRow({
       )}
       {isEditing && (
         <td className="p-3 text-center">
-          <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+          <div className="flex items-center justify-center gap-1">
+            <Button type="button" variant="ghost" size="sm" disabled={!canMoveUp} aria-label="Monter la ligne" onClick={() => onMove(categoryIndex, itemIndex, -1)} className="h-8 w-8 p-0"><ArrowUp className="h-4 w-4" /></Button>
+            <Button type="button" variant="ghost" size="sm" disabled={!canMoveDown} aria-label="Descendre la ligne" onClick={() => onMove(categoryIndex, itemIndex, 1)} className="h-8 w-8 p-0"><ArrowDown className="h-4 w-4" /></Button>
+            <Button type="button" variant="ghost" size="sm" aria-label="Dupliquer la ligne" onClick={() => onDuplicate(categoryIndex, itemIndex)} className="h-8 w-8 p-0"><Copy className="h-4 w-4" /></Button>
+            <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
             <AlertDialogTrigger asChild>
               <Button
                 variant="ghost"
@@ -200,7 +208,8 @@ export default function EditableEstimateRow({
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
-          </AlertDialog>
+            </AlertDialog>
+          </div>
         </td>
       )}
     </tr>
