@@ -1166,10 +1166,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       </Card>
 
       {selectedDocument && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
-          <Card className="overflow-hidden border-slate-800 bg-brand-darkCard">
-            <CardHeader className="border-b border-slate-800 pb-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
+          <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
+            <CardHeader className="min-w-0 border-b border-slate-800 pb-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="truncate text-base text-white">{selectedDocument.name}</CardTitle>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1184,7 +1184,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                     {calibration && <Badge className="border-emerald-500/30 bg-emerald-500/10 text-emerald-200">Échelle calibrée</Badge>}
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-1">
                   <Button type="button" variant="ghost" size="sm" disabled={!capabilityEnabled || saving} onClick={() => versionInputRef.current?.click()}>Nouvelle version</Button>
                   <input ref={versionInputRef} className="sr-only" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(event) => {
                     const files = Array.from(event.target.files ?? []);
@@ -1197,8 +1197,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-0">
-              <div className="flex flex-wrap gap-2 border-b border-slate-800 p-3" aria-label="Outils de mesure">
+            <CardContent className="min-w-0 p-0">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2 border-b border-slate-800 p-3" aria-label="Outils de mesure">
                 <ToolButton active={tool === 'select'} onClick={() => { setTool('select'); setDraftPoints([]); }} icon={MousePointer2}>Consulter</ToolButton>
                 <ToolButton active={tool === 'calibrate'} onClick={() => { setTool('calibrate'); setDraftPoints([]); }} icon={Ruler}>Calibrer</ToolButton>
                 <ToolButton active={tool === 'length'} onClick={() => { setTool('length'); setDraftPoints([]); }} icon={ScanLine}>Longueur</ToolButton>
@@ -1206,11 +1206,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 <ToolButton active={tool === 'count'} onClick={() => { setTool('count'); setDraftPoints([]); }} icon={Plus}>Compter</ToolButton>
               </div>
 
-              <div className="relative min-h-[260px] overflow-auto bg-slate-950 p-3 sm:min-h-[420px] sm:p-5">
+              <div className="relative min-w-0 max-w-full min-h-[260px] overflow-auto bg-slate-950 p-3 sm:min-h-[420px] sm:p-5">
                 {loadingPage && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70"><Loader2 className="h-7 w-7 animate-spin text-cyan-300" /></div>}
-                <div className={cn('relative mx-auto w-fit max-w-full select-none bg-white shadow-2xl', tool !== 'select' && 'cursor-crosshair')}
+                <div className={cn('relative mx-auto min-w-0 w-fit max-w-full select-none bg-white shadow-2xl', tool !== 'select' && 'cursor-crosshair')}
                   onClick={handleCanvasClick} data-testid="plan-canvas">
-                  <canvas ref={canvasRef} className="block h-auto max-h-[72vh] max-w-full" />
+                  <canvas ref={canvasRef} className="block h-auto min-w-0 max-h-[72vh] max-w-full" />
                   <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-label="Annotations du plan">
                     {overlayMeasurements.map((measurement) => (
                       <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
@@ -1245,7 +1245,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             </CardContent>
           </Card>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <Card className="border-slate-800 bg-brand-darkCard">
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Lecture documentaire</CardTitle></CardHeader>
               <CardContent className="space-y-3">
