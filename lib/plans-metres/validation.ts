@@ -50,7 +50,8 @@ export function parsePlansCommand(value: unknown, maxFileBytes: number): PlansCo
     if (!Array.isArray(value.measurementIds) || value.measurementIds.length < 1 || value.measurementIds.length > 200 || !value.measurementIds.every(isUuid)) throw new Error('Sélection de métrés invalide.');
     if (new Set(value.measurementIds).size !== value.measurementIds.length) throw new Error('Métrés dupliqués.');
     if (!isUuid(value.operationKey)) throw new Error('Clé de reprise invalide.');
-    return { action: value.action, measurementIds: value.measurementIds, operationKey: value.operationKey };
+    const pricingInputs = parsePricingInputs(value.pricingInputs, new Set(value.measurementIds));
+    return { action: value.action, measurementIds: value.measurementIds, operationKey: value.operationKey, pricingInputs };
   }
   if (value.action === 'applyQuoteProposal') {
     if (!isUuid(value.proposalId) || !isUuid(value.operationKey)) throw new Error('Proposition invalide.');
@@ -61,6 +62,31 @@ export function parsePlansCommand(value: unknown, maxFileBytes: number): PlansCo
     return { action: value.action, documentId: value.documentId };
   }
   throw new Error('Commande inconnue.');
+}
+
+function parsePricingInputs(value: unknown, selectedMeasurementIds: Set<string>) {
+  if (value === undefined) return undefined;
+  if (!isRecord(value) || Object.keys(value).length > 200) throw new Error('Paramètres de préchiffrage invalides.');
+  const parsed: Record<string, { wastePercent?: number; packSize?: number; unitsPerHour?: number }> = {};
+  for (const [measurementId, input] of Object.entries(value)) {
+    if (!isUuid(measurementId) || !selectedMeasurementIds.has(measurementId) || !isRecord(input)) throw new Error('Paramètres de préchiffrage invalides.');
+    const allowed = new Set(['wastePercent', 'packSize', 'unitsPerHour']);
+    if (Object.keys(input).some((key) => !allowed.has(key))) throw new Error('Paramètres de préchiffrage invalides.');
+    const wastePercent = input.wastePercent;
+    const packSize = input.packSize;
+    const unitsPerHour = input.unitsPerHour;
+    if (wastePercent !== undefined && (typeof wastePercent !== 'number' || !Number.isFinite(wastePercent) || wastePercent < 0 || wastePercent > 100 || !hasAtMostSixDecimals(wastePercent))) throw new Error('Taux de perte invalide.');
+    if (packSize !== undefined && (typeof packSize !== 'number' || !Number.isFinite(packSize) || packSize <= 0 || packSize > 1_000_000 || !hasAtMostSixDecimals(packSize))) throw new Error('Conditionnement invalide.');
+    if (unitsPerHour !== undefined && (typeof unitsPerHour !== 'number' || !Number.isFinite(unitsPerHour) || unitsPerHour <= 0 || unitsPerHour > 1_000_000 || !hasAtMostSixDecimals(unitsPerHour))) throw new Error('Cadence invalide.');
+    parsed[measurementId] = { wastePercent, packSize, unitsPerHour };
+  }
+  return parsed;
+}
+
+function hasAtMostSixDecimals(value: number) {
+  const [coefficient, exponentText] = value.toString().toLowerCase().split('e');
+  const fractionLength = coefficient.split('.')[1]?.length ?? 0;
+  return Math.max(0, fractionLength - Number(exponentText ?? 0)) <= 6;
 }
 
 function parseMeasurement(value: Record<string, unknown>): SaveMeasurementInput {
@@ -92,6 +118,7 @@ function isMeasurementSource(value: unknown): value is MeasurementSource {
     if (!isRecord(value.scale) || typeof value.scale.drawingUnits !== 'number' || typeof value.scale.realUnits !== 'number' || value.scale.drawingUnits <= 0 || value.scale.realUnits <= 0 || !['mm', 'cm', 'm'].includes(String(value.scale.unit))) return false;
     if (!Array.isArray(value.scale.referencePoints) || value.scale.referencePoints.length !== 2 || !value.scale.referencePoints.every(point => isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return false;
   }
+  if (value.heightMeters !== undefined && (typeof value.heightMeters !== 'number' || !Number.isFinite(value.heightMeters) || value.heightMeters <= 0 || value.heightMeters > 100)) return false;
   return value.explicitText === undefined || (typeof value.explicitText === 'string' && value.explicitText.length <= 500);
 }
 
@@ -113,10 +140,13 @@ export function verifyGeometricQuantity(input: SaveMeasurementInput): number {
     unit: 'm',
     pageSize: { width: pageSize.width, height: pageSize.height },
   };
-  if ((input.kind === 'length' && input.unit !== 'm') || (input.kind === 'area' && input.unit !== 'm²') || input.kind === 'count') {
+  if ((input.kind === 'length' && input.unit !== 'm') || (input.kind === 'area' && input.unit !== 'm²') ||
+      (input.kind === 'volume' && (input.unit !== 'm³' || !input.source.heightMeters)) || input.kind === 'count') {
     throw new Error('Unité géométrique invalide.');
   }
-  const quantity = calculateQuantity(input.kind, input.source.normalizedPoints, calibration);
+  const quantity = input.kind === 'volume'
+    ? calculateQuantity('area', input.source.normalizedPoints, calibration) * input.source.heightMeters!
+    : calculateQuantity(input.kind, input.source.normalizedPoints, calibration);
   if (!closeEnough(quantity, input.quantity, 1e-5)) throw new Error('La quantité ne correspond pas à la géométrie source.');
   return quantity;
 }

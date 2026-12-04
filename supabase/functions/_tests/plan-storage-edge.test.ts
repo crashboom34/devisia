@@ -66,7 +66,12 @@ Deno.test('Storage signatures and purge depend on the caller, project, version s
         assert.deepEqual(body.prefixes, [path]);
         return json([]);
       }
-      assert.equal(headers.get('authorization'), 'Bearer fixture-session');
+      assert.equal(
+        headers.get('authorization'),
+        endpoint.endsWith('/finish_plan_storage_purge_for_version')
+          ? 'Bearer test-service'
+          : 'Bearer fixture-session',
+      );
       if (endpoint.endsWith('/user')) {
         return json({
           id: actor,
@@ -85,6 +90,12 @@ Deno.test('Storage signatures and purge depend on the caller, project, version s
         return deletionAllowed
           ? json({ id: version })
           : json({ message: 'refused', code: '42501' }, 403);
+      }
+      if (endpoint.endsWith('/finish_plan_storage_purge_for_version')) {
+        assert.equal(body.p_version_id, version);
+        assert.equal(body.p_purged, true);
+        assert.equal(body.p_error_code, null);
+        return json(true);
       }
       assert(endpoint.endsWith('/plan_document_versions'));
       assert.equal(url.searchParams.get('project_id'), 'eq.' + project);
@@ -129,7 +140,7 @@ Deno.test('Storage signatures and purge depend on the caller, project, version s
     assert.equal(services.length, 2);
     deletionAllowed = true;
     const removed = await call('deleteDocument', { documentId: version });
-    assert.equal(removed.status, 200);
+    assert.equal(removed.status, 200, JSON.stringify(await removed.clone().json()));
     assert.equal((await removed.json()).purged, true);
     assert.equal(services.length, 3);
   } finally {

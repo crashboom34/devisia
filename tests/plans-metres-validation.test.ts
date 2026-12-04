@@ -63,6 +63,36 @@ describe('Plans and measurements input boundaries', () => {
     expect(() => verifyGeometricQuantity(crossed)).toThrow('se croise');
   });
 
+  it('keeps volume semantics and verifies the height factor', () => {
+    const command = parsePlansCommand({
+      action: 'saveMeasurement', documentVersionId: versionId, pageNumber: 1, kind: 'volume', label: 'Volume séjour', quantity: 250, unit: 'm³', method: 'geometric', assumptions: ['Hauteur écrite : 2,50 m.'],
+      source: {
+        page: 1, pageSize: { width: 1000, height: 1000, unit: 'px' }, heightMeters: 2.5,
+        normalizedPoints: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.5 }, { x: 0.1, y: 0.5 }],
+        scale: { referencePoints: [{ x: 0.1, y: 0.05 }, { x: 0.5, y: 0.05 }], drawingUnits: 400, realUnits: 10, unit: 'm' },
+      },
+    }, 1000);
+    if (command.action !== 'saveMeasurement') throw new Error('Unexpected command');
+    expect(verifyGeometricQuantity(command)).toBeCloseTo(250, 8);
+    expect(() => verifyGeometricQuantity({ ...command, source: { ...command.source, heightMeters: undefined } })).toThrow('Unité géométrique invalide');
+  });
+
+  it('validates bounded pricing inputs tied to selected measurements', () => {
+    const operationKey = '22222222-2222-4222-8222-222222222222';
+    expect(parsePlansCommand({
+      action: 'createQuoteProposal', measurementIds: [versionId], operationKey,
+      pricingInputs: { [versionId]: { wastePercent: 8, packSize: 1.44, unitsPerHour: 4.5 } },
+    }, 1000)).toMatchObject({ pricingInputs: { [versionId]: { wastePercent: 8, packSize: 1.44, unitsPerHour: 4.5 } } });
+    expect(() => parsePlansCommand({
+      action: 'createQuoteProposal', measurementIds: [versionId], operationKey,
+      pricingInputs: { [versionId]: { wastePercent: 101 } },
+    }, 1000)).toThrow('Taux de perte invalide');
+    expect(() => parsePlansCommand({
+      action: 'createQuoteProposal', measurementIds: [versionId], operationKey,
+      pricingInputs: { [operationKey]: { packSize: 2 } },
+    }, 1000)).toThrow('Paramètres de préchiffrage invalides');
+  });
+
   it('rejects suspicious PDFs and accepts bounded passive files', () => {
     const passive = encoder.encode('%PDF-1.7\n1 0 obj << /Type /Page >> endobj\n%%EOF');
     expect(inspectPlanFile(passive, 'application/pdf', 3)).toEqual({ valid: true, pageCount: 1, reason: null });

@@ -13,6 +13,13 @@ const nextConfig = {
   },
   compress: true,
   productionBrowserSourceMaps: false,
+  outputFileTracingIncludes: {
+    '/api/plans/ocr-assets/*': [
+      './node_modules/tesseract.js/dist/worker.min.js',
+      './node_modules/tesseract.js-core/tesseract-core*-lstm.wasm.js',
+      './node_modules/@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
+    ],
+  },
   images: {
     unoptimized: true,
     formats: ['image/avif', 'image/webp'],

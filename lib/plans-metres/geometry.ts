@@ -89,6 +89,7 @@ export function calculateQuantity(
   calibration?: PageCalibration,
 ): number {
   if (kind === 'count') return points.length;
+  if (kind === 'volume') throw new Error('Un volume nécessite une surface source et une hauteur vérifiable.');
   if (!calibration) throw new Error("Calibrez d'abord cette page à partir d'une cote connue.");
   return kind === 'length'
     ? calculateLength(points, calibration)
@@ -130,5 +131,6 @@ function segmentsIntersect(
 export function requiredPointCount(kind: MeasurementKind) {
   if (kind === 'length') return 2;
   if (kind === 'area') return 3;
+  if (kind === 'volume') return 3;
   return 1;
 }

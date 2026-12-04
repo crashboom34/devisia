@@ -127,7 +127,7 @@ export async function handlePlanStorage(request: Request): Promise<Response> {
         return json({ error: "Invalid request" }, 400);
       }
       const versions = await scoped.from("plan_document_versions")
-        .select("storage_path").eq("project_id", body.projectId)
+        .select("id,storage_path").eq("project_id", body.projectId)
         .eq("document_id", body.documentId);
       if (versions.error || versions.data.length < 1) {
         return json({ error: "Delete refused" }, 403);
@@ -142,8 +142,18 @@ export async function handlePlanStorage(request: Request): Promise<Response> {
       const removedFiles = await admin.storage.from(BUCKET).remove(
         versions.data.map((version) => version.storage_path),
       );
+      const receiptUpdates = await Promise.all(versions.data.map((version) =>
+        admin.rpc("finish_plan_storage_purge_for_version", {
+          p_version_id: version.id,
+          p_purged: !removedFiles.error,
+          p_error_code: removedFiles.error ? "STORAGE_DELETE_FAILED" : null,
+        })
+      ));
       if (removedFiles.error) {
         return json({ error: "Purge incomplete", retryable: true }, 503);
+      }
+      if (receiptUpdates.some((receipt) => receipt.error || receipt.data !== true)) {
+        return json({ error: "Purge receipt incomplete", retryable: true }, 503);
       }
       return json({ document: removedDocument.data, purged: true });
     }

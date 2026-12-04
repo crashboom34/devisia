@@ -1,6 +1,6 @@
 export const PLAN_MEDIA_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const;
 export const PLAN_CLASSIFICATIONS = ['architectural_plan', 'site_plan', 'floor_plan', 'section', 'facade', 'foundation', 'photo', 'other'] as const;
-export const MEASUREMENT_KINDS = ['length', 'area', 'count'] as const;
+export const MEASUREMENT_KINDS = ['length', 'area', 'count', 'volume'] as const;
 export const MEASUREMENT_METHODS = ['explicit_dimension', 'geometric', 'ai_estimate', 'manual'] as const;
 export const MEASUREMENT_STATUSES = ['proposed', 'needs_review', 'validated', 'rejected'] as const;
 
@@ -31,6 +31,7 @@ export interface MeasurementSource {
     unit: 'mm' | 'cm' | 'm';
   };
   explicitText?: string;
+  heightMeters?: number;
 }
 
 export interface PlanCapability {
@@ -38,6 +39,8 @@ export interface PlanCapability {
   maxPages: number;
   maxFileBytes: number;
   allowedMediaTypes: PlanMediaType[];
+  autoTakeoff?: boolean;
+  localOcr?: boolean;
 }
 
 export interface PlanDocumentVersion {
@@ -82,6 +85,14 @@ export interface CreatePlanDocumentInput {
   documentId?: string;
 }
 
+export interface PlanPricingInput {
+  wastePercent?: number;
+  packSize?: number;
+  unitsPerHour?: number;
+}
+
+export type PlanPricingInputs = Record<string, PlanPricingInput>;
+
 export interface FinalizePlanUploadInput {
   action: 'finalizeUpload';
   versionId: string;
@@ -111,6 +122,7 @@ export interface CreateQuoteProposalInput {
   action: 'createQuoteProposal';
   measurementIds: string[];
   operationKey: string;
+  pricingInputs?: PlanPricingInputs;
 }
 
 export interface ApplyQuoteProposalInput {

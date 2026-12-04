@@ -1,5 +1,7 @@
 # Plans & Métrés · architecture du candidat V1.3
 
+Les résultats V1.3.1, le comptage visuel et les règles de préchiffrage figurent dans le [contrat de la version suivante](PLANS-METRES-V131.md).
+
 ## Parcours métier
 
 L’artisan sélectionne une version et une page, lit les cotes proposées, calibre la page et désigne les ouvrages. Une cote écrite doit conserver son texte et son unité. Une longueur ou une aire calculée conserve ses points et sa calibration. Un comptage conserve les points marqués. Un changement de version de plan demande une nouvelle vérification. La validation humaine et la provenance sont deux attributs distincts. La précision d’un résultat dépend de la cote de référence, de la qualité du document et du geste de pointage.

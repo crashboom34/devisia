@@ -41,12 +41,29 @@ import {
 } from '@/lib/plans-metres/geometry';
 import { openPdfPreview, type PdfPagePreview } from '@/lib/plans-metres/pdf';
 import PlanAnalysisHistory from './PlanAnalysisHistory';
+import PlanPricingBasis from './PlanPricingBasis';
 import { readPlanDimensions } from '@/lib/plans-metres/dimensions';
+import {
+  analyzePlanTakeoff,
+  extractPdfTakeoffInput,
+  type TakeoffAnalysis,
+  type TakeoffInput,
+  type TakeoffMeasurement,
+  type TakeoffPageSize,
+} from '@/lib/plans-metres/takeoff';
+import { recognizePlanCanvas } from '@/lib/plans-metres/ocr';
+import { recordedVisionBySha256 } from '@/lib/plans-metres/recorded-vision';
+import {
+  buildPricingBasisDraft,
+  preparePricingInputsForQuoteProposal,
+  type PricingBasisInputs,
+} from '@/lib/plans-metres/pricing-basis';
 import {
   createPlanQuoteProposal,
   createPlanUpload,
   deletePlanDocument,
   finalizePlanUpload,
+  getPlanMeasurementCapabilities,
   listPlansAndMeasurements,
   savePlanMeasurement,
   applyPlanQuoteProposal,
@@ -73,6 +90,7 @@ const TOOL_LABELS: Record<MeasurementKind, string> = {
   length: 'Longueur',
   area: 'Surface',
   count: 'Comptage',
+  volume: 'Volume',
 };
 
 type Tool = 'select' | 'calibrate' | MeasurementKind;
@@ -99,7 +117,28 @@ interface PlansMetresWorkspaceProps {
   projectId: string;
   mode?: 'project' | 'demo';
   initialSampleUrl?: string;
+  additionalSampleUrl?: string;
 }
+
+interface VisualPlanObservation {
+  kind: string;
+  text: string;
+  zone: [number, number, number, number];
+}
+
+interface VisualPlanAnalysis {
+  observations: VisualPlanObservation[];
+  questions: string[];
+  cached: boolean;
+}
+
+interface LocalTakeoffCapabilities {
+  autoTakeoff: boolean;
+  localOcr: boolean;
+  loaded: boolean;
+}
+
+const PLAN_VISION_ENABLED = process.env.NEXT_PUBLIC_PLAN_VISION_ENABLED === 'true';
 
 function uid(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -125,7 +164,7 @@ function defaultClassification(file: File): PlanClassification {
   return 'floor_plan';
 }
 
-export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl }: PlansMetresWorkspaceProps) {
+export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl }: PlansMetresWorkspaceProps) {
   const [documents, setDocuments] = useState<LocalPlanDocument[]>([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>();
   const [page, setPage] = useState(1);
@@ -142,12 +181,30 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string; sourceText: string }>; questions: string[] }>();
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string>();
+  const [takeoffAnalysis, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
+  const [takeoffStatus, setTakeoffStatus] = useState<string>();
+  const [takeoffProgress, setTakeoffProgress] = useState(0);
+  const [takeoffAnalyzing, setTakeoffAnalyzing] = useState(false);
+  const [takeoffExpanded, setTakeoffExpanded] = useState(false);
+  const [selectedTakeoffId, setSelectedTakeoffId] = useState<string>();
+  const [takeoffPageSize, setTakeoffPageSize] = useState<TakeoffPageSize>();
+  const [visualAnalysis, setVisualAnalysis] = useState<VisualPlanAnalysis>();
+  const [visualAnalysisError, setVisualAnalysisError] = useState<string>();
+  const [visualAnalyzing, setVisualAnalyzing] = useState(false);
+  const [recordedVision, setRecordedVision] = useState<(typeof recordedVisionBySha256)[string]>();
+  const [visualAnalysisRecorded, setVisualAnalysisRecorded] = useState(false);
   const [proposalCreated, setProposalCreated] = useState(false);
   const [proposalId, setProposalId] = useState<string>();
   const [draftEstimateId, setDraftEstimateId] = useState<string>();
+  const [pricingInputs, setPricingInputs] = useState<PricingBasisInputs>({});
   const [correctionQuantity, setCorrectionQuantity] = useState('');
   const [saving, setSaving] = useState(false);
   const [capabilityEnabled, setCapabilityEnabled] = useState(mode === 'demo');
+  const [localCapabilities, setLocalCapabilities] = useState<LocalTakeoffCapabilities>({
+    autoTakeoff: mode === 'demo',
+    localOcr: mode === 'demo',
+    loaded: mode === 'demo',
+  });
   const [dragging, setDragging] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -159,6 +216,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const proposalOperationKeyRef = useRef<string | undefined>(undefined);
   const applyOperationKeyRef = useRef<string | undefined>(undefined);
   const analysisRequestRef = useRef(0);
+  const takeoffRequestRef = useRef(0);
+  const visualAnalysisRequestRef = useRef(0);
 
   const selectedDocument = documents.find((document) => document.versionId === selectedDocumentId);
   const selectedFile = selectedDocument?.file;
@@ -169,10 +228,42 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const calibration = pageKey ? calibrations[pageKey] : undefined;
   const selectedMeasurement = measurements.find((measurement) => measurement.id === selectedMeasurementId);
   const validatedMeasurements = measurements.filter((measurement) => measurement.status === 'validated');
+  const pricingMeasurements = validatedMeasurements.map((measurement) => ({
+    id: measurement.id,
+    label: measurement.label,
+    quantity: Math.round(measurement.quantity * 1_000_000) / 1_000_000,
+    unit: measurement.unit,
+  }));
+  const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === selectedTakeoffId);
+  const measurementsByLot = useMemo(() => {
+    const groups = new Map<string, WorkspaceMeasurement[]>();
+    for (const measurement of measurements) {
+      groups.set(measurement.lot, [...(groups.get(measurement.lot) ?? []), measurement]);
+    }
+    return Array.from(groups.entries());
+  }, [measurements]);
+  const automaticReadingAllowed = localCapabilities.autoTakeoff
+    && (selectedFile?.type === 'application/pdf' || localCapabilities.localOcr);
 
   useEffect(() => {
     setCorrectionQuantity(selectedMeasurement ? String(selectedMeasurement.quantity).replace('.', ',') : '');
   }, [selectedMeasurement]);
+
+  useEffect(() => {
+    if (mode !== 'demo' || !selectedFile?.size) {
+      setRecordedVision(undefined);
+      return;
+    }
+    let active = true;
+    void selectedFile.arrayBuffer().then((bytes) => crypto.subtle.digest('SHA-256', bytes)).then((digest) => {
+      if (!active) return;
+      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      setRecordedVision(recordedVisionBySha256[hash]);
+    }).catch(() => {
+      if (active) setRecordedVision(undefined);
+    });
+    return () => { active = false; };
+  }, [mode, selectedFile]);
 
   useEffect(() => {
     if (mode !== 'project') return;
@@ -196,6 +287,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
       const first = snapshot.documents.find((version) => version.validationStatus === 'validated');
       if (first) setSelectedDocumentId(first.id);
+      void getPlanMeasurementCapabilities(projectId).then((capability) => {
+        if (!active) return;
+        setLocalCapabilities({
+          autoTakeoff: capability.autoTakeoff,
+          localOcr: capability.localOcr,
+          loaded: true,
+        });
+      }).catch(() => {
+        if (active) setLocalCapabilities({ autoTakeoff: false, localOcr: false, loaded: true });
+      });
     }).catch((error) => {
       if (active) setNotice(error instanceof Error ? error.message : 'Le module ne peut pas être chargé.');
     });
@@ -279,17 +380,21 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   useEffect(() => {
     if (mode !== 'demo' || !initialSampleUrl || documents.length) return;
     let active = true;
-    void fetch(initialSampleUrl, { credentials: 'same-origin', cache: 'force-cache' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Échantillon indisponible');
-        const blob = await response.blob();
-        if (active) addFiles([new File([blob], 'atelier-cote.pdf', { type: 'application/pdf' })]);
+    const sampleUrls = [initialSampleUrl, additionalSampleUrl].filter((value): value is string => Boolean(value));
+    void Promise.all(sampleUrls.map(async (url) => {
+      const response = await fetch(url, { credentials: 'same-origin', cache: 'force-cache' });
+      if (!response.ok) throw new Error('Échantillon indisponible');
+      const blob = await response.blob();
+      return new File([blob], url.split('/').at(-1) || 'plan-demo.pdf', { type: 'application/pdf' });
+    }))
+      .then((samples) => {
+        if (active) addFiles(samples);
       })
       .catch(() => {
         if (active) setNotice("L'échantillon n'est pas disponible. Vous pouvez importer un PDF local.");
       });
     return () => { active = false; };
-  }, [addFiles, documents.length, initialSampleUrl, mode]);
+  }, [addFiles, additionalSampleUrl, documents.length, initialSampleUrl, mode]);
 
   useEffect(() => {
     setPage(1);
@@ -298,14 +403,38 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setAnalysis(undefined);
     setAnalysisError(undefined);
     setAnalyzing(false);
+    setTakeoffAnalysis(undefined);
+    setTakeoffStatus(undefined);
+    setTakeoffAnalyzing(false);
+    setTakeoffExpanded(false);
+    setSelectedTakeoffId(undefined);
+    setTakeoffPageSize(undefined);
+    setVisualAnalysis(undefined);
+    setVisualAnalysisError(undefined);
+    setVisualAnalyzing(false);
+    setVisualAnalysisRecorded(false);
     analysisRequestRef.current += 1;
+    takeoffRequestRef.current += 1;
+    visualAnalysisRequestRef.current += 1;
   }, [selectedDocumentId]);
 
   useEffect(() => {
     setAnalysis(undefined);
     setAnalysisError(undefined);
     setAnalyzing(false);
+    setTakeoffAnalysis(undefined);
+    setTakeoffStatus(undefined);
+    setTakeoffAnalyzing(false);
+    setTakeoffExpanded(false);
+    setSelectedTakeoffId(undefined);
+    setTakeoffPageSize(undefined);
+    setVisualAnalysis(undefined);
+    setVisualAnalysisError(undefined);
+    setVisualAnalyzing(false);
+    setVisualAnalysisRecorded(false);
     analysisRequestRef.current += 1;
+    takeoffRequestRef.current += 1;
+    visualAnalysisRequestRef.current += 1;
   }, [page]);
 
   useEffect(() => {
@@ -629,13 +758,261 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function analyzeCurrentPage() {
+    if (!selectedDocument || !selectedFile || !canvasRef.current || loadingPage) return;
+    if (!localCapabilities.autoTakeoff) {
+      setTakeoffStatus('Les propositions automatiques ne sont pas ouvertes pour cette entreprise. La mesure manuelle reste disponible.');
+      return;
+    }
+    if (selectedFile.type !== 'application/pdf' && !localCapabilities.localOcr) {
+      setTakeoffStatus("L’OCR local n’est pas ouvert pour cette entreprise. L’image reste mesurable manuellement.");
+      return;
+    }
+    const requestId = takeoffRequestRef.current + 1;
+    takeoffRequestRef.current = requestId;
+    setTakeoffAnalysis(undefined);
+    setSelectedTakeoffId(undefined);
+    setTakeoffProgress(0);
+    setTakeoffAnalyzing(true);
+    setTakeoffStatus(selectedFile.type === 'application/pdf' ? 'Lecture de la structure du PDF…' : 'Lecture OCR locale de la page…');
+    try {
+      let input: TakeoffInput;
+      if (selectedFile.type === 'application/pdf') {
+        const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+        input = await extractPdfTakeoffInput(new Uint8Array(await selectedFile.arrayBuffer()), {
+          documentId: selectedDocument.id,
+          versionId: selectedDocument.versionId,
+          page,
+        });
+        if (input.textRuns.length < 2) {
+          if (!localCapabilities.localOcr) {
+            setTakeoffStatus("Cette page est un scan. L’OCR local n’est pas ouvert pour cette entreprise ; aucun texte n’a été lu.");
+            return;
+          }
+          setTakeoffStatus('Page scannée détectée · OCR local en cours…');
+          const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress);
+          input = {
+            ...input,
+            pageSize: { width: canvasRef.current.width, height: canvasRef.current.height, unit: 'px' as const },
+            textRuns: ocr.textRuns,
+            vectorPaths: undefined,
+          };
+          setPageText(ocr.textRuns.map((run) => run.text));
+          setTakeoffStatus(`${ocr.textRuns.length} ligne(s) lue(s) localement · analyse des cotes…`);
+        } else {
+          setTakeoffStatus('Analyse déterministe des textes et contours…');
+        }
+      } else {
+        const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress);
+        input = {
+          documentId: selectedDocument.id,
+          versionId: selectedDocument.versionId,
+          page,
+          pageSize: { width: canvasRef.current.width, height: canvasRef.current.height, unit: 'px' as const },
+          textRuns: ocr.textRuns,
+        };
+        setPageText(ocr.textRuns.map((run) => run.text));
+        setTakeoffStatus(`${ocr.textRuns.length} ligne(s) lue(s) localement · analyse des cotes…`);
+      }
+      const result = await analyzePlanTakeoff(input);
+      if (takeoffRequestRef.current !== requestId) return;
+      setTakeoffAnalysis(result);
+      setTakeoffPageSize(input.pageSize);
+      setSelectedTakeoffId(result.measurements[0]?.id);
+      setTakeoffStatus(result.measurements.length
+        ? `${result.measurements.length} proposition(s) à contrôler sur le plan.`
+        : 'Aucune quantité fiable proposée. Les données manquantes sont précisées ci-dessous.');
+    } catch (error) {
+      if (takeoffRequestRef.current === requestId) {
+        setTakeoffStatus(error instanceof Error ? error.message : "L’analyse locale n’a pas abouti.");
+      }
+    } finally {
+      if (takeoffRequestRef.current === requestId) {
+        setTakeoffProgress(0);
+        setTakeoffAnalyzing(false);
+      }
+    }
+  }
+
+  function automaticProposalAlreadyAdded(proposalId: string) {
+    return measurements.some((measurement) => measurement.assumptions.includes(`Proposition automatique ${proposalId}.`));
+  }
+
+  async function addAutomaticProposal(proposal: TakeoffMeasurement) {
+    if (!selectedDocument || proposal.status === 'blocked' || automaticProposalAlreadyAdded(proposal.id)) return;
+    const now = new Date().toISOString();
+    const canVerifyGeometry = proposal.method === 'vector_geometry' && Boolean(proposal.source.scale && takeoffPageSize);
+    const method: MeasurementMethod = canVerifyGeometry ? 'geometric' : 'explicit_dimension';
+    const roomName = proposal.label.includes(' · ') ? proposal.label.split(' · ').slice(1).join(' · ') : '';
+    const sourceArea = proposal.kind === 'volume'
+      ? takeoffAnalysis?.measurements.find((measurement) => measurement.kind === 'area' && measurement.label === `Sol · ${roomName}`)
+      : undefined;
+    const heightMeters = sourceArea && sourceArea.quantity > 0 ? proposal.quantity / sourceArea.quantity : undefined;
+    const pageSize = takeoffPageSize ?? { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' as const };
+    const measurement: WorkspaceMeasurement = {
+      id: uid('measurement'),
+      documentVersionId: selectedDocument.versionId,
+      pageNumber: proposal.source.page,
+      kind: proposal.kind,
+      label: proposal.label,
+      lot: proposal.lot,
+      quantity: proposal.quantity,
+      unit: proposal.unit,
+      method,
+      source: {
+        page: proposal.source.page,
+        lot: proposal.lot,
+        pageSize,
+        normalizedPoints: proposal.source.normalizedPoints,
+        explicitText: proposal.source.excerpt,
+        heightMeters,
+        scale: canVerifyGeometry && proposal.source.scale ? {
+          referencePoints: [{ x: 0, y: 0 }, { x: 1 / pageSize.width, y: 0 }],
+          drawingUnits: 1,
+          realUnits: proposal.source.scale.metersPerPoint,
+          unit: 'm',
+        } : undefined,
+      },
+      assumptions: [
+        ...proposal.assumptions,
+        `Proposition automatique ${proposal.id}.`,
+        `Méthode source : ${proposal.method} · confiance ${(proposal.confidence * 100).toFixed(0)} %.`,
+        ...(heightMeters ? [`Facteur hauteur : ${heightMeters.toFixed(3)} m.`] : []),
+        ...(proposal.gross !== undefined ? [`Quantité brute : ${proposal.gross} ${proposal.unit} · déductions : ${proposal.deductions ?? 0} ${proposal.unit} · nette : ${proposal.net ?? proposal.quantity} ${proposal.unit}.`] : []),
+      ],
+      status: 'needs_review',
+      validatedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSaving(true);
+    try {
+      const persisted = mode === 'project'
+        ? (await savePlanMeasurement(projectId, {
+            documentVersionId: measurement.documentVersionId,
+            pageNumber: measurement.pageNumber,
+            kind: measurement.kind,
+            label: measurement.label,
+            quantity: measurement.quantity,
+            unit: measurement.unit,
+            method: measurement.method,
+            source: measurement.source,
+            assumptions: measurement.assumptions,
+          })).measurement
+        : measurement;
+      const workspaceMeasurement = { ...persisted, lot: persisted.source.lot || measurement.lot };
+      setMeasurements((current) => [...current, workspaceMeasurement]);
+      setSelectedMeasurementId(workspaceMeasurement.id);
+      setProposalCreated(false);
+      setNotice('Proposition ajoutée aux métrés. Contrôlez-la puis validez-la.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "La proposition n’a pas été ajoutée.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function validateLot(lotName: string) {
+    const pending = measurements.filter((measurement) => measurement.lot === lotName && measurement.status !== 'validated');
+    if (!pending.length) return;
+    setSaving(true);
+    try {
+      if (mode === 'project') {
+        const results: WorkspaceMeasurement[] = [];
+        for (const measurement of pending) {
+          const persisted = (await validatePlanMeasurement(projectId, measurement.id, true)).measurement;
+          results.push({ ...persisted, lot: persisted.source.lot || measurement.lot });
+        }
+        const byId = new Map(results.map((measurement) => [measurement.id, measurement]));
+        setMeasurements((current) => current.map((measurement) => byId.get(measurement.id) ?? measurement));
+      } else {
+        const ids = new Set(pending.map((measurement) => measurement.id));
+        const now = new Date().toISOString();
+        setMeasurements((current) => current.map((measurement) => ids.has(measurement.id)
+          ? { ...measurement, status: 'validated', validatedAt: now, updatedAt: now }
+          : measurement));
+      }
+      setProposalCreated(false);
+      setNotice(`${pending.length} métré(s) du lot « ${lotName} » validé(s).`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'La validation du lot a échoué. Les validations déjà enregistrées sont conservées.');
+      if (mode === 'project') {
+        void listPlansAndMeasurements(projectId).then((snapshot) => {
+          setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
+        });
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function analyzePageVisually() {
+    if (!selectedDocument || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    const requestId = visualAnalysisRequestRef.current + 1;
+    visualAnalysisRequestRef.current = requestId;
+    setVisualAnalyzing(true);
+    setVisualAnalysis(undefined);
+    setVisualAnalysisRecorded(false);
+    setVisualAnalysisError(undefined);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-plan-visual', {
+        body: { projectId, versionId: selectedDocument.versionId, page: 1 },
+      });
+      if (error) throw error;
+      if (visualAnalysisRequestRef.current !== requestId) return;
+      const observations = Array.isArray(data?.observations)
+        ? data.observations.filter((observation: VisualPlanObservation) => (
+            typeof observation?.kind === 'string'
+            && typeof observation?.text === 'string'
+            && Array.isArray(observation?.zone)
+            && observation.zone.length === 4
+            && observation.zone.every(Number.isFinite)
+          )).map((observation: VisualPlanObservation) => ({
+            kind: observation.kind.slice(0, 80),
+            text: observation.text.slice(0, 500),
+            zone: observation.zone.map((value) => Math.min(1, Math.max(0, value))) as [number, number, number, number],
+          }))
+        : [];
+      setVisualAnalysis({
+        observations,
+        questions: Array.isArray(data?.questions) ? data.questions.filter((question: unknown) => typeof question === 'string').slice(0, 12) : [],
+        cached: data?.cached === true,
+      });
+    } catch (error) {
+      if (visualAnalysisRequestRef.current !== requestId) return;
+      setVisualAnalysisError(visualAnalysisFailureMessage(error));
+    } finally {
+      if (visualAnalysisRequestRef.current === requestId) setVisualAnalyzing(false);
+    }
+  }
+
+  function showRecordedVisualAnalysis() {
+    if (!recordedVision) return;
+    setVisualAnalysis({
+      observations: recordedVision.observations.flatMap((observation): VisualPlanObservation[] => {
+        if (observation.zone.length !== 4 || !observation.zone.every(Number.isFinite)) return [];
+        return [{
+          kind: observation.kind,
+          text: observation.text,
+          zone: observation.zone.map((value) => Math.min(1, Math.max(0, value))) as [number, number, number, number],
+        }];
+      }),
+      questions: recordedVision.questions,
+      cached: true,
+    });
+    setVisualAnalysisRecorded(true);
+    setVisualAnalysisError(undefined);
+  }
+
   async function createQuoteProposal() {
     if (!validatedMeasurements.length) return;
     setSaving(true);
     try {
       if (mode === 'project') {
         proposalOperationKeyRef.current ??= crypto.randomUUID();
-        const result = await createPlanQuoteProposal(projectId, validatedMeasurements.map((measurement) => measurement.id), proposalOperationKeyRef.current);
+        const draft = buildPricingBasisDraft(validatedMeasurements.map((measurement) => measurement.id), pricingInputs);
+        const result = await createPlanQuoteProposal(projectId, draft.selectedMeasurementIds, proposalOperationKeyRef.current, preparePricingInputsForQuoteProposal(draft));
         setProposalId(result.proposal.id);
       } else {
         setProposalId('demo-proposal');
@@ -838,6 +1215,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                     {overlayMeasurements.map((measurement) => (
                       <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
                     ))}
+                    {selectedTakeoff && <TakeoffShape measurement={selectedTakeoff} />}
+                    {visualAnalysis?.observations.map((observation, index) => {
+                      const [x0, y0, x1, y1] = observation.zone;
+                      return <rect key={`${observation.kind}-${index}`} x={x0 * 1000} y={y0 * 1000} width={Math.max(4, (x1 - x0) * 1000)} height={Math.max(4, (y1 - y0) * 1000)} fill="rgba(168,85,247,.12)" stroke="#c084fc" strokeWidth="5" strokeDasharray="12 8" />;
+                    })}
                     {calibration && <polyline points={calibration.points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill="none" stroke="#22d3ee" strokeWidth="6" strokeDasharray="14 10" />}
                     {draftPoints.length > 1 && <polyline points={draftPoints.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill={tool === 'area' ? 'rgba(34,211,238,.18)' : 'none'} stroke="#f59e0b" strokeWidth="7" />}
                     {draftPoints.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="11" fill="#f59e0b" stroke="white" strokeWidth="4" />)}
@@ -867,6 +1249,101 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             <Card className="border-slate-800 bg-brand-darkCard">
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Lecture documentaire</CardTitle></CardHeader>
               <CardContent className="space-y-3">
+                <div className="rounded-lg border border-cyan-500/25 bg-cyan-500/5 p-3">
+                  <div className="flex items-start gap-3">
+                    <ScanLine className="mt-0.5 h-5 w-5 shrink-0 text-cyan-300" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-white">Relever les ouvrages de cette page</p>
+                      <p className="mt-1 text-xs text-slate-400">Lecture locale des textes, cotes et contours. Un scan utilise un OCR français borné à 6 millions de pixels et 30 secondes.</p>
+                    </div>
+                  </div>
+                  <Button type="button" className="mt-3 w-full" disabled={loadingPage || takeoffAnalyzing || !localCapabilities.loaded || !automaticReadingAllowed} onClick={() => void analyzeCurrentPage()}>
+                    {takeoffAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
+                    {takeoffAnalyzing ? 'Lecture en cours…' : 'Analyser automatiquement'}
+                  </Button>
+                  {mode === 'project' && localCapabilities.loaded && !localCapabilities.autoTakeoff && <p className="mt-2 text-xs text-amber-200">Propositions automatiques fermées pour cette entreprise. Les outils de mesure manuelle restent disponibles.</p>}
+                  {mode === 'project' && localCapabilities.loaded && localCapabilities.autoTakeoff && selectedFile?.type !== 'application/pdf' && !localCapabilities.localOcr && <p className="mt-2 text-xs text-amber-200">OCR local fermé pour cette entreprise. Cette image reste mesurable manuellement.</p>}
+                  {takeoffAnalyzing && takeoffProgress > 0 && (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800" aria-label={`OCR ${Math.round(takeoffProgress * 100)} %`}>
+                      <div className="h-full rounded-full bg-cyan-400 transition-[width]" style={{ width: `${Math.round(takeoffProgress * 100)}%` }} />
+                    </div>
+                  )}
+                  {takeoffStatus && <p className="mt-2 text-xs text-cyan-100" role="status">{takeoffStatus}</p>}
+                </div>
+
+                {takeoffAnalysis && (
+                  <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-950/40 p-3" data-testid="takeoff-results">
+                    <div className="flex flex-wrap gap-2 text-[11px]">
+                      <Badge variant="outline" className="border-cyan-500/30 text-cyan-200">{takeoffAnalysis.facts.length} fait(s)</Badge>
+                      <Badge variant="outline" className="border-cyan-500/30 text-cyan-200">{takeoffAnalysis.measurements.length} proposition(s)</Badge>
+                      <Badge variant="outline" className="border-amber-500/30 text-amber-200">{takeoffAnalysis.missingData.length} donnée(s) manquante(s)</Badge>
+                    </div>
+                    {takeoffAnalysis.contradictions.map((contradiction, index) => (
+                      <p key={`contradiction-${index}`} className="rounded border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200"><strong>Bloqué :</strong> {contradiction.message}</p>
+                    ))}
+                    {takeoffAnalysis.missingData.map((missing) => (
+                      <p key={missing.code} className="rounded border border-amber-500/20 bg-amber-500/5 p-2 text-xs text-amber-100">{missing.message}</p>
+                    ))}
+                    {takeoffAnalysis.measurements.length > 0 && (
+                      <div className="space-y-2">
+                        {(takeoffExpanded ? takeoffAnalysis.measurements : takeoffAnalysis.measurements.slice(0, 8)).map((proposal) => {
+                          const added = automaticProposalAlreadyAdded(proposal.id);
+                          const selected = proposal.id === selectedTakeoffId;
+                          return (
+                            <div key={proposal.id} data-testid={`takeoff-proposal-${proposal.id}`} className={cn('rounded-lg border p-2.5', selected ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/50')}>
+                              <button type="button" className="w-full text-left" aria-pressed={selected} onClick={() => setSelectedTakeoffId(proposal.id)}>
+                                <span className="flex items-start justify-between gap-2">
+                                  <span className="min-w-0"><span className="block text-xs font-medium text-white">{proposal.label}</span><span className="block text-[11px] text-slate-400">{proposal.lot} · {takeoffMethodLabel(proposal.method)} · confiance {Math.round(proposal.confidence * 100)} %</span></span>
+                                  <strong className="shrink-0 text-xs text-cyan-200">{quantityLabel(proposal.quantity, proposal.unit)}</strong>
+                                </span>
+                                {(proposal.gross !== undefined || proposal.deductions !== undefined) && <span className="mt-1 block text-[11px] text-slate-500">Brut {quantityLabel(proposal.gross ?? proposal.quantity, proposal.unit)} · déductions {quantityLabel(proposal.deductions ?? 0, proposal.unit)} · net {quantityLabel(proposal.net ?? proposal.quantity, proposal.unit)}</span>}
+                              </button>
+                              <div className="mt-2 flex items-center justify-between gap-2">
+                                <span className={cn('text-[11px]', proposal.status === 'blocked' ? 'text-red-300' : 'text-slate-500')}>{proposal.status === 'blocked' ? 'Conflit à résoudre' : 'Cliquez pour voir la source'}</span>
+                                <Button type="button" variant="outline" size="xs" disabled={proposal.status === 'blocked' || added || saving} onClick={() => void addAutomaticProposal(proposal)}>{added ? 'Ajouté' : 'Ajouter aux métrés'}</Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {takeoffAnalysis.measurements.length > 8 && <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => setTakeoffExpanded((current) => !current)}>{takeoffExpanded ? 'Réduire la liste' : `Afficher les ${takeoffAnalysis.measurements.length} propositions`}</Button>}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-500">Chaque quantité reste une proposition. La source apparaît sur le plan, puis la correction et la validation humaines sont obligatoires avant le devis.</p>
+                  </div>
+                )}
+
+                {mode === 'project' && PLAN_VISION_ENABLED && selectedDocument.pageCount === 1 && page === 1 && (
+                  <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-3">
+                    <p className="text-sm font-medium text-white">Relecture visuelle facultative</p>
+                    <p className="mt-1 text-xs text-slate-400">La page est envoyée uniquement après votre clic. Les indices reçus ne créent aucune quantité.</p>
+                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" disabled={visualAnalyzing} onClick={() => void analyzePageVisually()}>
+                      {visualAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                      Lire cette page avec OpenAI
+                    </Button>
+                    {visualAnalysisError && <p className="mt-2 text-xs text-red-300" role="alert">{visualAnalysisError}</p>}
+                    {visualAnalysis && <div className="mt-3 space-y-2 text-xs">
+                      <p className="text-violet-200">{visualAnalysis.cached ? 'Résultat déjà contrôlé en cache.' : 'Nouvelle relecture reçue.'}</p>
+                      {visualAnalysis.observations.map((observation, index) => <div key={`${observation.kind}-${index}`} className="rounded border border-violet-500/20 p-2 text-slate-300"><strong className="text-violet-200">{observation.kind}</strong><p className="mt-1">{observation.text}</p></div>)}
+                      {visualAnalysis.questions.map((question, index) => <p key={`visual-question-${index}`} className="text-amber-200">À confirmer : {question}</p>)}
+                    </div>}
+                  </div>
+                )}
+
+                {mode === 'demo' && recordedVision && (
+                  <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-3">
+                    <p className="text-sm font-medium text-white">Exemple de relecture OpenAI</p>
+                    <p className="mt-1 text-xs text-slate-400">Résultat enregistré sur cette fixture synthétique et lié à l’empreinte exacte du fichier. Aucun appel n’est lancé depuis la démo et aucun indice ne crée de quantité.</p>
+                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" onClick={showRecordedVisualAnalysis}>
+                      <Sparkles className="h-4 w-4" />Voir la lecture OpenAI enregistrée
+                    </Button>
+                    {visualAnalysis && visualAnalysisRecorded && <div className="mt-3 space-y-2 text-xs">
+                      <p className="text-violet-200">Lecture enregistrée · modèle {recordedVision.model}</p>
+                      {visualAnalysis.observations.map((observation, index) => <div key={`${observation.kind}-${index}`} className="rounded border border-violet-500/20 p-2 text-slate-300"><strong className="text-violet-200">{observation.kind}</strong><p className="mt-1">{observation.text}</p></div>)}
+                      {visualAnalysis.questions.map((question, index) => <p key={`recorded-question-${index}`} className="text-amber-200">À confirmer : {question}</p>)}
+                    </div>}
+                  </div>
+                )}
+
                 {pageText.length ? <fieldset className="max-h-40 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400"><legend className="sr-only">Extraits à transmettre à l’analyse</legend>{pageText.slice(0, 32).map((text, index) => <label key={index} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-slate-800"><input type="checkbox" className="mt-0.5" checked={selectedExcerptIndices.has(index)} onChange={(event) => setSelectedExcerptIndices((current) => {
                   const next = new Set(current);
                   if (event.target.checked) next.add(index); else next.delete(index);
@@ -910,6 +1387,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                     <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : 'À vérifier'}</span>
                   </button>
                 ))}
+                {measurementsByLot.map(([lotName, lotMeasurements]) => {
+                  const pendingCount = lotMeasurements.filter((measurement) => measurement.status !== 'validated').length;
+                  if (!pendingCount) return null;
+                  return <div key={lotName} className="flex items-center justify-between gap-3 rounded-md border border-slate-800 bg-slate-950/30 p-2.5"><span className="min-w-0"><strong className="block truncate text-xs text-white">Lot {lotName}</strong><span className="text-[11px] text-slate-400">{pendingCount} métré(s) à contrôler</span></span><Button type="button" variant="outline" size="xs" disabled={saving} onClick={() => void validateLot(lotName)}>Valider le lot</Button></div>;
+                })}
                 {selectedMeasurement && <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
                   <Label htmlFor="correction-quantity" className="text-xs text-slate-300">Corriger la quantité</Label>
                   <div className="flex gap-2"><Input id="correction-quantity" value={correctionQuantity} onChange={(event) => setCorrectionQuantity(event.target.value)} inputMode="decimal" className="bg-slate-950" /><Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void correctMeasurement()}>Corriger</Button></div>
@@ -922,6 +1404,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Proposition de devis</CardTitle></CardHeader>
               <CardContent>
                 <p className="text-sm text-slate-400">{validatedMeasurements.length} métré(s) validé(s). Le devis existant ne sera pas modifié.</p>
+                <div className="mt-3">
+                  <PlanPricingBasis measurements={pricingMeasurements} pricingInputs={pricingInputs} onPricingInputsChange={setPricingInputs} disabled={saving || proposalCreated} />
+                </div>
                 <Button type="button" className="mt-3 w-full" disabled={!validatedMeasurements.length || proposalCreated || saving} onClick={() => void createQuoteProposal()}>Utiliser dans mon devis</Button>
                 {proposalCreated && <div className="mt-3 space-y-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
                   <p>Proposition préparée. Les prix, matériaux et main-d’œuvre restent à compléter.</p>
@@ -954,4 +1439,35 @@ function MeasurementShape({ measurement, selected }: { measurement: WorkspaceMea
   const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
   if (measurement.kind === 'count') return <>{points.map((point, index) => <g key={index}><circle cx={point.x * 1000} cy={point.y * 1000} r={selected ? 18 : 14} fill={color} stroke="white" strokeWidth="4" /><text x={point.x * 1000} y={point.y * 1000 + 5} textAnchor="middle" fill="#0f172a" fontSize="24" fontWeight="700">{index + 1}</text></g>)}</>;
   return <polyline points={rendered} fill={measurement.kind === 'area' ? `${color}33` : 'none'} stroke={color} strokeWidth={selected ? 10 : 7} />;
+}
+
+function TakeoffShape({ measurement }: { measurement: TakeoffMeasurement }) {
+  const points = measurement.source.normalizedPoints;
+  if (!points.length) return null;
+  const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
+  if (measurement.kind === 'count') {
+    return <>{points.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="18" fill="rgba(34,211,238,.35)" stroke="#22d3ee" strokeWidth="6" />)}</>;
+  }
+  return <polygon points={rendered} fill="rgba(34,211,238,.14)" stroke="#22d3ee" strokeWidth="7" strokeDasharray="15 9" />;
+}
+
+function takeoffMethodLabel(method: TakeoffMeasurement['method']) {
+  if (method === 'explicit_dimension') return 'cote écrite';
+  if (method === 'vector_geometry') return 'contour vectoriel';
+  if (method === 'derived') return 'calcul dérivé';
+  return 'contrôle manuel requis';
+}
+
+function visualAnalysisFailureMessage(error: unknown) {
+  const status = error && typeof error === 'object' && 'context' in error
+    ? Number((error as { context?: { status?: number } }).context?.status)
+    : undefined;
+  const message = error instanceof Error ? error.message.toLowerCase() : '';
+  if (status === 401 || status === 403 || /forbidden|permission|droit/.test(message)) {
+    return 'Lecture indisponible : vos droits ne permettent pas cette action.';
+  }
+  if (status === 402 || status === 429 || /quota|limit|cap|budget/.test(message)) {
+    return 'Lecture indisponible : la limite d’usage du service est atteinte.';
+  }
+  return "La lecture visuelle n’a pas abouti. Aucun métré n’a été créé ni modifié.";
 }

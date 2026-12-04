@@ -36,8 +36,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
+      - run: node scripts/plans/qualify_takeoff_corpus.mjs "$RUNNER_TEMP/takeoff.json"
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,validate-plan-upload,manage-plan-measurement,manage-plan-storage,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,analyze-plan-visual,validate-plan-upload,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate}/index.ts
       - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env --allow-read=public/plans-corpus supabase/functions/_tests/
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"
@@ -58,6 +59,7 @@ jobs:
           curl --retry 20 --retry-delay 1 --retry-connrefused --fail --silent --output /dev/null http://127.0.0.1:3113/demo/plans
           node tests/plans-preview.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
           node tests/plans-corpus.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
+          DEVIZIA_TAKEOFF_PREVIEW_URL=http://127.0.0.1:3113 DEVIZIA_TAKEOFF_EVIDENCE_DIR="$RUNNER_TEMP/plans-parcours" node tests/plans-takeoff-preview.e2e.mjs
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend servi le 2 décembre

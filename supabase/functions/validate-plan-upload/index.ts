@@ -57,9 +57,16 @@ Deno.serve(async (request) => {
           version.storage_path,
         ])
         : null;
+      const receipt = version.validation_status === "rejected"
+        ? await admin.rpc("finish_plan_storage_purge_for_version", {
+          p_version_id: version.id,
+          p_purged: !purge?.error,
+          p_error_code: purge?.error ? "STORAGE_DELETE_FAILED" : null,
+        })
+        : null;
       return json({
         version: publicVersion(version),
-        purgePending: Boolean(purge?.error),
+        purgePending: Boolean(purge?.error || receipt?.error || receipt?.data !== true),
       });
     }
     const { data: capability, error: capabilityError } = await scoped.rpc(
@@ -114,6 +121,13 @@ Deno.serve(async (request) => {
       : await admin.storage.from("project-plans").remove([
         version.storage_path,
       ]);
+    const receipt = inspected.valid
+      ? null
+      : await admin.rpc("finish_plan_storage_purge_for_version", {
+        p_version_id: version.id,
+        p_purged: !purge?.error,
+        p_error_code: purge?.error ? "STORAGE_DELETE_FAILED" : null,
+      });
     return json({
       validated: inspected.valid,
       reasonCode: inspected.reasonCode,
@@ -122,7 +136,7 @@ Deno.serve(async (request) => {
       version: publicVersion(
         Array.isArray(finalized) ? finalized[0] : finalized,
       ),
-      purgePending: Boolean(purge?.error),
+      purgePending: Boolean(purge?.error || receipt?.error || receipt?.data !== true),
     });
   } catch (error) {
     console.error(

@@ -1,7 +1,7 @@
 'use client';
 
 import { getSupabaseClient } from '@/lib/supabase';
-import type { CreatePlanDocumentInput, PlanMeasurement, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
+import type { CreatePlanDocumentInput, PlanMeasurement, PlanPricingInputs, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
 
 async function plansFetch<T>(projectId: string, init?: RequestInit): Promise<T> {
   const supabase = getSupabaseClient();
@@ -20,6 +20,14 @@ async function plansFetch<T>(projectId: string, init?: RequestInit): Promise<T> 
 
 export function listPlansAndMeasurements(projectId: string): Promise<PlansSnapshot> {
   return plansFetch(projectId);
+}
+
+export async function getPlanMeasurementCapabilities(projectId: string): Promise<{ autoTakeoff: boolean; localOcr: boolean }> {
+  const { data, error } = await getSupabaseClient().rpc('get_plan_measurement_capability', { p_project_id: projectId });
+  if (error) throw new Error('Les droits de lecture automatique sont indisponibles.');
+  const row = Array.isArray(data) ? data[0] : data;
+  const capability = row && typeof row === 'object' ? row as Record<string, unknown> : {};
+  return { autoTakeoff: capability.auto_takeoff === true, localOcr: capability.local_ocr === true };
 }
 
 export async function createPlanUpload(projectId: string, input: Omit<CreatePlanDocumentInput, 'action'>) {
@@ -43,8 +51,8 @@ export function validatePlanMeasurement(projectId: string, measurementId: string
   return commandPlans<{ measurement: PlanMeasurement }>(projectId, { action: 'validateMeasurement', measurementId, accepted });
 }
 
-export function createPlanQuoteProposal(projectId: string, measurementIds: string[], operationKey: string) {
-  return commandPlans<{ proposal: { id: string; status: string } }>(projectId, { action: 'createQuoteProposal', measurementIds, operationKey });
+export function createPlanQuoteProposal(projectId: string, measurementIds: string[], operationKey: string, pricingInputs?: PlanPricingInputs) {
+  return commandPlans<{ proposal: { id: string; status: string } }>(projectId, { action: 'createQuoteProposal', measurementIds, operationKey, pricingInputs });
 }
 
 export function applyPlanQuoteProposal(projectId: string, proposalId: string, operationKey: string) {

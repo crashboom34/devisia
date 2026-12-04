@@ -2,6 +2,14 @@
 
 Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## Production V1.2 et candidat V1.3.1 du 4 décembre 2026
+
+La PR #33 est en production sur `devisia.vercel.app`. Le commit servi est `0a57103aaf78b16b63663fd80a89a0fcff998a96`. La CI de main a réussi ([run 47287614086](https://github.com/crashboom34/devisia/actions/runs/47287614086)). Le registre contient 48 migrations, dont la dernière `20261203143000`. Les 11 sources de `refine-project` v11 correspondent au candidat. Le smoke postpublication confirme le frontend, l'accès du compte synthétique à ses devis, la protection des instantanés et la déduplication. Les 155 devis, dont quatre acceptés, ont conservé leur empreinte hors colonnes additives. Les quatre devis acceptés historiques ont un instantané documentaire nul. L'arrêt global est levé. Le plafond de 30 USD englobe encore 0,343525 USD de réservation antérieure expirée au résultat fournisseur inconnu.
+
+La [PR #34](https://github.com/crashboom34/devisia/pull/34) incorpore ce nouveau main. Le module reste candidat. Les migrations locales de réconciliation du stockage, des capacités et du préchiffrage sont propres à ce lot. Les propositions automatiques conservent leurs sources, nécessitent une validation professionnelle et alimentent un nouveau brouillon. Cinq lectures réelles de documents synthétiques ont consommé 0,028841 USD au tarif standard. Le protocole, les exemples de coûts et les limites sont décrits dans le [contrat V1.3.1](docs/ai/PLANS-METRES-V131.md). La recette détaillée se trouve dans `D:/Devisia-v131-preuves/ALL_IN_ONE.md`.
+
+Les sections suivantes conservent les étapes de qualification antérieures.
+
 ## V1.2 — parcours chantier et devis, candidat du 4 décembre 2026
 
 Le lot B se relit au-dessus de la branche du lot A et de la fusion de la PR #32 sur `main`. Il réunit le dossier chantier, la navigation dans les questions, la correction versionnée d’une réponse sans nouvel appel au modèle, le chiffrage par lots et le document commercial A4. Le PDF utilise les données commerciales du devis. Les coûts internes et la rentabilité restent dans la vue métier. La configuration documentaire est rattachée à l’entreprise et les conditions propres au devis ont priorité.
