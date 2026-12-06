@@ -2,6 +2,48 @@
 
 import { getSupabaseClient } from '@/lib/supabase';
 import type { CreatePlanDocumentInput, PlanMeasurement, PlanPricingInputs, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
+import type { KnowledgeDraft, KnowledgeFact } from './project-knowledge';
+import type { KnownPurchasePrice } from './purchasing';
+
+export async function listProjectPurchasePrices(projectId: string): Promise<KnownPurchasePrice[]> {
+  const { data, error } = await getSupabaseClient().from('quote_cost_items')
+    .select('id,description,unit,unit_cost_cents,supplier,price_observed_on,source,estimates!inner(project_id)')
+    .eq('estimates.project_id', projectId).in('category', ['material', 'consumable'])
+    .gt('unit_cost_cents', 0).not('price_observed_on', 'is', null)
+    .order('price_observed_on', { ascending: false }).limit(80);
+  if (error) return [];
+  return (data ?? []).flatMap((row) => {
+    const cents = Number(row.unit_cost_cents);
+    if (!Number.isSafeInteger(cents) || !row.description || !row.unit || !row.price_observed_on) return [];
+    return [{
+      id: row.id, label: row.description, unit: row.unit,
+      price: {
+        priceHtCents: cents, basis: 'purchase_unit' as const,
+        provenance: {
+          kind: 'quote_cost_item' as const, label: row.source ? 'Coût interne · ' + row.source : 'Coût interne du chantier',
+          reference: row.id, observedAt: row.price_observed_on,
+        },
+        vendor: row.supplier ? { name: row.supplier } : undefined,
+      },
+    }];
+  });
+}
+
+export async function listProjectKnowledge(projectId: string): Promise<KnowledgeFact[]> {
+  const { data, error } = await getSupabaseClient().rpc('list_project_knowledge', { p_project_id: projectId });
+  if (error || !Array.isArray(data)) throw new Error('Dossier de connaissances indisponible.');
+  return data;
+}
+
+export async function saveProjectKnowledge(projectId: string, operationId: string, draft: KnowledgeDraft, previousId?: string) {
+  const { data, error } = await getSupabaseClient().rpc('save_project_knowledge_fact', {
+    p_project_id: projectId, p_operation_id: operationId, p_fact: draft, p_previous_id: previousId ?? null,
+  });
+  if (error?.code === '23505') throw new Error('La source a déjà été corrigée. Rechargez les informations.');
+  if (error?.code === '42501') throw new Error('Seul un responsable de l’entreprise peut valider une information.');
+  if (error || typeof data !== 'string') throw new Error('Cette information ne peut pas être enregistrée.');
+  return data;
+}
 
 async function plansFetch<T>(projectId: string, init?: RequestInit): Promise<T> {
   const supabase = getSupabaseClient();

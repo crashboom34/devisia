@@ -294,7 +294,36 @@ def topology_traps(c: Canvas):
 def v132_corpus():
     pdf("maison-irreguliere-tce.pdf", [irregular_ground_floor, irregular_attic, irregular_section, topology_traps])
 
+def knowledge_ground(c: Canvas):
+    header(c, "CHANTIER TEMOIN - REZ-DE-CHAUSSEE", "IPE-01", "A", "RDC")
+    room(c, 160, 340, 5, 4, "Séjour")
+    note(c, 70, 235, "Surface totale des travaux : 32 m²")
+    note(c, 70, 210, "Altitude du niveau : 0,00 m")
+    note(c, 70, 188, "Matériau parois : brique")
+
+
+def knowledge_section(c: Canvas):
+    header(c, "CHANTIER TEMOIN - COUPE", "IPE-02", "A", "RDC", document_type="COUPE")
+    note(c, 90, 690, "HSP Séjour : 2,50 m")
+
+
+def knowledge_conflict(c: Canvas):
+    header(c, "CHANTIER TEMOIN - COUPE A VERIFIER", "IPE-03", "A", "RDC", document_type="COUPE")
+    note(c, 90, 690, "HSP Séjour : 2,70 m")
+
+
+def knowledge_upper(c: Canvas):
+    header(c, "CHANTIER TEMOIN - ETAGE", "IPE-04", "A", "R+1")
+    room(c, 160, 340, 4, 3, "Bureau")
+    note(c, 70, 235, "HSP Bureau : 2,40 m")
+    note(c, 70, 210, "Altitude du niveau : 3,10 m")
+
+
+def v133_corpus():
+    pdf("chantier-temoin-v133.pdf", [knowledge_ground, knowledge_section, knowledge_conflict, knowledge_upper])
+
 
 if __name__ == "__main__":
     main()
     v132_corpus()
+    v133_corpus()

@@ -32,7 +32,7 @@ export interface TakeoffSource {
 
 export interface TakeoffFact {
   id: string;
-  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension' | 'element' | 'material';
+  type: 'document_type' | 'plan_number' | 'revision' | 'level' | 'unit' | 'scale' | 'room' | 'height' | 'opening' | 'dimension' | 'element' | 'material' | 'project_surface';
   label: string;
   value: string | number;
   unit?: string;
@@ -163,6 +163,15 @@ function explicitMetadata(input: TakeoffInput, analysis: TakeoffAnalysis) {
 function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
   const grouped = new Map<string, Array<{ id: string; value: number; run: TakeoffTextRun }>>();
   for (const run of input.textRuns) {
+    const workArea = run.text.match(/^surface totale des travaux\s*:\s*(\d+(?:[.,]\d+)?)\s*m(?:²|2)\s*$/iu);
+    if (workArea) {
+      analysis.facts.push({
+        id: safeId('project-surface', input.versionId, input.page, run.bounds.x, run.bounds.y),
+        type: 'project_surface', label: 'Surface totale des travaux', value: Number(workArea[1].replace(',', '.')),
+        unit: 'm²', confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
+      });
+      continue;
+    }
     const pair = run.text.match(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*m\b/iu);
     if (pair) for (const [axis, raw] of [['largeur', pair[1]], ['profondeur', pair[2]]] as const) {
       analysis.facts.push({
@@ -171,7 +180,7 @@ function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
         unit: 'm', confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
       });
     }
-    const match = run.text.match(/^\s*([^:;]{2,60})\s*:\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)\b/iu);
+    const match = run.text.match(/^\s*([^:;]{2,60})\s*:\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)\b(?![²³])/iu);
     if (!match || /échelle|echelle/iu.test(match[1])) continue;
     const factor = match[3].toLowerCase() === 'mm' ? .001 : match[3].toLowerCase() === 'cm' ? .01 : 1;
     const value = Number(match[2].replace(',', '.')) * factor;

@@ -32,6 +32,7 @@ export interface MeasurementSource {
   };
   explicitText?: string;
   heightMeters?: number;
+  knowledgeFactId?: string;
 }
 
 export interface PlanCapability {

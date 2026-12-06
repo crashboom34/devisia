@@ -22,6 +22,79 @@ const legacyStorageFixture = storageFixture
   .replace(',owner_id text', '');
 
 describe('Plans and measurements database contracts', () => {
+  it('keeps sourced facts append-only and invalidates a volume after a height correction', async () => {
+    const db = new PGlite();
+    const owner = randomUUID(), outsider = randomUUID(), organization = randomUUID(), project = randomUUID();
+    try {
+      await db.exec(prerequisites);
+      await db.exec(storageFixture);
+      await db.exec(migration);
+      await db.exec(readFileSync('supabase/migrations/20261204180000_plan_quote_preparation.sql', 'utf8'));
+      await db.exec(readFileSync('supabase/migrations/20261206100000_project_knowledge.sql', 'utf8'));
+      await db.query("insert into auth.users(id,email) values ($1,'knowledge-owner@test.invalid'),($2,'knowledge-outsider@test.invalid')", [owner, outsider]);
+      await db.query("insert into organizations(id,name,owner_user_id) values ($1,'Connaissances',$2)", [organization, owner]);
+      await db.query("insert into organization_members(organization_id,user_id,role) values ($1,$2,'owner')", [organization, owner]);
+      await db.query("insert into projects(id,organization_id,user_id,title) values ($1,$2,$3,'Chantier test')", [project, organization, owner]);
+      await db.exec('update private.plan_measurement_settings set enabled=true');
+      await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.role','authenticated',false)", [owner]);
+      await db.exec('set role authenticated');
+      const version = (await db.query<{ id: string }>("select (create_plan_document_version($1,'coupe.pdf','application/pdf','section',1200,null)).id", [project])).rows[0].id;
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','service_role',false)");
+      await db.exec('set role service_role');
+      await db.query("select finalize_plan_document_version($1,$2,repeat('a',64),1,true,null)", [version, owner]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
+      await db.exec('set role authenticated');
+      const save = async (fact: object, previous?: string, operation = randomUUID()) =>
+        (await db.query<{ id: string }>('select save_project_knowledge_fact($1,$2,$3,$4) id',
+          [project, operation, JSON.stringify(fact), previous ?? null])).rows[0].id;
+      const proof = { sourceVersionId: version, sourcePage: 1, sourceZone: [{ x: .2, y: .4 }], method: 'documented', status: 'validated' };
+      const area = { ...proof, kind: 'project_surface', label: 'Surface totale des travaux', value: 32, unit: 'm²' };
+      const op = randomUUID();
+      const areaId = await save(area, undefined, op);
+      expect(await save(area, undefined, op)).toBe(areaId);
+      const height = { ...proof, kind: 'ceiling_height', label: 'Hauteur · Séjour', value: 2.5, unit: 'm', level: 'rdc', room: 'Séjour' };
+      const heightId = await save(height);
+      await expect(save({ ...height, sourcePage: 2 })).rejects.toMatchObject({ code: '23514' });
+      await expect(save({ ...height, method: 'observation_ai' })).rejects.toMatchObject({ code: '23514' });
+      expect((await db.query('select * from list_project_knowledge_answers($1)', [project])).rows).toMatchObject([
+        { answer_key: 'surface-projet-m2', answer_value: '32', answer_unit: 'm²', fact_ids: [areaId] },
+      ]);
+      const competing = await save({ ...area, value: 37, status: 'observed' });
+      expect((await db.query('select * from list_project_knowledge_answers($1)', [project])).rows).toEqual([]);
+      await save({ value: 37, status: 'rejected' }, competing);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','service_role',false)");
+      await db.exec('set role service_role');
+      const geometry = { page: 1, heightMeters: 2.5, knowledgeFactId: heightId };
+      await expect(db.query(
+        "select save_plan_measurement_service($1,$2,null,$3,1,'volume','Volume séjour',50,'m³','geometric',$4,'[]')",
+        [owner, project, version, { ...geometry, heightMeters: 2.6 }],
+      )).rejects.toMatchObject({ code: '23514' });
+      const volume = (await db.query<{ id: string }>(
+        "select (save_plan_measurement_service($1,$2,null,$3,1,'volume','Volume séjour',50,'m³','geometric',$4,'[]')).id",
+        [owner, project, version, geometry],
+      )).rows[0].id;
+      await db.query('select validate_plan_measurement_service($1,$2,$3,true)', [owner, project, volume]);
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.role','authenticated',false)");
+      await db.exec('set role authenticated');
+      const corrected = await save({ value: 2.6, status: 'validated' }, heightId);
+      expect(corrected).not.toBe(heightId);
+      await expect(save({ value: 2.7, status: 'validated' }, heightId)).rejects.toMatchObject({ code: '23505' });
+      expect((await db.query('select status from plan_measurements where id=$1', [volume])).rows).toEqual([{ status: 'rejected' }]);
+      await expect(db.query('select create_plan_quote_proposal($1,$2,$3)', [project, [volume], randomUUID()])).rejects.toMatchObject({ code: '23514' });
+      await expect(db.query('select * from project_knowledge_facts')).rejects.toMatchObject({ code: '42501' });
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)", [outsider]);
+      await expect(db.query('select list_project_knowledge($1)', [project])).rejects.toMatchObject({ code: '42501' });
+      await expect(db.query('select list_project_knowledge_answers($1)', [project])).rejects.toMatchObject({ code: '42501' });
+      await expect(save(area)).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await db.close();
+    }
+  }, 30_000);
+
   it('refuses a legacy Storage schema without enforceable upload limits', async () => {
     const db = new PGlite();
     try {

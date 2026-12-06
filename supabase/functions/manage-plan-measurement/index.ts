@@ -181,6 +181,9 @@ function validSource(
       !/^[\p{L}0-9 _'&./-]{1,80}$/u.test(source.lot.trim()))
   ) return false;
   if (
+    source.knowledgeFactId !== undefined && !isUuid(source.knowledgeFactId)
+  ) return false;
+  if (
     source.heightMeters !== undefined &&
     (typeof source.heightMeters !== "number" ||
       !Number.isFinite(source.heightMeters) || source.heightMeters <= 0 ||

@@ -1,6 +1,10 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **4 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **6 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## Plans et métrés V1.3.3 · qualification du 6 décembre 2026
+
+Le candidat de la PR #34 ajoute le registre versionné des informations du chantier, le rapprochement surface et hauteur, la réutilisation des valeurs compatibles dans l’affinage, la liste d’approvisionnement et le témoin volumique à deux niveaux. Le dossier témoin traite un conflit de coupes, une correction de hauteur et un nouveau brouillon. La migration additive et ses droits sont réservés aux essais locaux. La [recette, le protocole privé et les limites](docs/ai/PROJECT-ENGINE-V133.md) précisent les conditions de qualification. Les plans professionnels et le relevé indépendant du propriétaire restent nécessaires pour mesurer la précision métier.
 
 ## Plans et métrés V1.3.2 · qualification isolée
 

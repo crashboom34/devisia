@@ -29,6 +29,13 @@ interface Props {
   onStateChanged?: (version: number) => void;
 }
 
+const knowledgeLabels: Record<string, string> = {
+  'surface-projet-m2': 'Surface totale des travaux du projet',
+  'nombre-niveaux': 'Nombre de niveaux de la zone de travaux',
+  'nombre-fenetres': 'Nombre de fenêtres du périmètre des travaux',
+  'hauteur-sous-plafond-m': 'Hauteur sous plafond à l’échelle du projet',
+};
+
 export default function ProjectRefinement({ projectId, organizationId, onEstimateCreated, onStateChanged }: Props) {
   const [state, setState] = useState<RefinementState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -211,6 +218,7 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
 
   const open = state?.questions.filter((question) => question.status === 'OPEN') || [];
   const answered = state?.questions.filter((question) => question.status === 'ANSWERED') || [];
+  const knowledgeFacts = state?.facts.filter((fact) => fact.source === 'knowledge' && fact.provenance) || [];
   const ready = open.map((q) => ({ id: q.id, value: answers[q.id]?.trim() || '' })).filter((answer) => answer.value);
   const displayedQuestions = showAllQuestions ? open : open.slice(activeQuestion, activeQuestion + 1);
   const questionProgress = open.length > 0
@@ -244,6 +252,17 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       </div>
 
       {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && retryableFailure && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
+
+      {knowledgeFacts.length > 0 && <details className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-sm text-slate-300">
+        <summary className="min-h-11 cursor-pointer py-2 font-medium text-white">Données validées réutilisées ({knowledgeFacts.length})</summary>
+        <div className="mt-2 space-y-3">{knowledgeFacts.map((fact) => <div key={fact.key} className="rounded-lg bg-slate-950/30 p-3">
+          <p className="text-xs text-slate-400">{state?.questions.find((question) => question.id === fact.key)?.text ?? knowledgeLabels[fact.key] ?? fact.key}</p>
+          <p className="mt-1 font-medium text-white">{fact.value}</p>
+          <ul className="mt-1 space-y-1 text-xs text-slate-400">{fact.provenance!.sources.map((source) => <li key={`${source.factId}-${source.documentVersionId ?? 'artisan'}-${source.pageNumber ?? 0}`}>
+            Source : {source.label}{source.pageNumber ? ` · page ${source.pageNumber}` : ''} · validée le {new Date(fact.provenance!.validatedAt).toLocaleDateString('fr-FR')}
+          </li>)}</ul>
+        </div>)}</div>
+      </details>}
 
       {!state && !error && <Card className="border-slate-700 bg-slate-900"><CardContent className="p-6"><p className="mb-4 text-sm text-slate-300">{working ? 'Recherche des questions utiles…' : 'La description est enregistrée. Lancez l’analyse pour recevoir les premières questions utiles.'}</p><Button disabled={!!working} onClick={() => ask()} className="bg-cyan-600 hover:bg-cyan-500">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Analyser le chantier</Button></CardContent></Card>}
 

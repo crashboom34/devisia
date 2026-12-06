@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   currentDossierVersions, readPlanDossier, reconcilePlanDossier, uniquePageFact,
-  type DossierDocument, type DossierPage,
+  type DossierDocument, type DossierHeightSuggestion, type DossierPage, type DossierReconciliation,
 } from '@/lib/plans-metres/dossier';
+import {
+  clearPersistentDossierPages, dossierPersistenceScope, loadPersistentDossierPages, savePersistentDossierPages,
+  type DossierPersistence,
+} from '@/lib/plans-metres/dossier-cache';
 import type { TakeoffMeasurement } from '@/lib/plans-metres/takeoff';
 
 const quantityFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 });
@@ -13,10 +17,12 @@ const quantityFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3
 interface Props {
   documents: DossierDocument[];
   onOpen: (page: DossierPage, factId?: string, measurementId?: string) => void;
-  onReview: (pages: DossierPage[], blockedPages: Set<string>) => void;
+  onReview: (pages: DossierPage[], blockedPages: Set<string>, reconciliation: DossierReconciliation) => void;
+  onUseHeightSuggestion?: (suggestion: DossierHeightSuggestion) => void;
+  persistence?: DossierPersistence;
 }
 
-export function PlanDossier({ documents, onOpen, onReview }: Props) {
+export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion, persistence }: Props) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [excludedPages, setExcludedPages] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<DossierPage[]>([]);
@@ -32,7 +38,8 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
   const selected = pdfs.filter(({ versionId }) => !excluded.has(versionId));
   const selectedIds = new Set(selected.map(({ versionId }) => versionId));
   const visiblePages = pages.filter(({ document }) => selectedIds.has(document.versionId));
-  const { issues, blockedPages } = reconcilePlanDossier(visiblePages.filter(({ key }) => !excludedPages.has(key)));
+  const reconciliation = reconcilePlanDossier(visiblePages.filter(({ key }) => !excludedPages.has(key)));
+  const { issues, blockedPages, blockedMeasurementIds, heightSuggestions } = reconciliation;
   const byLot = new Map<string, Array<{ page: DossierPage; measurement: TakeoffMeasurement }>>();
   const byLevel = new Map<string, DossierPage[]>();
   for (const page of visiblePages) {
@@ -40,7 +47,7 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
     byLevel.set(level, [...(byLevel.get(level) ?? []), page]);
     if (blockedPages.has(page.key) || excludedPages.has(page.key)) continue;
     for (const measurement of page.analysis.measurements) {
-      if (measurement.status !== 'proposed') continue;
+      if (measurement.status !== 'proposed' || blockedMeasurementIds.has(measurement.id)) continue;
       const entries = byLot.get(measurement.lot) ?? [];
       entries.push({ page, measurement });
       byLot.set(measurement.lot, entries);
@@ -55,14 +62,38 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
     setMessages([]);
     setPages([]);
     try {
+      if (dossierPersistenceScope(persistence)) {
+        try {
+          const restored = await loadPersistentDossierPages(persistence, selected);
+          restored.forEach((page, key) => cache.current.set(key, page));
+          if (restored.size) setMessages([`${restored.size} page(s) reprise(s) depuis le cache privé de ce navigateur.`]);
+        } catch (error) {
+          setMessages([error instanceof Error ? error.message : 'La reprise privée est indisponible.']);
+        }
+      }
       const results = await readPlanDossier(selected, cache.current, controller.signal, setProgress,
         (message) => setMessages((current) => [...current, message]));
       controller.signal.throwIfAborted();
+      if (dossierPersistenceScope(persistence)) {
+        try {
+          await savePersistentDossierPages(persistence, results);
+        } catch (error) {
+          setMessages((current) => [...current, error instanceof Error ? error.message : 'La reprise privée n’a pas été enregistrée.']);
+        }
+      }
       reportReview(results, excludedPages);
       setPages(results);
       setState('done');
     } catch (error) {
       if (controller.signal.aborted) {
+        if (dossierPersistenceScope(persistence)) {
+          const completed = Array.from(cache.current.values()).filter(({ document }) => selectedIds.has(document.versionId));
+          try {
+            await savePersistentDossierPages(persistence, completed);
+          } catch {
+            setMessages((current) => [...current, 'La reprise privée n’a pas pu être enregistrée.']);
+          }
+        }
         setState('paused');
       } else {
         setMessages([error instanceof Error ? error.message : 'Analyse interrompue.']);
@@ -75,11 +106,20 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
 
   function reportReview(results: DossierPage[], ignored: Set<string>) {
     const active = results.filter(({ key }) => !ignored.has(key));
-    const { blockedPages } = reconcilePlanDossier(active);
+    const next = reconcilePlanDossier(active);
     for (const result of results) {
-      if (ignored.has(result.key)) blockedPages.add(result.key);
+      if (ignored.has(result.key)) next.blockedPages.add(result.key);
     }
-    onReview(results, blockedPages);
+    onReview(results, next.blockedPages, next);
+  }
+
+  async function clearPrivateResume() {
+    try {
+      await clearPersistentDossierPages(persistence);
+      setMessages((current) => [...current, 'Reprise privée effacée pour ce dossier.']);
+    } catch (error) {
+      setMessages((current) => [...current, error instanceof Error ? error.message : 'La reprise privée n’a pas pu être effacée.']);
+    }
   }
 
   function selectPage(page: DossierPage, checked: boolean) {
@@ -98,12 +138,20 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
         <div>
           <h2 id="plan-dossier-heading" className="text-sm font-semibold text-white">Analyse du dossier</h2>
           <p className="text-xs text-slate-400">{selected.length} PDF sélectionné(s) · traitement sur cet appareil</p>
+          {dossierPersistenceScope(persistence) && (
+            <p className="text-xs text-slate-500">Reprise privée consentie · extraction seule · effacement disponible</p>
+          )}
         </div>
-        {state === 'reading'
-          ? <Button type="button" size="sm" variant="outline" onClick={() => request.current?.abort()}>Interrompre</Button>
-          : <Button type="button" size="sm" disabled={!selected.length} onClick={() => void run()}>
-              {state === 'paused' ? 'Reprendre le dossier' : 'Analyser le dossier'}
-            </Button>}
+        <div className="flex flex-wrap gap-2">
+          {dossierPersistenceScope(persistence) && state !== 'reading' && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => void clearPrivateResume()}>Effacer la reprise</Button>
+          )}
+          {state === 'reading'
+            ? <Button type="button" size="sm" variant="outline" onClick={() => request.current?.abort()}>Interrompre</Button>
+            : <Button type="button" size="sm" disabled={!selected.length} onClick={() => void run()}>
+                {state === 'paused' ? 'Reprendre le dossier' : 'Analyser le dossier'}
+              </Button>}
+        </div>
       </div>
       <details className="text-sm text-slate-300">
         <summary className="cursor-pointer">Choisir les PDF</summary>
@@ -136,7 +184,9 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
           <progress aria-label="Progression du dossier" value={progress.done} max={Math.max(1, progress.total)} className="w-full accent-cyan-400" />
         </div>
       )}
-      {state === 'paused' && <p role="status" className="text-xs text-slate-300">Lecture interrompue. Les pages terminées seront réutilisées dans cette session.</p>}
+      {state === 'paused' && <p role="status" className="text-xs text-slate-300">
+        Lecture interrompue. Les pages terminées seront réutilisées {dossierPersistenceScope(persistence) ? 'sur ce navigateur privé' : 'dans cette session'}.
+      </p>}
       {messages.map((message, index) => <p role="status" key={index} className="break-words text-xs text-amber-200">{message}</p>)}
       {visiblePages.length > 0 && (
         <div className="space-y-3 text-sm text-slate-300">
@@ -145,12 +195,39 @@ export function PlanDossier({ documents, onOpen, onReview }: Props) {
               <p>{issue.message}</p>
               {issue.facts ? issue.facts.map((fact) => {
                 const page = issue.pages.find(({ document, page }) => document.versionId === fact.source.documentVersionId && page === fact.source.page);
-                return page && <button key={fact.id} type="button" className="block text-left underline" onClick={() => onOpen(page, fact.id)}>
+                return page && <button key={`${page.key}:${fact.id}`} type="button" className="block text-left underline" onClick={() => onOpen(page, fact.id)}>
                   {page.document.name} · p. {page.page} · {fact.value} {fact.unit}
                 </button>;
               }) : issue.pages.map((page) => pageLink(page, onOpen))}
             </div>
           ))}
+          {heightSuggestions.length > 0 && (
+            <details open>
+              <summary className="cursor-pointer font-medium text-white">Hauteurs trouvées dans d’autres plans · {heightSuggestions.length}</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {heightSuggestions.map((suggestion) => (
+                  <article key={suggestion.id} className="rounded border border-cyan-500/30 p-2 text-xs">
+                    <p className="font-medium text-cyan-100">{suggestion.room} · {suggestion.level}</p>
+                    <p>{quantityFormat.format(suggestion.areaSource.measurement.quantity)} m² × {quantityFormat.format(suggestion.heightMeters)} m = {quantityFormat.format(suggestion.projectedVolumeM3)} m³ proposé</p>
+                    <p className="mt-1 text-slate-400">Deux sources séparées, à contrôler avant validation.</p>
+                    <button type="button" className="block underline" onClick={() => onOpen(
+                      suggestion.areaSource.page, undefined, suggestion.areaSource.measurement.id,
+                    )}>Surface · {suggestion.areaSource.page.document.name} · p. {suggestion.areaSource.page.page}</button>
+                    {suggestion.heightSources.map(({ page, fact }) => (
+                      <button key={`${page.key}:${fact.id}`} type="button" className="block underline" onClick={() => onOpen(page, fact.id)}>
+                        Hauteur · {page.document.name} · p. {page.page} · {fact.value} {fact.unit}
+                      </button>
+                    ))}
+                    {onUseHeightSuggestion && (
+                      <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => onUseHeightSuggestion(suggestion)}>
+                        Utiliser après contrôle
+                      </Button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </details>
+          )}
           <details>
             <summary className="cursor-pointer">{visiblePages.length} pages lues · voir par niveau</summary>
             <p className="mt-2 text-xs text-slate-400">Décochez une page après avoir vérifié la source à retenir. Le plan reste consultable.</p>

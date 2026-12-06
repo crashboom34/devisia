@@ -1,4 +1,7 @@
-import { analyzePlanTakeoff, openPdfTakeoff, type TakeoffAnalysis, type TakeoffFact, type TakeoffPageSize } from './takeoff';
+import {
+  analyzePlanTakeoff, openPdfTakeoff,
+  type TakeoffAnalysis, type TakeoffFact, type TakeoffMeasurement, type TakeoffPageSize,
+} from './takeoff';
 
 export interface DossierDocument {
   id: string;
@@ -24,6 +27,25 @@ export interface DossierIssue {
   message: string;
   pages: DossierPage[];
   facts?: TakeoffFact[];
+  affectedMeasurementIds?: string[];
+}
+
+export interface DossierHeightSuggestion {
+  id: string;
+  room: string;
+  level: string;
+  heightMeters: number;
+  projectedVolumeM3: number;
+  areaSource: { page: DossierPage; measurement: TakeoffMeasurement };
+  heightSources: Array<{ page: DossierPage; fact: TakeoffFact }>;
+  affectedMeasurementIds: string[];
+}
+
+export interface DossierReconciliation {
+  issues: DossierIssue[];
+  blockedPages: Set<string>;
+  blockedMeasurementIds: Set<string>;
+  heightSuggestions: DossierHeightSuggestion[];
 }
 
 export const MAX_DOSSIER_PAGES = 80;
@@ -133,14 +155,36 @@ export async function readPlanDossier(
 const normalize = (value: string | number) => String(value).normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+const rounded = (value: number) => Number(value.toFixed(3));
+
+function roomFromAreaMeasurement(measurement: TakeoffMeasurement) {
+  if (measurement.kind !== 'area' || measurement.unit !== 'm²' || measurement.status !== 'proposed') return undefined;
+  return measurement.label.match(/^Sol\s*·\s*(.+)$/u)?.[1]?.trim();
+}
+
+function roomFromHeightFact(fact: TakeoffFact) {
+  if ((fact.type !== 'height' && fact.type !== 'dimension') || fact.unit !== 'm'
+    || typeof fact.value !== 'number' || fact.status !== 'proposed' || fact.value <= 0 || fact.value > 20) return undefined;
+  const label = normalize(fact.label).replace(/\s*·\s*/gu, ' ');
+  return label.match(/^(?:hsp|hauteur)(?: de)?\s+(.+)$/u)?.[1]
+    ?? label.match(/^(.+?)\s+(?:hsp|hauteur)$/u)?.[1];
+}
+
+function measuresDependingOnHeight(page: DossierPage, room: string) {
+  const expected = ['volume interieur · ', 'surface verticale interieure · '].map((prefix) => prefix + normalize(room));
+  return page.analysis.measurements.filter((measurement) => expected.includes(normalize(measurement.label)));
+}
+
 export function uniquePageFact(page: DossierPage, type: TakeoffFact['type']) {
   const values = Array.from(new Set(page.analysis.facts.filter((fact) => fact.type === type).map((fact) => normalize(fact.value))));
   return values.length === 1 ? values[0] : undefined;
 }
 
-export function reconcilePlanDossier(pages: DossierPage[]) {
+export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliation {
   const issues: DossierIssue[] = [];
   const blockedPages = new Set<string>();
+  const blockedMeasurementIds = new Set<string>();
+  const heightSuggestions: DossierHeightSuggestion[] = [];
   const sheets = new Map<string, DossierPage[]>();
   const dimensions = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact }>>();
 
@@ -155,7 +199,7 @@ export function reconcilePlanDossier(pages: DossierPage[]) {
     if (!level) continue;
     for (const fact of page.analysis.facts) {
       if (fact.type !== 'dimension' || fact.unit !== 'm' || typeof fact.value !== 'number'
-        || fact.label.includes(' · ')) continue;
+        || fact.label.includes(' · ') || roomFromHeightFact(fact)) continue;
       const key = JSON.stringify([level, normalize(fact.label)]);
       dimensions.set(key, [...(dimensions.get(key) ?? []), { page, fact }]);
     }
@@ -186,5 +230,62 @@ export function reconcilePlanDossier(pages: DossierPage[]) {
       facts: rows.map(({ fact }) => fact),
     });
   }
-  return { issues, blockedPages };
+
+  const areas = new Map<string, Array<{ page: DossierPage; measurement: TakeoffMeasurement; room: string; level: string }>>();
+  const heights = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact; room: string; level: string }>>();
+  for (const page of pages) {
+    if (blockedPages.has(page.key)) continue;
+    const level = uniquePageFact(page, 'level');
+    if (!level) continue;
+    for (const measurement of page.analysis.measurements) {
+      const room = roomFromAreaMeasurement(measurement);
+      if (!room) continue;
+      const key = JSON.stringify([level, normalize(room)]);
+      areas.set(key, [...(areas.get(key) ?? []), { page, measurement, room, level }]);
+    }
+    for (const fact of page.analysis.facts) {
+      const room = roomFromHeightFact(fact);
+      if (!room) continue;
+      const key = JSON.stringify([level, normalize(room)]);
+      heights.set(key, [...(heights.get(key) ?? []), { page, fact, room, level }]);
+    }
+  }
+
+  for (const [key, areaRows] of Array.from(areas)) {
+    if (areaRows.length !== 1) continue;
+    const area = areaRows[0];
+    const revision = uniquePageFact(area.page, 'revision');
+    const heightRows = (heights.get(key) ?? []).filter(({ page }) => {
+      const sourceRevision = uniquePageFact(page, 'revision');
+      return !revision || !sourceRevision || revision === sourceRevision;
+    });
+    if (!heightRows.some(({ page }) => page.key !== area.page.key)) continue;
+    const sortedSources = heightRows.toSorted((left, right) => left.page.key.localeCompare(right.page.key)
+      || left.fact.id.localeCompare(right.fact.id));
+    const heightValues = sortedSources.map(({ fact }) => Number(fact.value));
+    if (Math.max(...heightValues) - Math.min(...heightValues) > .001) {
+      const affected = measuresDependingOnHeight(area.page, area.room).map(({ id }) => id);
+      affected.forEach((id) => blockedMeasurementIds.add(id));
+      issues.push({
+        message: `Hauteurs incompatibles pour « ${area.room} » au niveau ${area.level}. La surface reste consultable, mais son volume est bloqué.`,
+        pages: Array.from(new Set([area.page, ...sortedSources.map(({ page }) => page)])),
+        facts: sortedSources.map(({ fact }) => fact),
+        affectedMeasurementIds: affected,
+      });
+      continue;
+    }
+    if (measuresDependingOnHeight(area.page, area.room).some(({ kind }) => kind === 'volume')) continue;
+    const heightMeters = rounded(heightValues[0]);
+    heightSuggestions.push({
+      id: `height:${area.measurement.id}:${sortedSources.map(({ fact }) => fact.id).join(':')}`,
+      room: area.room,
+      level: area.level,
+      heightMeters,
+      projectedVolumeM3: rounded(area.measurement.quantity * heightMeters),
+      areaSource: { page: area.page, measurement: area.measurement },
+      heightSources: sortedSources.map(({ page, fact }) => ({ page, fact })),
+      affectedMeasurementIds: [area.measurement.id],
+    });
+  }
+  return { issues, blockedPages, blockedMeasurementIds, heightSuggestions };
 }

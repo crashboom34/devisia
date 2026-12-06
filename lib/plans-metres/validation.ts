@@ -119,6 +119,7 @@ function isMeasurementSource(value: unknown): value is MeasurementSource {
     if (!Array.isArray(value.scale.referencePoints) || value.scale.referencePoints.length !== 2 || !value.scale.referencePoints.every(point => isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1)) return false;
   }
   if (value.heightMeters !== undefined && (typeof value.heightMeters !== 'number' || !Number.isFinite(value.heightMeters) || value.heightMeters <= 0 || value.heightMeters > 100)) return false;
+  if (value.knowledgeFactId !== undefined && !isUuid(value.knowledgeFactId)) return false;
   return value.explicitText === undefined || (typeof value.explicitText === 'string' && value.explicitText.length <= 500);
 }
 

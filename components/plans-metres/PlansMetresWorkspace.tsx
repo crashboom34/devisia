@@ -43,7 +43,17 @@ import { openPdfPreview, type PdfPagePreview } from '@/lib/plans-metres/pdf';
 import PlanAnalysisHistory from './PlanAnalysisHistory';
 import PlanPricingBasis from './PlanPricingBasis';
 import { PlanDossier } from './PlanDossier';
-import type { DossierPage } from '@/lib/plans-metres/dossier';
+import { dossierPageKey, uniquePageFact, type DossierHeightSuggestion, type DossierPage } from '@/lib/plans-metres/dossier';
+import { ProjectKnowledgePanel } from './ProjectKnowledgePanel';
+import { PlanPurchasingList } from './PlanPurchasingList';
+import type { KnownPurchasePrice } from '@/lib/plans-metres/purchasing';
+import { PlanVolumeView } from './PlanVolumeView';
+import { ProjectKnowledgeDemoRefinement } from './ProjectKnowledgeDemoRefinement';
+import { currentKnowledgeFacts, draftFromPlanFact, sameKnowledgeSubject, type KnowledgeDraft, type KnowledgeFact } from '@/lib/plans-metres/project-knowledge';
+import {
+  heightKnowledge, volumeFromKnowledge, syntheticVolumeScene, SYNTHETIC_KNOWLEDGE_DOCUMENT,
+  SYNTHETIC_KNOWLEDGE_SHA, SYNTHETIC_KNOWLEDGE_VERSION,
+} from '@/lib/plans-metres/knowledge-workflow';
 import { readPlanDimensions } from '@/lib/plans-metres/dimensions';
 import {
   analyzePlanTakeoff,
@@ -68,6 +78,9 @@ import {
   finalizePlanUpload,
   getPlanMeasurementCapabilities,
   listPlansAndMeasurements,
+  listProjectKnowledge,
+  listProjectPurchasePrices,
+  saveProjectKnowledge,
   savePlanMeasurement,
   applyPlanQuoteProposal,
   uploadPlanFile,
@@ -188,6 +201,13 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [pageTakeoff, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
   const [dossierSource, setDossierSource] = useState<{ page: DossierPage; factId?: string; measurementId?: string }>();
   const [dossierBlocked, setDossierBlocked] = useState<Set<string>>(new Set());
+  const [dossierBlockedMeasurements, setDossierBlockedMeasurements] = useState<Set<string>>(new Set());
+  const [dossierPages, setDossierPages] = useState<DossierPage[]>([]);
+  const [knowledgeFacts, setKnowledgeFacts] = useState<KnowledgeFact[]>([]);
+  const [knowledgeSource, setKnowledgeSource] = useState<KnowledgeFact>();
+  const [knowledgeWorking, setKnowledgeWorking] = useState(false);
+  const [verifiedFixture, setVerifiedFixture] = useState(false);
+  const [knownPrices, setKnownPrices] = useState<KnownPurchasePrice[]>([]);
   const [takeoffStatus, setTakeoffStatus] = useState<string>();
   const [takeoffProgress, setTakeoffProgress] = useState(0);
   const [takeoffAnalyzing, setTakeoffAnalyzing] = useState(false);
@@ -241,10 +261,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const takeoffAnalysis = pageTakeoff ?? openedDossier?.page.analysis;
   const takeoffPageSize = localTakeoffPageSize ?? openedDossier?.page.pageSize;
   const pageBlocked = dossierBlocked.has(pageKey);
-  const validatedMeasurements = measurements.filter((measurement) => measurement.status === 'validated');
+  const validatedMeasurements = measurements.filter((measurement) =>
+    measurement.status === 'validated' && measurement.lot !== 'Données géométriques');
   const pricingMeasurements = validatedMeasurements.map((measurement) => ({
     id: measurement.id,
     label: measurement.label,
+    lot: measurement.lot,
     quantity: Math.round(measurement.quantity * 1_000_000) / 1_000_000,
     unit: measurement.unit,
   }));
@@ -259,6 +281,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
     return Array.from(groups.entries());
   }, [measurements]);
+  const activeKnowledge = currentKnowledgeFacts(knowledgeFacts);
+  const volumeScene = useMemo(() => syntheticVolumeScene(measurements, verifiedFixture), [measurements, verifiedFixture]);
+
   const automaticReadingAllowed = localCapabilities.autoTakeoff
     && (selectedFile?.type === 'application/pdf' || localCapabilities.localOcr);
 
@@ -288,6 +313,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     void listPlansAndMeasurements(projectId).then((snapshot) => {
       if (!active) return;
       setCapabilityEnabled(snapshot.capability.enabled);
+      if (snapshot.capability.enabled) void listProjectKnowledge(projectId).then((facts) => {
+        if (active) setKnowledgeFacts(facts);
+      }).catch(() => { if (active) setNotice('Les informations du chantier ne peuvent pas être chargées.'); });
+      if (snapshot.capability.enabled) void listProjectPurchasePrices(projectId).then((prices) => {
+        if (active) setKnownPrices(prices);
+      }).catch(() => { if (active) setKnownPrices([]); });
       setDocuments(snapshot.documents.map((version) => ({
         id: version.documentId,
         versionId: version.id,
@@ -344,10 +375,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         problems.push(`${file.name} : plus de 20 Mo`);
         continue;
       }
-      const documentId = uid('document');
+      const documentId = crypto.randomUUID();
       accepted.push({
         id: existingDocumentId ?? documentId,
-        versionId: uid('version'),
+        versionId: crypto.randomUUID(),
         file,
         sizeBytes: file.size,
         name: file.name,
@@ -683,7 +714,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function correctMeasurement() {
-    if (!selectedMeasurement) return;
+    if (!selectedMeasurement || selectedMeasurement.source.knowledgeFactId) return;
     const quantity = Number(correctionQuantity.replace(',', '.'));
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setNotice('Saisissez une quantité positive.');
@@ -856,6 +887,116 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function loadKnowledgeSample() {
+    try {
+      const response = await fetch('/plans-takeoff-corpus/chantier-temoin-v133.pdf');
+      if (!response.ok) throw new Error('Dossier témoin indisponible.');
+      const bytes = await response.arrayBuffer();
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (hash !== SYNTHETIC_KNOWLEDGE_SHA) throw new Error('Dossier témoin non reconnu.');
+      const name = 'chantier-temoin-v133.pdf';
+      setDocuments((current) => current.some((document) => document.versionId === SYNTHETIC_KNOWLEDGE_VERSION) ? current : [...current, {
+        id: SYNTHETIC_KNOWLEDGE_DOCUMENT, versionId: SYNTHETIC_KNOWLEDGE_VERSION,
+        file: new File([bytes], name, { type: 'application/pdf' }), name, sizeBytes: bytes.byteLength,
+        classification: 'floor_plan', version: 1, pageCount: 4, status: 'ready',
+      }]);
+      setSelectedDocumentId(SYNTHETIC_KNOWLEDGE_VERSION);
+      setVerifiedFixture(true);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Dossier témoin indisponible.');
+    }
+  }
+
+  async function writeKnowledge(draft: KnowledgeDraft, previousId?: string) {
+    if (knowledgeWorking) return undefined;
+    const previous = activeKnowledge.find((fact) => fact.id === previousId);
+    if (previousId && !previous) return undefined;
+    if (typeof draft.value === 'number' && (!Number.isFinite(draft.value) || draft.value < 0
+      || (draft.unit !== 'u' && draft.value <= 0) || (draft.kind === 'ceiling_height' && draft.value > 100)
+      || (draft.unit === 'u' && !Number.isSafeInteger(draft.value)))) {
+      setNotice('Vérifiez la valeur et son unité.');
+      return undefined;
+    }
+    const existing = !previousId && activeKnowledge.find((fact) => sameKnowledgeSubject(fact, draft) && fact.status === draft.status);
+    if (existing && existing.value === draft.value) return existing;
+    setKnowledgeWorking(true);
+    try {
+      let result: KnowledgeFact | undefined;
+      if (mode === 'project') {
+        const id = await saveProjectKnowledge(projectId, crypto.randomUUID(), draft, previousId);
+        const facts = await listProjectKnowledge(projectId);
+        setKnowledgeFacts(facts);
+        result = facts.find((fact) => fact.id === id);
+      } else {
+        const version = previous?.source_version_id ?? draft.sourceVersionId;
+        const document = documents.find((item) => item.versionId === version);
+        result = {
+          id: crypto.randomUUID(), previous_id: previous?.id ?? null, revision: (previous?.revision ?? 0) + 1,
+          kind: draft.kind, label: draft.label, value: draft.value, unit: draft.unit ?? null,
+          method: previous?.value === draft.value ? previous.method : draft.method, status: draft.status,
+          level: previous?.level ?? draft.level ?? null, room: previous?.room ?? draft.room ?? null,
+          work: previous?.work ?? draft.work ?? null, source_version_id: version ?? null,
+          source_page: previous?.source_page ?? draft.sourcePage ?? null,
+          source_zone: previous?.source_zone ?? draft.sourceZone ?? null,
+          hypotheses: draft.hypotheses ?? null, document_name: document?.name ?? null,
+          document_id: document?.id ?? null, document_revision: document?.version ?? null,
+          source_available: !version || !!document, created_at: new Date().toISOString(),
+        };
+        const written = result;
+        setKnowledgeFacts((current) => [written, ...current]);
+      }
+      if (previous) {
+        setMeasurements((current) => current.map((measurement) =>
+          measurement.source.knowledgeFactId === previous.id
+            ? { ...measurement, status: 'rejected', validatedAt: null } : measurement));
+        setProposalCreated(false);
+        setProposalId(undefined);
+        proposalOperationKeyRef.current = undefined;
+        applyOperationKeyRef.current = undefined;
+      }
+      setNotice(previous ? 'Nouvelle version enregistrée. Recalculez les volumes liés avant de les valider.' : 'Information enregistrée.');
+      return result;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Information indisponible.');
+      return undefined;
+    } finally {
+      setKnowledgeWorking(false);
+    }
+  }
+
+  function goToPlan(versionId: string, pageNumber: number) {
+    if (versionId !== selectedDocumentId) pendingDossierPage.current = pageNumber;
+    setSelectedDocumentId(versionId);
+    setPage(pageNumber);
+    planViewRef.current?.scrollIntoView({ block: 'start' });
+  }
+
+  function openKnowledgeSource(fact: KnowledgeFact) {
+    if (!fact.source_version_id || !fact.source_page) return;
+    setKnowledgeSource(fact);
+    const dossierPage = dossierPages.find((item) =>
+      item.document.versionId === fact.source_version_id && item.page === fact.source_page);
+    if (dossierPage) openDossierPage(dossierPage);
+    else goToPlan(fact.source_version_id, fact.source_page);
+  }
+
+  async function applyHeightSuggestion(suggestion: DossierHeightSuggestion) {
+    if (knowledgeWorking || saving) return;
+    const draft = heightKnowledge(suggestion);
+    const candidates = activeKnowledge.filter((fact) => sameKnowledgeSubject(fact, draft)
+      && fact.status === 'validated' && fact.source_available);
+    if (new Set(candidates.map((fact) => fact.value)).size > 1) {
+      setNotice('Plusieurs hauteurs sont validées pour cette source. Corrigez la contradiction dans les informations.');
+      return;
+    }
+    const fact = candidates[0] ?? await writeKnowledge(draft);
+    if (!fact) return;
+    const proposal = volumeFromKnowledge(suggestion, fact);
+    openDossierPage(suggestion.areaSource.page, undefined, suggestion.areaSource.measurement.id);
+    await addAutomaticProposal(proposal, suggestion.areaSource.page.pageSize, fact.id);
+  }
+
   function automaticProposalAlreadyAdded(proposalId: string) {
     return measurements.some((measurement) => measurement.assumptions.includes(`Proposition automatique ${proposalId}.`));
   }
@@ -873,17 +1014,20 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     planViewRef.current?.scrollIntoView({ block: 'start' });
   }
 
-  async function addAutomaticProposal(proposal: TakeoffMeasurement) {
-    if (!selectedDocument || proposal.status === 'blocked' || pageBlocked || automaticProposalAlreadyAdded(proposal.id)) return;
+  async function addAutomaticProposal(proposal: TakeoffMeasurement, sourcePageSize = takeoffPageSize, knowledgeFactId?: string) {
+    const sourceDocument = documents.find((document) => document.versionId === proposal.source.documentVersionId);
+    if (!sourceDocument || proposal.status === 'blocked' || dossierBlockedMeasurements.has(proposal.id)
+      || dossierBlocked.has(dossierPageKey(proposal.source.documentVersionId, proposal.source.page))
+      || automaticProposalAlreadyAdded(proposal.id)) return;
     const now = new Date().toISOString();
     const canVerifyGeometry = (proposal.method === 'vector_geometry' || proposal.heightMeters !== undefined)
-      && Boolean(proposal.source.scale && takeoffPageSize);
+      && Boolean(proposal.source.scale && sourcePageSize);
     const method: MeasurementMethod = canVerifyGeometry ? 'geometric' : 'explicit_dimension';
     const heightMeters = proposal.heightMeters;
-    const pageSize = takeoffPageSize ?? { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' as const };
+    const pageSize = sourcePageSize ?? { width: canvasRef.current?.width || 1, height: canvasRef.current?.height || 1, unit: 'px' as const };
     const measurement: WorkspaceMeasurement = {
       id: uid('measurement'),
-      documentVersionId: selectedDocument.versionId,
+      documentVersionId: sourceDocument.versionId,
       pageNumber: proposal.source.page,
       kind: proposal.kind,
       label: proposal.label,
@@ -898,6 +1042,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         normalizedPoints: proposal.source.normalizedPoints,
         explicitText: proposal.source.excerpt,
         heightMeters,
+        knowledgeFactId,
         scale: canVerifyGeometry && proposal.source.scale ? {
           referencePoints: [{ x: 0, y: 0 }, { x: 1 / pageSize.width, y: 0 }],
           drawingUnits: 1,
@@ -945,7 +1090,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function validateLot(lotName: string) {
-    const pending = measurements.filter((measurement) => measurement.lot === lotName && measurement.status !== 'validated');
+    const pending = measurements.filter((measurement) => measurement.lot === lotName && measurement.status !== 'validated' && measurement.status !== 'rejected');
     if (!pending.length) return;
     setSaving(true);
     try {
@@ -1198,10 +1343,19 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         </CardContent>
       </Card>
 
+      {mode === 'demo' && <Button type="button" variant="outline" size="sm" onClick={() => void loadKnowledgeSample()}>
+        Ouvrir le dossier témoin V1.3.3
+      </Button>}
       {capabilityEnabled && localCapabilities.autoTakeoff && (
         <PlanDossier key={projectId} documents={documents.filter(({ status }) => status === 'ready')}
           onOpen={openDossierPage}
-          onReview={(pages, blocked) => {
+          persistence={verifiedFixture ? {
+            scope: projectId, consent: 'synthetic-fixture', allowedVersionIds: [SYNTHETIC_KNOWLEDGE_VERSION],
+          } : undefined}
+          onUseHeightSuggestion={(suggestion) => void applyHeightSuggestion(suggestion)}
+          onReview={(pages, blocked, reconciliation) => {
+            setDossierPages(pages);
+            setDossierBlockedMeasurements(reconciliation.blockedMeasurementIds);
             setDossierSource(undefined);
             setDossierBlocked((current) => {
               const next = new Set(current);
@@ -1211,6 +1365,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             });
           }} />
       )}
+      {capabilityEnabled && <ProjectKnowledgePanel facts={knowledgeFacts} disabled={knowledgeWorking || saving}
+        onSave={async (draft, previousId) => !!await writeKnowledge(draft, previousId)} onSource={openKnowledgeSource} />}
+      {mode === 'demo' && verifiedFixture && <ProjectKnowledgeDemoRefinement facts={knowledgeFacts} projectId={projectId} />}
+      {mode === 'demo' && verifiedFixture && <PlanVolumeView scene={volumeScene} selectedMeasurementId={selectedMeasurementId}
+        onSelectMeasurement={(id) => {
+          const measurement = measurements.find((candidate) => candidate.id === id);
+          if (!measurement) return;
+          setSelectedMeasurementId(id);
+          goToPlan(measurement.documentVersionId, measurement.pageNumber);
+        }} />}
       {selectedDocument && (
         <div ref={planViewRef} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
           <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
@@ -1263,6 +1427,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                     ))}
                     {selectedTakeoff && <TakeoffShape measurement={selectedTakeoff} />}
                     {selectedTakeoffFact && <TakeoffFactShape fact={selectedTakeoffFact} />}
+                    {knowledgeSource?.source_version_id === selectedVersionId && knowledgeSource?.source_page === page
+                      && !!knowledgeSource.source_zone?.length && <polygon
+                        points={knowledgeSource.source_zone.map((point) => [point.x * 1000, point.y * 1000].join(',')).join(' ')}
+                        fill="rgba(167,139,250,.2)" stroke="#a78bfa" strokeWidth="8" />}
                     {visualAnalysis?.observations.map((observation, index) => {
                       const [x0, y0, x1, y1] = observation.zone;
                       return <rect key={`${observation.kind}-${index}`} x={x0 * 1000} y={y0 * 1000} width={Math.max(4, (x1 - x0) * 1000)} height={Math.max(4, (y1 - y0) * 1000)} fill="rgba(168,85,247,.12)" stroke="#c084fc" strokeWidth="5" strokeDasharray="12 8" />;
@@ -1337,7 +1505,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                         </summary>
                         <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-slate-800 p-2" aria-label="Cotes et annotations détectées">
                           {takeoffAnalysis.facts.map((fact) => {
-                            const selected = fact.id === selectedTakeoffFactId;
+                            const selected = fact.id === activeFactId;
+                            const pageLevel = openedDossier ? uniquePageFact(openedDossier.page, 'level')
+                              : takeoffAnalysis.facts.find((row) => row.type === 'level')?.value;
+                            const factDraft = !pageBlocked && draftFromPlanFact(fact, typeof pageLevel === 'string' ? pageLevel : undefined);
+                            const known = factDraft && activeKnowledge.some((row) => sameKnowledgeSubject(row, factDraft) && row.value === factDraft.value);
                             return (
                               <li key={fact.id}>
                                 <button
@@ -1357,6 +1529,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                                   </span>
                                   {fact.source.excerpt && <span className="mt-1 block break-words text-[11px] text-slate-500">Source : {fact.source.excerpt}</span>}
                                 </button>
+                                {selected && factDraft && <Button type="button" variant="ghost" size="xs" disabled={known || knowledgeWorking}
+                                  onClick={() => void writeKnowledge(factDraft)}>
+                                  {known ? 'Information enregistrée' : 'Valider cette information'}
+                                </Button>}
                               </li>
                             );
                           })}
@@ -1373,6 +1549,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <div className="space-y-2">
                         {(takeoffExpanded ? takeoffAnalysis.measurements : takeoffAnalysis.measurements.slice(0, 8)).map((proposal) => {
                           const added = automaticProposalAlreadyAdded(proposal.id);
+                          const blocked = proposal.status === 'blocked' || pageBlocked || dossierBlockedMeasurements.has(proposal.id);
                           const selected = proposal.id === activeTakeoffId;
                           return (
                             <div key={proposal.id} data-testid={`takeoff-proposal-${proposal.id}`} className={cn('rounded-lg border p-2.5', selected ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/50')}>
@@ -1384,8 +1561,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                                 {(proposal.gross !== undefined || proposal.deductions !== undefined) && <span className="mt-1 block text-[11px] text-slate-500">Brut {quantityLabel(proposal.gross ?? proposal.quantity, proposal.unit)} · déductions {quantityLabel(proposal.deductions ?? 0, proposal.unit)} · net {quantityLabel(proposal.net ?? proposal.quantity, proposal.unit)}</span>}
                               </button>
                               <div className="mt-2 flex items-center justify-between gap-2">
-                                <span className={cn('text-[11px]', proposal.status === 'blocked' ? 'text-red-300' : 'text-slate-500')}>{proposal.status === 'blocked' ? 'Conflit à résoudre' : 'Cliquez pour voir la source'}</span>
-                                <Button type="button" variant="outline" size="xs" disabled={proposal.status === 'blocked' || pageBlocked || added || saving} onClick={() => void addAutomaticProposal(proposal)}>{added ? 'Ajouté' : 'Ajouter aux métrés'}</Button>
+                                <span className={cn('text-[11px]', blocked ? 'text-red-300' : 'text-slate-500')}>{blocked ? 'Conflit à résoudre' : 'Cliquez pour voir la source'}</span>
+                                <Button type="button" variant="outline" size="xs" disabled={blocked || added || saving} onClick={() => void addAutomaticProposal(proposal)}>{added ? 'Ajouté' : 'Ajouter aux métrés'}</Button>
                               </div>
                             </div>
                           );
@@ -1473,19 +1650,19 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   }}
                     className={cn('w-full rounded-lg border p-3 text-left', selectedMeasurementId === measurement.id ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30')}>
                     <span className="flex items-start justify-between gap-2"><span><span className="block text-sm font-medium text-white">{measurement.label}</span><span className="block text-xs text-slate-400">{measurement.lot} · page {measurement.pageNumber} · {TOOL_LABELS[measurement.kind]}</span></span><strong className="text-sm text-cyan-200">{quantityLabel(measurement.quantity, measurement.unit)}</strong></span>
-                    <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : 'À vérifier'}</span>
+                    <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : measurement.status === 'rejected' ? 'Obsolète' : 'À vérifier'}</span>
                   </button>
                 ))}
                 {measurementsByLot.map(([lotName, lotMeasurements]) => {
-                  const pendingCount = lotMeasurements.filter((measurement) => measurement.status !== 'validated').length;
+                  const pendingCount = lotMeasurements.filter((measurement) => measurement.status !== 'validated' && measurement.status !== 'rejected').length;
                   if (!pendingCount) return null;
                   return <div key={lotName} className="flex items-center justify-between gap-3 rounded-md border border-slate-800 bg-slate-950/30 p-2.5"><span className="min-w-0"><strong className="block truncate text-xs text-white">Lot {lotName}</strong><span className="text-[11px] text-slate-400">{pendingCount} métré(s) à contrôler</span></span><Button type="button" variant="outline" size="xs" disabled={saving} onClick={() => void validateLot(lotName)}>Valider le lot</Button></div>;
                 })}
-                {selectedMeasurement && <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
+                {selectedMeasurement && !selectedMeasurement.source.knowledgeFactId && <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
                   <Label htmlFor="correction-quantity" className="text-xs text-slate-300">Corriger la quantité</Label>
                   <div className="flex gap-2"><Input id="correction-quantity" value={correctionQuantity} onChange={(event) => setCorrectionQuantity(event.target.value)} inputMode="decimal" className="bg-slate-950" /><Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void correctMeasurement()}>Corriger</Button></div>
                 </div>}
-                {selectedMeasurement && selectedMeasurement.status !== 'validated' && <Button type="button" className="mt-2 w-full" disabled={saving} onClick={() => void validateMeasurement(selectedMeasurement.id)}><Check className="h-4 w-4" />Valider ce métré</Button>}
+                {selectedMeasurement && selectedMeasurement.status !== 'validated' && selectedMeasurement.status !== 'rejected' && <Button type="button" className="mt-2 w-full" disabled={saving} onClick={() => void validateMeasurement(selectedMeasurement.id)}><Check className="h-4 w-4" />Valider ce métré</Button>}
               </CardContent>
             </Card>
 
@@ -1496,6 +1673,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 <div className="mt-3">
                   <PlanPricingBasis measurements={pricingMeasurements} pricingInputs={pricingInputs} onPricingInputsChange={setPricingInputs} disabled={saving || proposalCreated} />
                 </div>
+                <PlanPurchasingList measurements={pricingMeasurements} pricingInputs={pricingInputs} knownPrices={knownPrices} />
                 <Button type="button" className="mt-3 w-full" disabled={!validatedMeasurements.length || proposalCreated || saving} onClick={() => void createQuoteProposal()}>Utiliser dans mon devis</Button>
                 {proposalCreated && <div className="mt-3 space-y-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
                   <p>Proposition préparée. Les prix, matériaux et main-d’œuvre restent à compléter.</p>
