@@ -34,7 +34,7 @@ Deno.test('a visual selection binds the session, project, version, format right 
       });
     }
     if (k === 'get_plan_measurement_capability') {
-      return Response.json({ enabled: true });
+      return Response.json({ enabled: true, document_ai: true });
     }
     if (k === 'claim_plan_page_review') {
       return Response.json({

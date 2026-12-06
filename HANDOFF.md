@@ -2,6 +2,12 @@
 
 Mis à jour le **6 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## Plans et métrés V1.3.5 · Beta privée
+
+La PR #34 ajoute le registre réutilisable des ouvertures Fermé, Beta privée et Commercial, la gestion Super Administrateur et le contrôle par entreprise dans les opérations Plans & Métrés. Le mode projet réutilise les faits sans IA sur demande et affiche les volumes d’une planche après confirmation du repère. La livraison reste fermée par défaut. Le [dossier Beta](docs/operations/DEVIZIA_V135_BETA.md) décrit les dix migrations candidates sur le profil V1.2 connu à 48, les fonctions Edge, la durée des liens signés et le repli.
+
+**L’ouverture de l’entreprise du propriétaire reste conditionnée.** Deux PDF synthétiques sains sur trois ont atteint le délai du scanner dans la VM isolée. Qualifier les signatures fraîches, la charge de l’antivirus hébergé, la restauration avec objets et le repli exact V1.2 avant de lever le garde de cible. Préserver le classeur de Combaillaux et commencer par le contrôle local des plans explicitement sélectionnés. La précision professionnelle reste non mesurée.
+
 ## Plans et métrés V1.3.3 · qualification du 6 décembre 2026
 
 Le candidat de la PR #34 ajoute le registre versionné des informations du chantier, le rapprochement surface et hauteur, la réutilisation des valeurs compatibles dans l’affinage, la liste d’approvisionnement et le témoin volumique à deux niveaux. Le dossier témoin traite un conflit de coupes, une correction de hauteur et un nouveau brouillon. La migration additive et ses droits sont réservés aux essais locaux. La [recette, le protocole privé et les limites](docs/ai/PROJECT-ENGINE-V133.md) précisent les conditions de qualification. Les plans professionnels et le relevé indépendant du propriétaire restent nécessaires pour mesurer la précision métier.

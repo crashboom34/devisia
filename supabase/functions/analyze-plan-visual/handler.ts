@@ -84,7 +84,7 @@ export async function analyzePlanVisual(req: Request) {
       'get_plan_measurement_capability',
       { p_project_id: body.projectId },
     );
-    if (capError || !cap?.enabled) {
+    if (capError || cap?.enabled !== true || cap.document_ai !== true) {
       return reply({ error: 'Accès refusé.' }, 403);
     }
     const { data: v, error: readError } = await scoped.from(

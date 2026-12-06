@@ -107,7 +107,7 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
       'get_plan_measurement_capability',
       { p_project_id: projectId },
     );
-    if (capError || cap?.enabled !== true) {
+    if (capError || cap?.enabled !== true || cap.document_ai !== true) {
       return reply({ error: 'Accès aux plans indisponible.' }, 403);
     }
     const { data: version, error: readError } = await scoped.from(

@@ -41,6 +41,13 @@ Deno.serve(async (request) => {
     if (!isUuid(body?.projectId) || !isUuid(body.versionId)) {
       return json({ error: "Invalid request" }, 400);
     }
+    const { data: capability, error: capabilityError } = await scoped.rpc(
+      "get_plan_measurement_capability",
+      { p_project_id: body.projectId },
+    );
+    if (capabilityError || !capability?.enabled) {
+      return json({ error: "Feature disabled" }, 403);
+    }
     const { data: version, error: versionError } = await scoped.from(
       "plan_document_versions",
     )
@@ -67,15 +74,9 @@ Deno.serve(async (request) => {
         : null;
       return json({
         version: publicVersion(version),
-        purgePending: Boolean(purge?.error || receipt?.error || receipt?.data !== true),
+        purgePending: version.validation_status === "rejected" &&
+          Boolean(purge?.error || receipt?.error || receipt?.data !== true),
       });
-    }
-    const { data: capability, error: capabilityError } = await scoped.rpc(
-      "get_plan_measurement_capability",
-      { p_project_id: body.projectId },
-    );
-    if (capabilityError || !capability?.enabled) {
-      return json({ error: "Feature disabled" }, 403);
     }
     const { data: blob, error: downloadError } = await admin.storage.from(
       "project-plans",
@@ -140,7 +141,8 @@ Deno.serve(async (request) => {
       version: publicVersion(
         Array.isArray(finalized) ? finalized[0] : finalized,
       ),
-      purgePending: Boolean(purge?.error || receipt?.error || receipt?.data !== true),
+      purgePending: !inspected.valid &&
+        Boolean(purge?.error || receipt?.error || receipt?.data !== true),
     });
   } catch (error) {
     console.error(

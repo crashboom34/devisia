@@ -31,6 +31,7 @@ import {
   type MeasurementMethod,
   type NormalizedPoint,
   type PlanClassification,
+  type PlanCapability,
   type PlanMeasurement,
 } from '@/lib/plans-metres/types';
 import {
@@ -48,6 +49,7 @@ import { ProjectKnowledgePanel } from './ProjectKnowledgePanel';
 import { PlanPurchasingList } from './PlanPurchasingList';
 import type { KnownPurchasePrice } from '@/lib/plans-metres/purchasing';
 import { PlanVolumeView } from './PlanVolumeView';
+import { ProjectPlanVolume } from './ProjectPlanVolume';
 import { ProjectKnowledgeDemoRefinement } from './ProjectKnowledgeDemoRefinement';
 import { currentKnowledgeFacts, draftFromPlanFact, sameKnowledgeSubject, type KnowledgeDraft, type KnowledgeFact } from '@/lib/plans-metres/project-knowledge';
 import {
@@ -76,7 +78,6 @@ import {
   createPlanUpload,
   deletePlanDocument,
   finalizePlanUpload,
-  getPlanMeasurementCapabilities,
   listPlansAndMeasurements,
   listProjectKnowledge,
   listProjectPurchasePrices,
@@ -134,6 +135,7 @@ interface PlansMetresWorkspaceProps {
   mode?: 'project' | 'demo';
   initialSampleUrl?: string;
   additionalSampleUrl?: string;
+  liveCapability?: PlanCapability;
 }
 
 interface VisualPlanObservation {
@@ -153,6 +155,9 @@ interface LocalTakeoffCapabilities {
   autoTakeoff: boolean;
   localOcr: boolean;
   loaded: boolean;
+  documentAi?: boolean;
+  purchasing?: boolean;
+  volumeView?: boolean;
 }
 
 const PLAN_VISION_ENABLED = process.env.NEXT_PUBLIC_PLAN_VISION_ENABLED === 'true';
@@ -181,7 +186,7 @@ function defaultClassification(file: File): PlanClassification {
   return 'floor_plan';
 }
 
-export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl }: PlansMetresWorkspaceProps) {
+export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl, liveCapability }: PlansMetresWorkspaceProps) {
   const [documents, setDocuments] = useState<LocalPlanDocument[]>([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>();
   const [page, setPage] = useState(1);
@@ -228,11 +233,15 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [correctionQuantity, setCorrectionQuantity] = useState('');
   const [saving, setSaving] = useState(false);
   const [capabilityEnabled, setCapabilityEnabled] = useState(mode === 'demo');
-  const [localCapabilities, setLocalCapabilities] = useState<LocalTakeoffCapabilities>({
+  const [loadedCapabilities, setLocalCapabilities] = useState<LocalTakeoffCapabilities>({
     autoTakeoff: mode === 'demo',
     localOcr: mode === 'demo',
     loaded: mode === 'demo',
   });
+  const localCapabilities = liveCapability ? {
+    ...liveCapability, loaded: true,
+  } : loadedCapabilities;
+  const purchasingEnabled = mode === 'demo' || localCapabilities.purchasing === true;
   const [dragging, setDragging] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -316,9 +325,6 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       if (snapshot.capability.enabled) void listProjectKnowledge(projectId).then((facts) => {
         if (active) setKnowledgeFacts(facts);
       }).catch(() => { if (active) setNotice('Les informations du chantier ne peuvent pas être chargées.'); });
-      if (snapshot.capability.enabled) void listProjectPurchasePrices(projectId).then((prices) => {
-        if (active) setKnownPrices(prices);
-      }).catch(() => { if (active) setKnownPrices([]); });
       setDocuments(snapshot.documents.map((version) => ({
         id: version.documentId,
         versionId: version.id,
@@ -335,21 +341,28 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
       const first = snapshot.documents.find((version) => version.validationStatus === 'validated');
       if (first) setSelectedDocumentId(first.id);
-      void getPlanMeasurementCapabilities(projectId).then((capability) => {
-        if (!active) return;
-        setLocalCapabilities({
-          autoTakeoff: capability.autoTakeoff,
-          localOcr: capability.localOcr,
-          loaded: true,
-        });
-      }).catch(() => {
-        if (active) setLocalCapabilities({ autoTakeoff: false, localOcr: false, loaded: true });
+      setLocalCapabilities({
+        autoTakeoff: snapshot.capability.autoTakeoff === true,
+        localOcr: snapshot.capability.localOcr === true,
+        documentAi: snapshot.capability.documentAi,
+        purchasing: snapshot.capability.purchasing,
+        volumeView: snapshot.capability.volumeView,
+        loaded: true,
       });
     }).catch((error) => {
       if (active) setNotice(error instanceof Error ? error.message : 'Le module ne peut pas être chargé.');
     });
     return () => { active = false; };
   }, [mode, projectId]);
+
+  useEffect(() => {
+    if (mode !== 'project' || !purchasingEnabled) return;
+    let active = true;
+    void listProjectPurchasePrices(projectId).then((prices) => {
+      if (active) setKnownPrices(prices);
+    }).catch(() => { if (active) setKnownPrices([]); });
+    return () => { active = false; };
+  }, [mode, projectId, purchasingEnabled]);
 
   const clearPreviewResources = useCallback(async () => {
     const pdf = pdfRef.current;
@@ -1124,7 +1137,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function analyzePageVisually() {
-    if (!selectedDocument || visionConsentFor !== pageKey || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    if (!selectedDocument || !localCapabilities.documentAi || visionConsentFor !== pageKey || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
     setVisionConsentFor(undefined);
     const requestId = visualAnalysisRequestRef.current + 1;
     visualAnalysisRequestRef.current = requestId;
@@ -1190,7 +1203,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       if (mode === 'project') {
         proposalOperationKeyRef.current ??= crypto.randomUUID();
         const draft = buildPricingBasisDraft(validatedMeasurements.map((measurement) => measurement.id), pricingInputs);
-        const result = await createPlanQuoteProposal(projectId, draft.selectedMeasurementIds, proposalOperationKeyRef.current, preparePricingInputsForQuoteProposal(draft));
+        const pricing = purchasingEnabled ? preparePricingInputsForQuoteProposal(draft) : undefined;
+        const result = await createPlanQuoteProposal(projectId, draft.selectedMeasurementIds, proposalOperationKeyRef.current, pricing);
         setProposalId(result.proposal.id);
       } else {
         setProposalId('demo-proposal');
@@ -1224,7 +1238,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   async function analyzeTextExcerpts() {
-    if (!selectedDocument || !selectedExcerptIndices.size || mode === 'demo') return;
+    if (!selectedDocument || !localCapabilities.documentAi || !selectedExcerptIndices.size || mode === 'demo') return;
     const requestId = analysisRequestRef.current + 1;
     analysisRequestRef.current = requestId;
     const submittedExcerpts = pageText
@@ -1375,6 +1389,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           setSelectedMeasurementId(id);
           goToPlan(measurement.documentVersionId, measurement.pageNumber);
         }} />}
+      {mode === 'project' && localCapabilities.volumeView && selectedDocument?.status === 'ready'
+        && ['floor_plan', 'architectural_plan'].includes(selectedDocument.classification)
+        && !documents.some((document) => document.id === selectedDocument.id && document.version > selectedDocument.version && document.status === 'ready')
+        && <ProjectPlanVolume key={pageKey} versionId={selectedDocument.versionId} page={page}
+          sourceLabel={`${selectedDocument.name} · v${selectedDocument.version} · p. ${page}`}
+          facts={activeKnowledge} measurements={measurements} saving={knowledgeWorking || saving}
+          selectedMeasurementId={selectedMeasurementId} onSave={writeKnowledge}
+          onSelect={(id) => { setSelectedMeasurementId(id); goToPlan(selectedDocument.versionId, page); }} />}
       {selectedDocument && (
         <div ref={planViewRef} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
           <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
@@ -1574,7 +1596,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   </div>
                 )}
 
-                {mode === 'project' && PLAN_VISION_ENABLED && selectedDocument.pageCount === 1 && page === 1 && (
+                {mode === 'project' && localCapabilities.documentAi && PLAN_VISION_ENABLED && selectedDocument.pageCount === 1 && page === 1 && (
                   <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-3">
                     <p className="text-sm font-medium text-white">Relecture visuelle facultative</p>
                     <label className="mt-2 flex items-start gap-2 text-xs text-slate-300">
@@ -1610,22 +1632,22 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   </div>
                 )}
 
-                {pageText.length ? <fieldset className="max-h-40 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400"><legend className="sr-only">Extraits à transmettre à l’analyse</legend>{pageText.slice(0, 32).map((text, index) => <label key={index} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-slate-800"><input type="checkbox" className="mt-0.5" checked={selectedExcerptIndices.has(index)} onChange={(event) => setSelectedExcerptIndices((current) => {
+                {pageText.length ? localCapabilities.documentAi && <fieldset className="max-h-40 overflow-auto rounded-md border border-slate-800 bg-slate-950/50 p-2 text-xs text-slate-400"><legend className="sr-only">Extraits à transmettre à l’analyse</legend>{pageText.slice(0, 32).map((text, index) => <label key={index} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-slate-800"><input type="checkbox" className="mt-0.5" checked={selectedExcerptIndices.has(index)} onChange={(event) => setSelectedExcerptIndices((current) => {
                   const next = new Set(current);
                   if (event.target.checked) next.add(index); else next.delete(index);
                   return next;
                 })} /><span>{text}</span></label>)}</fieldset> : <p className="text-sm text-slate-400">Aucun texte vectoriel lu sur cette page. Les scans restent mesurables manuellement.</p>}
-                <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !selectedExcerptIndices.size || analyzing} onClick={() => void analyzeTextExcerpts()}>
+                {localCapabilities.documentAi && <><Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !selectedExcerptIndices.size || analyzing} onClick={() => void analyzeTextExcerpts()}>
                   {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                   Analyser le texte sélectionné
                 </Button>
-                <p className="text-xs text-slate-500">Envoi explicite des extraits affichés. L’IA décrit des indices et ne crée aucune quantité.</p>
+                <p className="text-xs text-slate-500">Envoi explicite des extraits affichés. L’IA décrit des indices et ne crée aucune quantité.</p></>}
                 {analysisError && <p className="text-xs text-red-300">{analysisError}</p>}
                 {analysis && <div className="space-y-2 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
                   {analysis.observations.map((observation, index) => <div key={index} className="rounded border border-cyan-500/20 p-2"><p>• {observation.label}</p><p className="mt-1 text-slate-500">Source : {observation.sourceText}</p></div>)}
                   {analysis.questions.map((question, index) => <p className="text-amber-200" key={`q-${index}`}>À confirmer : {question}</p>)}
                 </div>}
-                {mode === 'project' && <PlanAnalysisHistory projectId={projectId} versionId={selectedDocument.versionId} revision={analysis} />}
+                {mode === 'project' && localCapabilities.documentAi && <PlanAnalysisHistory projectId={projectId} versionId={selectedDocument.versionId} revision={analysis} />}
                 {dimensionRead.candidates.length > 0 && <div className="space-y-2 border-t border-slate-800 pt-3">
                   <p className="text-xs font-medium text-slate-300">Cotes explicites détectées</p>
                   {dimensionRead.warnings.map((warning) => <p key={warning} className="text-xs text-amber-200">{warning}</p>)}
@@ -1670,10 +1692,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Proposition de devis</CardTitle></CardHeader>
               <CardContent>
                 <p className="text-sm text-slate-400">{validatedMeasurements.length} métré(s) validé(s). Le devis existant ne sera pas modifié.</p>
-                <div className="mt-3">
+                {purchasingEnabled && <div className="mt-3">
                   <PlanPricingBasis measurements={pricingMeasurements} pricingInputs={pricingInputs} onPricingInputsChange={setPricingInputs} disabled={saving || proposalCreated} />
-                </div>
-                <PlanPurchasingList measurements={pricingMeasurements} pricingInputs={pricingInputs} knownPrices={knownPrices} />
+                  <PlanPurchasingList measurements={pricingMeasurements} pricingInputs={pricingInputs} knownPrices={knownPrices} />
+                </div>}
                 <Button type="button" className="mt-3 w-full" disabled={!validatedMeasurements.length || proposalCreated || saving} onClick={() => void createQuoteProposal()}>Utiliser dans mon devis</Button>
                 {proposalCreated && <div className="mt-3 space-y-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
                   <p>Proposition préparée. Les prix, matériaux et main-d’œuvre restent à compléter.</p>

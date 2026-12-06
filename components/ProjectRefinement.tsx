@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/lib/supabase';
 import type { RefinementState } from '@/supabase/functions/_shared/btp-refinement';
+import { mergeProjectKnowledge } from '@/supabase/functions/_shared/project-knowledge-refinement';
 import { toast } from 'sonner';
 import AiRoutingSelector from '@/components/AiRoutingSelector';
 import {
@@ -25,6 +26,7 @@ import {
 interface Props {
   projectId: string;
   organizationId: string;
+  planKnowledgeEnabled?: boolean;
   onEstimateCreated: () => void;
   onStateChanged?: (version: number) => void;
 }
@@ -36,10 +38,10 @@ const knowledgeLabels: Record<string, string> = {
   'hauteur-sous-plafond-m': 'Hauteur sous plafond à l’échelle du projet',
 };
 
-export default function ProjectRefinement({ projectId, organizationId, onEstimateCreated, onStateChanged }: Props) {
+export default function ProjectRefinement({ projectId, organizationId, planKnowledgeEnabled, onEstimateCreated, onStateChanged }: Props) {
   const [state, setState] = useState<RefinementState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [working, setWorking] = useState<'questions' | 'estimate' | 'correction' | null>(null);
+  const [working, setWorking] = useState<'questions' | 'estimate' | 'correction' | 'plans' | null>(null);
   const [error, setError] = useState('');
   const [failedOperation, setFailedOperation] = useState<'questions' | 'estimate' | null>(null);
   const [retryableFailure, setRetryableFailure] = useState(false);
@@ -116,6 +118,22 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       throw cause;
     } finally {
       endAiOperation(inFlight.current, operationKey);
+    }
+  }
+
+  async function syncPlanKnowledge() {
+    setWorking('plans'); setError('');
+    setFailedOperation(null);
+    try {
+      const result = await invoke('refine-project', {
+        projectId, expectedVersion: state?.version ?? 0, syncPlanKnowledge: true,
+      });
+      setState(result.refinement);
+      onStateChanged?.(result.refinement.version);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'La reprise des plans a échoué.');
+    } finally {
+      setWorking(null);
     }
   }
 
@@ -216,9 +234,10 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
     }
   }
 
-  const open = state?.questions.filter((question) => question.status === 'OPEN') || [];
-  const answered = state?.questions.filter((question) => question.status === 'ANSWERED') || [];
-  const knowledgeFacts = state?.facts.filter((fact) => fact.source === 'knowledge' && fact.provenance) || [];
+  const activeState = state && !planKnowledgeEnabled ? mergeProjectKnowledge(state, []).state : state;
+  const open = activeState?.questions.filter((question) => question.status === 'OPEN') || [];
+  const answered = activeState?.questions.filter((question) => question.status === 'ANSWERED') || [];
+  const knowledgeFacts = activeState?.facts.filter((fact) => fact.source === 'knowledge' && fact.provenance) || [];
   const ready = open.map((q) => ({ id: q.id, value: answers[q.id]?.trim() || '' })).filter((answer) => answer.value);
   const displayedQuestions = showAllQuestions ? open : open.slice(activeQuestion, activeQuestion + 1);
   const questionProgress = open.length > 0
@@ -252,6 +271,11 @@ export default function ProjectRefinement({ projectId, organizationId, onEstimat
       </div>
 
       {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && retryableFailure && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
+
+      {planKnowledgeEnabled && <Button type="button" variant="outline" disabled={!!working} onClick={() => void syncPlanKnowledge()}>
+        {working === 'plans' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        Reprendre les faits validés des plans
+      </Button>}
 
       {knowledgeFacts.length > 0 && <details className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-sm text-slate-300">
         <summary className="min-h-11 cursor-pointer py-2 font-medium text-white">Données validées réutilisées ({knowledgeFacts.length})</summary>

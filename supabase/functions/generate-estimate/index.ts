@@ -1,7 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { buildQuotePrompt, buildRefinementPrompt, estimateInstructions, resolveAiPrompt } from "../_shared/ai-prompts.ts";
-import { buildRefinedDescription } from "../_shared/btp-refinement.ts";
+import { buildRefinedDescription, type RefinementState } from "../_shared/btp-refinement.ts";
+import { listProjectKnowledgeAnswers, refreshPlanKnowledgeForNewEstimate } from "../_shared/project-knowledge-refinement.ts";
 import { selectAiRoute, type Complexity } from "../_shared/ai-router.ts";
 import { executeAiRequest } from "../_shared/ai-gateway.ts";
 import { resolveAiRequestId } from "../_shared/ai-usage.ts";
@@ -141,7 +142,14 @@ Deno.serve(async (req: Request) => {
         .eq("project_id", projectId).eq("user_id", user.id).eq("version", body.refinementVersion).maybeSingle();
       if (error) throw error;
       if (!data) throw new Error("Dossier modifié : actualisez l’analyse avant de chiffrer");
-      refinement = data;
+      refinement = await refreshPlanKnowledgeForNewEstimate(data as RefinementState, async () => {
+        const anon = Deno.env.get("SUPABASE_ANON_KEY");
+        if (!anon) return { status: "unavailable", rows: [] };
+        const scoped = createClient(Deno.env.get("SUPABASE_URL")!, anon, {
+          global: { headers: { Authorization: authHeader } },
+        });
+        return listProjectKnowledgeAnswers(scoped, projectId!);
+      });
     }
 
     const apiTemperature = temperature !== undefined ? temperature : 0.5;

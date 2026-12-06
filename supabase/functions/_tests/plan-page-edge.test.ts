@@ -24,6 +24,7 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
   const trace: string[] = [];
   let cached: unknown = null;
   let accessible = true;
+  let documentAi = false;
   const getResponse = (data: unknown) =>
     new Response(JSON.stringify(data), {
       headers: { 'Content-Type': 'application/json' },
@@ -82,7 +83,7 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       });
     }
     if (key === 'get_plan_measurement_capability') {
-      return getResponse({ enabled: true });
+      return getResponse({ enabled: true, document_ai: documentAi });
     }
     if (key === 'claim_plan_page_review') {
       return getResponse({ id, result: cached });
@@ -160,6 +161,10 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       throw Error('feature gate');
     }
     Deno.env.set('DEVIZIA_PLAN_AI_ENABLED', 'true');
+    if ((await run()).status !== 403 || trace.includes('reserve_ai_budget')) {
+      throw Error('A Plans grant alone must not enable document AI');
+    }
+    documentAi = true;
     accessible = false;
     if ((await run()).status !== 404) throw Error('page visibility');
     accessible = true;

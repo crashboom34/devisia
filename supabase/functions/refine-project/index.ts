@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
-import { applyAnswers, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
+import { applyAnswers, fallbackQuestions, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
 import { resolveAiRequestId } from '../_shared/ai-usage.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import {
@@ -78,11 +78,26 @@ Deno.serve(async (req) => {
       status: 'unavailable', rows: [],
     };
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    let syncAccess = false;
     if (anonKey) {
       const scoped = createClient(url, anonKey, {
         global: { headers: { Authorization: bearer } },
       });
+      if (body.syncPlanKnowledge === true) {
+        const { data, error } = await scoped.rpc('get_organization_feature_access', {
+          p_project_id: project.id, p_feature_key: 'plans_refinement',
+        });
+        if (error || data !== true) return response({ error: 'Reprise des plans indisponible.' }, 403);
+        syncAccess = true;
+      }
       knowledgeRead = await listProjectKnowledgeAnswers(scoped, project.id);
+    }
+    if (body.syncPlanKnowledge !== undefined && (
+      body.syncPlanKnowledge !== true || body.answers !== undefined || body.corrections !== undefined ||
+      !Number.isInteger(body.expectedVersion)
+    )) return response({ error: 'Demande de reprise invalide.' }, 400);
+    if (body.syncPlanKnowledge === true && (!syncAccess || knowledgeRead.status !== 'available')) {
+      return response({ error: 'Reprise des plans indisponible.' }, 403);
     }
     const authoritativeKnowledge = knowledgeRead.status === 'available' ? knowledgeRead.rows : null;
     const { data: stored, error: readError } = await supabase.from('project_refinements').select('*')
@@ -99,6 +114,23 @@ Deno.serve(async (req) => {
     if (stored && state.facts.find((fact) => fact.key === 'project.description')?.value !== project.description) {
       state.facts = [...state.facts.filter((fact) => fact.key !== 'project.description'),
         { key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: state.version + 1 }];
+    }
+    if (body.syncPlanKnowledge === true) {
+      if (!state.questions.length) state.questions = fallbackQuestions(project.description || '', state.questions);
+      const merged = mergeProjectKnowledge(state, authoritativeKnowledge);
+      const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
+        p_project_id: project.id, p_user_id: user.id, p_expected_version: stored?.version ?? 0,
+        p_status: merged.state.status === 'DISCOVERY' ? 'REFINEMENT' : merged.state.status,
+        p_facts: merged.state.facts, p_questions: merged.state.questions,
+      });
+      if (saveError) {
+        if (saveError.message.includes('REFINEMENT_CONFLICT')) return response({ error: 'Le dossier a changé. Actualisez-le.' }, 409);
+        throw saveError;
+      }
+      return response({
+        refinement: saved, questionSource: 'rules',
+        knowledge: { status: knowledgeRead.status, applied: merged.applied, ignored: merged.ignored },
+      });
     }
     if (body.corrections !== undefined) {
       if (!Number.isInteger(body.expectedVersion) || body.answers !== undefined) {

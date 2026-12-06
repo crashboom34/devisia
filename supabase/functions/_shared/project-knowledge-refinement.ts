@@ -68,6 +68,18 @@ export async function listProjectKnowledgeAnswers(
   return { status: 'available', rows: data };
 }
 
+export async function refreshPlanKnowledgeForNewEstimate(
+  state: RefinementState,
+  readCurrent: () => Promise<ProjectKnowledgeReadResult>,
+): Promise<RefinementState> {
+  const hasPlanKnowledge = state.facts.some((fact) => fact.source === 'knowledge')
+    || state.questions.some((question) => question.answerSource === 'knowledge');
+  if (!hasPlanKnowledge) return state;
+  const current = await readCurrent().catch(() => null);
+  const authoritativeRows = current?.status === 'available' && Array.isArray(current.rows) ? current.rows : [];
+  return mergeProjectKnowledge(state, authoritativeRows).state;
+}
+
 function normalizedNumber(value: unknown, maximum: number): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();

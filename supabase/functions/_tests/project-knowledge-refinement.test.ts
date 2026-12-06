@@ -3,6 +3,7 @@ import {
   PROJECT_KNOWLEDGE_FACT_MAP,
   listProjectKnowledgeAnswers,
   mergeProjectKnowledge,
+  refreshPlanKnowledgeForNewEstimate,
 } from '../_shared/project-knowledge-refinement.ts';
 import { buildRefinedDescription, reviseAnswers, type RefinementState } from '../_shared/btp-refinement.ts';
 
@@ -68,6 +69,26 @@ Deno.test('an authoritative withdrawal removes only knowledge and reopens only i
 
   const unavailable = mergeProjectKnowledge(applied, null);
   assert.deepEqual(unavailable.state, applied);
+});
+
+Deno.test('a new estimate rechecks formerly accepted plan facts and leaves saved history alone', async () => {
+  const saved = mergeProjectKnowledge(state(), [row()]).state;
+  saved.facts.push({ key: 'manual', value: 'Entrée latérale', source: 'user', status: 'KNOWN', scope: 'BASE', revision: 4 });
+
+  const active = await refreshPlanKnowledgeForNewEstimate(saved, async () => ({
+    status: 'available', rows: [row({ answer_value: '46' })],
+  }));
+  assert.match(buildRefinedDescription('Rénovation', active), /46 m²/);
+
+  const denied = await refreshPlanKnowledgeForNewEstimate(saved, async () => ({ status: 'available', rows: [] }));
+  assert.equal(denied.questions[0].status, 'OPEN');
+  assert.equal(denied.questions[0].answer, undefined);
+  assert.equal(denied.facts[0].value, 'Entrée latérale');
+  assert.doesNotMatch(buildRefinedDescription('Rénovation', denied), /42,5 m²/);
+  assert.equal(saved.questions[0].answer, '42,5 m²');
+
+  const unverified = await refreshPlanKnowledgeForNewEstimate(saved, async () => { throw new Error('inaccessible'); });
+  assert.deepEqual(unverified, denied);
 });
 
 Deno.test('validated knowledge never overwrites or reopens an explicit artisan answer', () => {

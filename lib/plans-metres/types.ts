@@ -42,6 +42,10 @@ export interface PlanCapability {
   allowedMediaTypes: PlanMediaType[];
   autoTakeoff?: boolean;
   localOcr?: boolean;
+  documentAi?: boolean;
+  purchasing?: boolean;
+  volumeView?: boolean;
+  refinement?: boolean;
 }
 
 export interface PlanDocumentVersion {

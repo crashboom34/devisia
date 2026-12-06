@@ -7,12 +7,17 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 interface Context { params: Promise<{ projectId: string }> }
+const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request, context: Context): Promise<Response> {
   try {
     const { projectId } = await context.params;
     const { client } = await createPlansRequestClient(request);
     const capability = await getCapability(client, projectId);
+    if (new URL(request.url).searchParams.get('view') === 'capability') {
+      return Response.json(capability, { headers: privateHeaders });
+    }
+    if (!capability.enabled) throw new PlansApiError(403, 'Plans et métrés ne sont pas activés pour cette entreprise.');
     const [versions, measurements, proposals] = await Promise.all([
       client.from('plan_document_versions').select('id,document_id,version_number,storage_path,file_size_bytes,page_count,validation_status,rejection_reason,created_at,plan_documents!inner(original_file_name,media_type,classification)').eq('project_id', projectId).is('deleted_at', null).order('created_at', { ascending: false }),
       client.from('plan_measurements').select('id,document_version_id,page_number,kind,label,quantity,unit,method,source,assumptions,status,validated_at,created_at,updated_at').eq('project_id', projectId).order('updated_at', { ascending: false }),
@@ -39,7 +44,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
       measurements: (measurements.data || []).map(mapMeasurement),
       quoteProposals: (proposals.data || []).map(row => ({ id: row.id, status: row.status, estimateId: row.estimate_id, createdAt: row.created_at })),
     };
-    return Response.json(snapshot, { headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json(snapshot, { headers: privateHeaders });
   } catch (error) {
     return plansApiError(error);
   }
@@ -67,7 +72,18 @@ export async function POST(request: Request, context: Context): Promise<Response
 async function getCapability(client: SupabaseClient, projectId: string): Promise<PlanCapability> {
   const { data, error } = await client.rpc('get_plan_measurement_capability', { p_project_id: projectId });
   if (error) throw new PlansApiError(error.code === '42501' ? 403 : 500, error.code === '42501' ? 'Accès au projet refusé.' : 'Configuration indisponible.');
-  return data as PlanCapability;
+  return {
+    enabled: data?.enabled === true,
+    maxPages: data?.maxPages,
+    maxFileBytes: data?.maxFileBytes,
+    allowedMediaTypes: data?.allowedMediaTypes,
+    autoTakeoff: data?.auto_takeoff === true,
+    localOcr: data?.local_ocr === true,
+    documentAi: data?.document_ai === true,
+    purchasing: data?.purchasing === true,
+    volumeView: data?.volume_view === true,
+    refinement: data?.refinement === true,
+  };
 }
 
 async function executeCommand(client: SupabaseClient, projectId: string, command: PlansCommand): Promise<unknown> {

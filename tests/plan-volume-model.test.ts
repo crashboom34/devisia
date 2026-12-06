@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildPlanVolumeScene, type PlanVolumeRoomInput } from '@/lib/plans-metres/volume-model';
+import { PLAN_VOLUME_LEVEL_WORK, projectPageVolumeScene } from '@/lib/plans-metres/knowledge-workflow';
+import type { KnowledgeFact } from '@/lib/plans-metres/project-knowledge';
+import type { PlanMeasurement } from '@/lib/plans-metres/types';
 
 const room = (overrides: Partial<PlanVolumeRoomInput> = {}): PlanVolumeRoomInput => ({
   id: 'atelier-rdc', measurementId: 'surface-atelier', volumeMeasurementId: 'volume-atelier',
@@ -10,6 +13,34 @@ const room = (overrides: Partial<PlanVolumeRoomInput> = {}): PlanVolumeRoomInput
 });
 
 describe('modèle volumique des plans', () => {
+  it('réutilise une planche de chantier avec niveau explicite, sans aligner les autres pages ni extrapoler la hauteur', () => {
+    const scope = { versionId: 'plan-a-v2', page: 6, sourceLabel: 'Plan du sous-sol · v2 · p. 6' };
+    const source: PlanMeasurement['source'] = {
+      page: 6, pageSize: { width: 10, height: 10, unit: 'pt' },
+      normalizedPoints: [{ x: 0, y: 0 }, { x: .4, y: 0 }, { x: .4, y: .3 }, { x: 0, y: .3 }],
+      scale: { referencePoints: [{ x: 0, y: 0 }, { x: .4, y: 0 }], drawingUnits: 4, realUnits: 4, unit: 'm' },
+    };
+    const area: PlanMeasurement = {
+      id: 'm1', documentVersionId: scope.versionId, pageNumber: scope.page,
+      kind: 'area', label: 'Sol · Atelier', unit: 'm²', quantity: 12, method: 'geometric',
+      status: 'validated', source, assumptions: [], createdAt: '', updatedAt: '', validatedAt: null,
+    };
+    const volume: PlanMeasurement = {
+      ...area, id: 'm2', kind: 'volume', label: 'Volume intérieur · Atelier', unit: 'm³',
+      quantity: 30, source: { ...source, heightMeters: 2.5 },
+    };
+    const datum = {
+      id: 'repere', kind: 'annotation', work: PLAN_VOLUME_LEVEL_WORK, method: 'artisan', status: 'validated',
+      source_available: true, source_version_id: scope.versionId, source_page: scope.page, level: 'Sous-sol', value: '-1.5',
+    } as KnowledgeFact;
+    expect(projectPageVolumeScene([area, volume], scope, []).rooms).toEqual([]);
+    expect(projectPageVolumeScene([area, { ...volume, pageNumber: 7 }], scope, [datum]).rooms).toEqual([]);
+    expect(projectPageVolumeScene([area, { ...volume, status: 'rejected' }], scope, [datum]).rooms).toEqual([]);
+    expect(projectPageVolumeScene([area, volume], scope, [datum, { ...datum, id: 'repere-2', value: '-1.8' }]).rooms).toEqual([]);
+    const scene = projectPageVolumeScene([area, volume], scope, [datum]);
+    expect(scene.rooms).toMatchObject([{ level: 'Sous-sol', levelElevationMeters: -1.5, calculatedVolumeCubicMeters: 30 }]);
+  });
+
   it('conserve le repère partagé et calcule les surfaces et volumes depuis les seules valeurs validées', () => {
     const scene = buildPlanVolumeScene([
       room(),

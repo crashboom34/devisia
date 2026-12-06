@@ -46,6 +46,8 @@ import PreliminaryEstimateCard from '@/components/PreliminaryEstimateCard';
 import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
 import { cn } from '@/lib/utils';
+import { getPlanMeasurementCapabilities } from '@/lib/plans-metres/api-client';
+import type { PlanCapability } from '@/lib/plans-metres/types';
 
 const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
@@ -65,7 +67,9 @@ interface ProjectDetailClientProps {
 }
 
 export default function ProjectDetailClient({ projectId, focusedQuoteId }: ProjectDetailClientProps) {
-  const plansEnabled = process.env.NEXT_PUBLIC_PLANS_METRES_ENABLED === 'true';
+  const [plansAccess, setPlansAccess] = useState<{ projectId: string; capability: PlanCapability | null }>();
+  const plansCapability = plansAccess?.projectId === projectId ? plansAccess.capability : null;
+  const plansEnabled = plansCapability?.enabled === true;
   const router = useRouter();
   const { user, loading: authLoading } = useAuthGuard();
   const [project, setProject] = useState<Project | null>(null);
@@ -98,6 +102,33 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   useEffect(() => {
     if (!loading && focusedQuoteId) document.getElementById(`devis-${focusedQuoteId}`)?.scrollIntoView();
   }, [loading, focusedQuoteId]);
+
+  useEffect(() => {
+    if (!user || authLoading || process.env.NEXT_PUBLIC_PLANS_METRES_ENABLED !== 'true') return;
+    const controller = new AbortController();
+    let checking = false;
+    function checkAccess() {
+      if (checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      void getPlanMeasurementCapabilities(projectId, controller.signal).then((capability) => {
+        if (controller.signal.aborted) return;
+        setPlansAccess({ projectId, capability });
+        if (!capability.enabled) setActiveTab((tab) => tab === 'plans' ? 'infos' : tab);
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setPlansAccess({ projectId, capability: null });
+        setActiveTab((tab) => tab === 'plans' ? 'infos' : tab);
+      }).finally(() => { checking = false; });
+    }
+    checkAccess();
+    const interval = window.setInterval(checkAccess, 15_000);
+    document.addEventListener('visibilitychange', checkAccess);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkAccess);
+    };
+  }, [authLoading, projectId, user]);
 
   const loadProject = async () => {
     if (!user) return;
@@ -391,7 +422,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
-                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} onEstimateCreated={() => {
+                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} planKnowledgeEnabled={plansEnabled && plansCapability?.refinement === true} onEstimateCreated={() => {
                   if (user) void loadProject();
                   setActiveTab('chiffrage');
                 }} onStateChanged={onRefinementChanged} />
@@ -559,7 +590,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 <ProjectRoomsPhotos projectId={projectId} />
               </TabsContent>
               {plansEnabled && <TabsContent value="plans">
-                <PlansMetresWorkspace projectId={projectId} />
+                <PlansMetresWorkspace key={projectId} projectId={projectId} liveCapability={plansCapability ?? undefined} />
               </TabsContent>}
             </Tabs>
           </div>

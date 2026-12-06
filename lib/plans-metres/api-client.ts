@@ -6,13 +6,9 @@ import type { KnowledgeDraft, KnowledgeFact } from './project-knowledge';
 import type { KnownPurchasePrice } from './purchasing';
 
 export async function listProjectPurchasePrices(projectId: string): Promise<KnownPurchasePrice[]> {
-  const { data, error } = await getSupabaseClient().from('quote_cost_items')
-    .select('id,description,unit,unit_cost_cents,supplier,price_observed_on,source,estimates!inner(project_id)')
-    .eq('estimates.project_id', projectId).in('category', ['material', 'consumable'])
-    .gt('unit_cost_cents', 0).not('price_observed_on', 'is', null)
-    .order('price_observed_on', { ascending: false }).limit(80);
-  if (error) return [];
-  return (data ?? []).flatMap((row) => {
+  const { data, error } = await getSupabaseClient().rpc('list_plan_purchase_prices', { p_project_id: projectId });
+  if (error || !Array.isArray(data)) return [];
+  return data.flatMap((row) => {
     const cents = Number(row.unit_cost_cents);
     if (!Number.isSafeInteger(cents) || !row.description || !row.unit || !row.price_observed_on) return [];
     return [{
@@ -45,12 +41,12 @@ export async function saveProjectKnowledge(projectId: string, operationId: strin
   return data;
 }
 
-async function plansFetch<T>(projectId: string, init?: RequestInit): Promise<T> {
+async function plansFetch<T>(projectId: string, init?: RequestInit, query = ''): Promise<T> {
   const supabase = getSupabaseClient();
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('Authentification requise.');
-  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/plans`, {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/plans${query}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
     cache: 'no-store',
@@ -64,12 +60,8 @@ export function listPlansAndMeasurements(projectId: string): Promise<PlansSnapsh
   return plansFetch(projectId);
 }
 
-export async function getPlanMeasurementCapabilities(projectId: string): Promise<{ autoTakeoff: boolean; localOcr: boolean }> {
-  const { data, error } = await getSupabaseClient().rpc('get_plan_measurement_capability', { p_project_id: projectId });
-  if (error) throw new Error('Les droits de lecture automatique sont indisponibles.');
-  const row = Array.isArray(data) ? data[0] : data;
-  const capability = row && typeof row === 'object' ? row as Record<string, unknown> : {};
-  return { autoTakeoff: capability.auto_takeoff === true, localOcr: capability.local_ocr === true };
+export async function getPlanMeasurementCapabilities(projectId: string, signal?: AbortSignal): Promise<PlansSnapshot['capability']> {
+  return plansFetch(projectId, { signal }, '?view=capability');
 }
 
 export async function createPlanUpload(projectId: string, input: Omit<CreatePlanDocumentInput, 'action'>) {
