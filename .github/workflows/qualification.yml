@@ -62,7 +62,22 @@ jobs:
           DEVIZIA_TAKEOFF_PREVIEW_URL=http://127.0.0.1:3113 DEVIZIA_TAKEOFF_EVIDENCE_DIR="$RUNNER_TEMP/plans-parcours" node tests/plans-takeoff-preview.e2e.mjs
           PLANS_CI_BLOCK_STATIC_FONTS=true node tests/plans-dossier-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/plans-dossier"
           PLANS_CI_BLOCK_STATIC_FONTS=true node tests/project-knowledge-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/project-knowledge"
-          node tests/beta-access-admin.e2e.mjs http://127.0.0.1:3113
+      - name: Recette Chromium de l’administration bêta
+        env:
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_isolated_beta_fixture
+        run: |
+          # Supabase loopback fixtures are accepted only in development.
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/qa-browser/node_modules/playwright"
+          export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
+          next_log="$RUNNER_TEMP/beta-next.log"
+          node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
+          next_pid=$!
+          trap 'kill "$next_pid" 2>/dev/null || true' EXIT
+          if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 120 --fail --silent --output /dev/null http://127.0.0.1:3114/admin; then
+            cat "$next_log"
+            exit 1
+          fi
+          node tests/beta-access-admin.e2e.mjs http://127.0.0.1:3114
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend servi le 2 décembre
