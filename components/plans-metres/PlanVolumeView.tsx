@@ -26,8 +26,13 @@ function projection(scene: PlanVolumeScene, yaw: number, top: boolean): Projecti
   if (!bounds) return { point: () => [0, 0] };
   const centerX = (bounds.minX + bounds.maxX) / 2;
   const centerY = (bounds.minY + bounds.maxY) / 2;
-  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, 1);
-  const scale = 410 / span;
+  const ground = Math.min(...scene.rooms.map((room) => room.levelElevationMeters));
+  const roof = Math.max(...scene.rooms.map((room) => room.levelElevationMeters + room.heightMeters));
+  const centerElevation = (ground + roof) / 2;
+  // Fit the whole model throughout rotation, including the space between levels.
+  const footprintSpan = Math.max(Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY), 1);
+  const projectedHeight = top ? footprintSpan : footprintSpan * .53 + (roof - ground) * .7;
+  const scale = Math.min(560 / footprintSpan, 398 / projectedHeight);
   const angle = yaw * Math.PI / 180;
   return {
     point: ({ x, y }, elevation) => {
@@ -37,7 +42,7 @@ function projection(scene: PlanVolumeScene, yaw: number, top: boolean): Projecti
       const rotatedY = localX * Math.sin(angle) + localY * Math.cos(angle);
       return top
         ? [rotatedX * scale, rotatedY * scale]
-        : [rotatedX * scale, rotatedY * scale * .53 - elevation * scale * .7];
+        : [rotatedX * scale, (rotatedY * .53 - (elevation - centerElevation) * .7) * scale];
     },
   };
 }
@@ -126,7 +131,7 @@ export function PlanVolumeView({ scene, selectedMeasurementId, onSelectMeasureme
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs font-medium text-slate-600" htmlFor="plan-volume-level">Niveau</label>
-          <select id="plan-volume-level" value={level} onChange={(event) => setLevel(event.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm">
+          <select id="plan-volume-level" value={level} onChange={(event) => setLevel(event.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-950">
             <option value="all">Tous</option>
             {scene.levels.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
           </select>
@@ -153,7 +158,7 @@ export function PlanVolumeView({ scene, selectedMeasurementId, onSelectMeasureme
           {selected ? <div>
             <Badge className="mb-3">{selected.level}</Badge>
             <h4 className="text-lg font-semibold text-slate-950">{selected.label}</h4>
-            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm text-slate-950">
               <div><dt className="text-xs text-slate-500">Surface</dt><dd className="font-semibold">{format(selected.calculatedAreaSquareMeters, 'm²')}</dd></div>
               <div><dt className="text-xs text-slate-500">Volume</dt><dd className="font-semibold">{format(selected.calculatedVolumeCubicMeters, 'm³')}</dd></div>
               <div><dt className="text-xs text-slate-500">Hauteur</dt><dd className="font-semibold">{format(selected.heightMeters, 'm')}</dd></div>

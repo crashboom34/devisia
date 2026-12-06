@@ -90,6 +90,31 @@ try {
     assert.equal(await volumeView.getByRole('button', { name: 'Sélectionner Séjour' }).count(), 0);
     await volumeView.getByRole('button', { name: 'Dessus' }).click();
     await volumeView.getByLabel('Niveau').selectOption('all');
+    await volumeView.getByRole('button', { name: 'Réinitialiser la vue' }).click();
+    const scene = volumeView.locator('svg').filter({ has: page.getByRole('button', { name: 'Sélectionner Bureau' }) });
+    const shapes = scene.locator('g[transform]');
+    const framed = await shapes.evaluate((element) => {
+      const { x, y, width, height } = element.getBBox();
+      const frame = element.ownerSVGElement.viewBox.baseVal;
+      return x >= frame.x && y >= frame.y && x + width <= frame.x + frame.width
+        && y + height <= frame.y + frame.height;
+    });
+    assert.equal(framed, true);
+    const roomFace = scene.locator('g[role=button] > path').first();
+    const beforeRotation = await roomFace.getAttribute('d');
+    await scene.scrollIntoViewIfNeeded();
+    const bounds = await scene.boundingBox();
+    assert(bounds);
+    await page.mouse.move(bounds.x + bounds.width * .15, bounds.y + bounds.height * .25);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * .3, bounds.y + bounds.height * .25, { steps: 4 });
+    await page.mouse.up();
+    assert.notEqual(await roomFace.getAttribute('d'), beforeRotation);
+    await volumeView.getByRole('button', { name: 'Agrandir' }).click();
+    await scene.locator('g[transform="scale(1.15)"]').waitFor();
+    await volumeView.getByRole('button', { name: 'Réinitialiser la vue' }).click();
+    await volumeView.getByRole('button', { name: 'Sélectionner Bureau' }).press('Enter');
+    await volumeView.getByRole('button', { name: 'Voir la mesure liée' }).waitFor();
     await volumeView.screenshot({ path: resolve(output, 'maquette-' + width + '.png') });
 
     const pricing = page.getByRole('region', { name: 'Base de préchiffrage' }).getByRole('article').filter({ hasText: 'Sol · Séjour' });
