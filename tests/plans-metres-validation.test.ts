@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inspectPlanFile, parsePlansCommand, sanitizePlanFileName, verifyGeometricQuantity } from '../lib/plans-metres/validation';
 import { assertPlansBackendTarget, plansApiError } from '../lib/plans-metres/server-auth';
-import { mapMeasurement } from '../app/api/projects/[projectId]/plans/route';
+import { mapMeasurement } from '../lib/plans-metres/server-mappers';
 
 const encoder = new TextEncoder();
 const versionId = '11111111-1111-4111-8111-111111111111';

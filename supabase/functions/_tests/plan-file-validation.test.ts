@@ -52,3 +52,21 @@ Deno.test("keeps malformed files out of the validated state", async () => {
     throw new Error(`Malformed PDF was accepted: ${JSON.stringify(invalid)}`);
   }
 });
+
+Deno.test("detects PDF names across lexical chunks with the original boundary and priority", async () => {
+  const acrossBoundary = (sample: string) => {
+    const bytes = new Uint8Array(70_000).fill(32);
+    const encode = new TextEncoder();
+    bytes.set(encode.encode("%PDF-1.4"), 0);
+    bytes.set(encode.encode(sample), 65_533);
+    return inspectPlanFile(bytes, "application/pdf", 10, 100_000);
+  };
+  const attachment = await acrossBoundary("/EmbeddedFile");
+  const active = await acrossBoundary("/EmbeddedFile /OpenAction");
+  const longerName = await acrossBoundary("/OpenActionLabel");
+  if (
+    attachment.reasonCode !== "ATTACHMENTS" ||
+    active.reasonCode !== "ACTIVE_CONTENT" ||
+    longerName.reasonCode !== "INVALID_STRUCTURE"
+  ) throw new Error("Unexpected PDF name or boundary handling");
+});

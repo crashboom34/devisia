@@ -13,6 +13,9 @@ Deno.serve(async (request) => {
   }
   try {
     assertIsolatedTarget();
+    if (Deno.env.get("PLAN_SCAN_QUEUE_ENABLED") === "true") {
+      return json({ error: "Asynchronous validation required" }, 409);
+    }
     const authorization = request.headers.get("authorization") || "";
     const token = authorization.match(/^Bearer\s+([^\s]+)$/i)?.[1];
     if (!token) return json({ error: "Authentication required" }, 401);

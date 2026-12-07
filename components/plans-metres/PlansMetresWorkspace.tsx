@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -32,7 +32,9 @@ import {
   type NormalizedPoint,
   type PlanClassification,
   type PlanCapability,
+  type PlanDocumentVersion,
   type PlanMeasurement,
+  type PlanScanStatus,
 } from '@/lib/plans-metres/types';
 import {
   calculateQuantity,
@@ -78,6 +80,7 @@ import {
   createPlanUpload,
   deletePlanDocument,
   finalizePlanUpload,
+  listPlanScanStatuses,
   listPlansAndMeasurements,
   listProjectKnowledge,
   listProjectPurchasePrices,
@@ -91,6 +94,13 @@ import {
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 16_000_000;
 const ACCEPTED_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const;
+const REFUSED_PLAN_MESSAGE = 'Le fichier a été refusé par le contrôle de sécurité.';
+const SCAN_STATUS_LABELS: Record<PlanScanStatus, string> = {
+  waiting: 'En attente de contrôle',
+  scanning: 'Contrôle en cours',
+  worker_unavailable: 'Contrôle indisponible',
+  expired: 'Contrôle indisponible',
+};
 
 const CLASSIFICATION_LABELS: Record<PlanClassification, string> = {
   architectural_plan: "Plan d'architecte",
@@ -121,7 +131,8 @@ interface LocalPlanDocument {
   classification: PlanClassification;
   version: number;
   pageCount: number;
-  status: 'ready' | 'reading' | 'error';
+  status: 'ready' | 'uploading' | 'quarantined' | 'rejected' | 'error';
+  scanStatus?: PlanScanStatus;
   error?: string;
   previewUrl?: string;
 }
@@ -184,6 +195,43 @@ function defaultClassification(file: File): PlanClassification {
   if (name.includes('façade') || name.includes('facade')) return 'facade';
   if (name.includes('fondation')) return 'foundation';
   return 'floor_plan';
+}
+
+function listDocument(version: PlanDocumentVersion): LocalPlanDocument {
+  const ready = version.validationStatus === 'validated';
+  return {
+    id: version.documentId,
+    versionId: version.id,
+    file: new File([], version.fileName, { type: version.mediaType }),
+    sizeBytes: version.fileSizeBytes,
+    name: version.fileName,
+    classification: version.classification,
+    version: version.versionNumber,
+    pageCount: version.pageCount ?? 1,
+    status: version.validationStatus === 'validated' ? 'ready' : version.validationStatus,
+    scanStatus: version.scanStatus,
+    previewUrl: ready ? version.previewUrl : undefined,
+  };
+}
+
+function documentStatusLabel(document: LocalPlanDocument) {
+  switch (document.status) {
+    case 'ready': return 'Disponible';
+    case 'uploading': return 'Import en cours';
+    case 'quarantined': return document.scanStatus ? SCAN_STATUS_LABELS[document.scanStatus] : 'Import non confirmé';
+    case 'rejected': return REFUSED_PLAN_MESSAGE;
+    case 'error': return document.error;
+  }
+}
+
+function hasActivePlanScan(document: LocalPlanDocument) {
+  return document.status === 'quarantined' && document.scanStatus !== undefined && document.scanStatus !== 'expired';
+}
+
+function scanInstructions(status: PlanScanStatus) {
+  if (status === 'expired') return 'Le plan reste en quarantaine. Importez à nouveau le fichier pour relancer le contrôle.';
+  if (status === 'worker_unavailable') return 'Le plan reste en quarantaine. Vous pouvez continuer à travailler sur le chantier.';
+  return 'L’aperçu sera disponible après validation. Vous pouvez continuer à travailler sur le chantier.';
 }
 
 export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl, liveCapability }: PlansMetresWorkspaceProps) {
@@ -258,7 +306,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const pendingDossierPage = useRef<number | undefined>(undefined);
   const planViewRef = useRef<HTMLDivElement>(null);
 
-  const selectedDocument = documents.find((document) => document.versionId === selectedDocumentId);
+  const selectedListDocument = documents.find((document) => document.versionId === selectedDocumentId);
+  const selectedDocument = selectedListDocument?.status === 'ready' ? selectedListDocument : undefined;
+  const hasPendingScan = documents.some(hasActivePlanScan);
   const selectedFile = selectedDocument?.file;
   const selectedPreviewUrl = selectedDocument?.previewUrl;
   const selectedVersionId = selectedDocument?.versionId;
@@ -319,27 +369,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   useEffect(() => {
     if (mode !== 'project') return;
     let active = true;
-    void listPlansAndMeasurements(projectId).then((snapshot) => {
+    const controller = new AbortController();
+    void listPlansAndMeasurements(projectId, controller.signal).then((snapshot) => {
       if (!active) return;
       setCapabilityEnabled(snapshot.capability.enabled);
       if (snapshot.capability.enabled) void listProjectKnowledge(projectId).then((facts) => {
         if (active) setKnowledgeFacts(facts);
       }).catch(() => { if (active) setNotice('Les informations du chantier ne peuvent pas être chargées.'); });
-      setDocuments(snapshot.documents.map((version) => ({
-        id: version.documentId,
-        versionId: version.id,
-        file: new File([], version.fileName, { type: version.mediaType }),
-        sizeBytes: version.fileSizeBytes,
-        name: version.fileName,
-        classification: version.classification,
-        version: version.versionNumber,
-        pageCount: version.pageCount ?? 1,
-        status: version.validationStatus === 'validated' ? 'ready' : 'error',
-        error: version.rejectionReason ?? undefined,
-        previewUrl: version.previewUrl,
-      })));
+      setDocuments(snapshot.documents.map(listDocument));
       setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
-      const first = snapshot.documents.find((version) => version.validationStatus === 'validated');
+      const first = snapshot.documents.find((version) => version.validationStatus === 'validated') ?? snapshot.documents[0];
       if (first) setSelectedDocumentId(first.id);
       setLocalCapabilities({
         autoTakeoff: snapshot.capability.autoTakeoff === true,
@@ -352,8 +391,97 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }).catch((error) => {
       if (active) setNotice(error instanceof Error ? error.message : 'Le module ne peut pas être chargé.');
     });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [mode, projectId]);
+
+  const pollPlanScans = useEffectEvent(async (signal: AbortSignal) => {
+    const pending = documents.filter(hasActivePlanScan);
+    if (!pending.length) return false;
+    const result = await listPlanScanStatuses(projectId, signal);
+    signal.throwIfAborted();
+    const statuses = new Map(result.documents.map((version) => [version.id, version]));
+    const refresh = new Set<string>();
+    const updates = new Map<string, PlanScanStatus>();
+    for (const document of pending) {
+      const version = statuses.get(document.versionId);
+      if (version?.validationStatus === 'quarantined' && version.scanStatus && version.scanStatus !== 'expired') {
+        if (version.scanStatus !== document.scanStatus) updates.set(version.id, version.scanStatus);
+      } else {
+        refresh.add(document.versionId);
+      }
+    }
+    if (updates.size) {
+      setDocuments((current) => current.map((document) => {
+        const scanStatus = updates.get(document.versionId);
+        return document.status === 'quarantined' && scanStatus ? { ...document, scanStatus } : document;
+      }));
+    }
+    if (refresh.size && !signal.aborted) {
+      const snapshot = await listPlansAndMeasurements(projectId, signal);
+      signal.throwIfAborted();
+      const versions = new Map(snapshot.documents.filter((version) => refresh.has(version.id)).map((version) => [version.id, listDocument(version)]));
+      setDocuments((current) => current.flatMap((document) => {
+        if (document.status !== 'quarantined' || !refresh.has(document.versionId)) return [document];
+        const version = versions.get(document.versionId);
+        return version ? [version] : [];
+      }));
+      setSelectedDocumentId((current) => current && refresh.has(current) && !versions.has(current) ? undefined : current);
+    }
+    return Array.from(updates.values()).some((status) => status !== 'worker_unavailable') || refresh.size > 0;
+  });
+
+  useEffect(() => {
+    if (mode !== 'project' || !capabilityEnabled || !hasPendingScan) return;
+    let active = true;
+    let timer: number | undefined;
+    let request: AbortController | undefined;
+    let quietChecks = 0;
+
+    function schedule(delay: number) {
+      window.clearTimeout(timer);
+      if (!active || document.visibilityState === 'hidden') return;
+      timer = window.setTimeout(() => { void check(); }, delay);
+    }
+
+    async function check() {
+      if (!active || request || document.visibilityState === 'hidden') return;
+      const controller = new AbortController();
+      request = controller;
+      let timedOut = false;
+      const requestTimeout = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 10_000);
+      try {
+        const changed = await pollPlanScans(controller.signal);
+        quietChecks = changed ? 0 : quietChecks + 1;
+      } catch {
+        if (timedOut || !controller.signal.aborted) quietChecks += 1;
+      } finally {
+        window.clearTimeout(requestTimeout);
+        request = undefined;
+        schedule(quietChecks >= 3 ? 30_000 : 5_000);
+      }
+    }
+
+    function visibilityChanged() {
+      if (document.visibilityState === 'hidden') {
+        window.clearTimeout(timer);
+        request?.abort();
+      } else {
+        schedule(5_000);
+      }
+    }
+
+    schedule(5_000);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      active = false;
+      request?.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
+  }, [capabilityEnabled, hasPendingScan, mode, projectId]);
 
   useEffect(() => {
     if (mode !== 'project' || !purchasingEnabled) return;
@@ -398,7 +526,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         classification: defaultClassification(file),
         version: 1,
         pageCount: 1,
-        status: 'ready',
+        status: mode === 'project' ? 'uploading' : 'ready',
       });
     }
     setDocuments((current) => [...current, ...accepted]);
@@ -408,7 +536,6 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       accepted.forEach((localDocument) => {
         void (async () => {
           try {
-            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? { ...document, status: 'reading' } : document));
             const created = await createPlanUpload(projectId, {
               fileName: localDocument.file.name,
               mediaType: localDocument.file.type as 'application/pdf' | 'image/png' | 'image/jpeg',
@@ -418,19 +545,23 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             });
             await uploadPlanFile(created.upload, localDocument.file);
             const finalized = await finalizePlanUpload(projectId, created.versionId);
-            if (finalized.version.validationStatus !== 'validated') throw new Error('Le fichier a été refusé par le contrôle de sécurité.');
             setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? {
               ...document,
               id: created.documentId,
               versionId: created.versionId,
               version: created.versionNumber,
               pageCount: finalized.version.pageCount ?? document.pageCount,
-              status: 'ready',
+              file: finalized.version.validationStatus === 'validated'
+                ? document.file : new File([], document.name, { type: document.file.type }),
+              status: finalized.version.validationStatus === 'validated' ? 'ready' : finalized.version.validationStatus,
+              scanStatus: finalized.queued ? 'waiting' : undefined,
             } : document));
             setSelectedDocumentId((current) => current === localDocument.versionId ? created.versionId : current);
           } catch (error) {
             const message = error instanceof Error ? error.message : "L'import n'a pas abouti.";
-            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? { ...document, status: 'error', error: message } : document));
+            setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? {
+              ...document, file: new File([], document.name, { type: document.file.type }), status: 'error', error: message,
+            } : document));
             setNotice(message);
           }
         })();
@@ -1325,7 +1456,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               Choisir des fichiers
             </Button>
             <input ref={fileInputRef} className="sr-only" type="file" multiple accept="application/pdf,image/png,image/jpeg"
-              onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
+              onChange={(event) => {
+                addFiles(Array.from(event.target.files ?? []));
+                event.target.value = '';
+              }} />
           </div>
 
           {notice && (
@@ -1341,18 +1475,25 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               {documents.map((document) => (
                 <div key={document.versionId} className={cn('flex min-w-0 items-center rounded-lg border',
                     selectedDocumentId === document.versionId ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30 hover:border-slate-700')}>
-                <button type="button" onClick={() => setSelectedDocumentId(document.versionId)} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
+                <button type="button" onClick={() => setSelectedDocumentId(document.versionId)} aria-pressed={selectedDocumentId === document.versionId} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
                   {document.file.type === 'application/pdf' ? <FileText className="h-5 w-5 shrink-0 text-cyan-300" /> : <FileImage className="h-5 w-5 shrink-0 text-cyan-300" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-white">{document.name}</span>
                     <span className="block text-xs text-slate-400">v{document.version} · {bytesLabel(document.sizeBytes)}</span>
-                    {document.status !== 'ready' && <span className="block text-xs text-amber-300">{document.status === 'reading' ? 'Contrôle en cours…' : document.error}</span>}
+                    {mode === 'project' && <span className={cn('block text-xs', document.status === 'ready' ? 'text-emerald-300' : 'text-amber-300')}>{documentStatusLabel(document)}</span>}
                   </span>
                 </button>
-                <Button type="button" variant="ghost" size="icon" aria-label={`Supprimer ${document.name}`} disabled={saving} onClick={() => void removeDocument(document)} className="mr-1 text-slate-500 hover:text-red-300"><X className="h-4 w-4" /></Button>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Supprimer ${document.name}`} disabled={saving || document.status === 'uploading'} onClick={() => void removeDocument(document)} className="mr-1 text-slate-500 hover:text-red-300"><X className="h-4 w-4" /></Button>
                 </div>
               ))}
             </div>
+          )}
+          {mode === 'project' && selectedListDocument && (
+            <p className={selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus ? 'text-sm text-slate-300' : 'sr-only'} role="status">
+              <span className="sr-only">{selectedListDocument.name} · {documentStatusLabel(selectedListDocument)} </span>
+              {selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus
+                && scanInstructions(selectedListDocument.scanStatus)}
+            </p>
           )}
         </CardContent>
       </Card>

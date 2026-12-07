@@ -9,6 +9,7 @@ export type PlanClassification = typeof PLAN_CLASSIFICATIONS[number];
 export type MeasurementKind = typeof MEASUREMENT_KINDS[number];
 export type MeasurementMethod = typeof MEASUREMENT_METHODS[number];
 export type MeasurementStatus = typeof MEASUREMENT_STATUSES[number];
+export type PlanScanStatus = 'waiting' | 'scanning' | 'worker_unavailable' | 'expired';
 
 export interface NormalizedPoint {
   x: number;
@@ -59,10 +60,13 @@ export interface PlanDocumentVersion {
   fileSizeBytes: number;
   pageCount: number | null;
   validationStatus: 'quarantined' | 'validated' | 'rejected';
+  scanStatus?: PlanScanStatus;
   rejectionReason: string | null;
   previewUrl?: string;
   createdAt: string;
 }
+
+export type PlanDocumentScanStatus = Pick<PlanDocumentVersion, 'id' | 'validationStatus' | 'scanStatus'>;
 
 export interface PlanMeasurement {
   id: string;

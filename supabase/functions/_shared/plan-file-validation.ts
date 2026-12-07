@@ -5,6 +5,10 @@ import { Buffer } from "node:buffer";
 
 const MAX_IMAGE_PIXELS = 40_000_000;
 const MAX_DECODED_IMAGE_BYTES = 160_000_000;
+const PDF_LEXICAL_CHUNK = 64 * 1024;
+const PDF_TOKEN_OVERLAP = 16;
+const PDF_ACTIVE_NAMES = /\/(JavaScript|JS|Launch|RichMedia|XFA|OpenAction)\b/i;
+const PDF_ATTACHMENT_NAMES = /\/(EmbeddedFile|Filespec)\b/i;
 
 export interface PlanFileInspection {
   valid: boolean;
@@ -44,13 +48,8 @@ async function inspectPdf(
   if (new TextDecoder("ascii").decode(bytes.slice(0, 5)) !== "%PDF-") {
     return rejected("INVALID_SIGNATURE");
   }
-  const lexical = new TextDecoder("latin1").decode(bytes);
-  if (/\/(JavaScript|JS|Launch|RichMedia|XFA|OpenAction)\b/i.test(lexical)) {
-    return rejected("ACTIVE_CONTENT");
-  }
-  if (/\/(EmbeddedFile|Filespec)\b/i.test(lexical)) {
-    return rejected("ATTACHMENTS");
-  }
+  const forbidden = findForbiddenPdfName(bytes);
+  if (forbidden) return rejected(forbidden);
   const loadingTask = getDocument({
     data: new Uint8Array(bytes),
     disableAutoFetch: true,
@@ -96,6 +95,26 @@ async function inspectPdf(
   } finally {
     await loadingTask.destroy();
   }
+}
+
+function findForbiddenPdfName(bytes: Uint8Array) {
+  const decoder = new TextDecoder("latin1");
+  let hasAttachment = false;
+  for (let offset = 0; offset < bytes.length; offset += PDF_LEXICAL_CHUNK) {
+    // Include a full name and its following boundary even at a chunk edge.
+    const text = decoder.decode(
+      bytes.subarray(offset, offset + PDF_LEXICAL_CHUNK + PDF_TOKEN_OVERLAP),
+    );
+    const active = PDF_ACTIVE_NAMES.exec(text);
+    if (active && active.index < PDF_LEXICAL_CHUNK) return "ACTIVE_CONTENT";
+    if (!hasAttachment) {
+      const attachment = PDF_ATTACHMENT_NAMES.exec(text);
+      hasAttachment = Boolean(
+        attachment && attachment.index < PDF_LEXICAL_CHUNK,
+      );
+    }
+  }
+  return hasAttachment ? "ATTACHMENTS" : null;
 }
 
 function inspectPng(bytes: Uint8Array): PlanFileInspection {

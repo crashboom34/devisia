@@ -1,6 +1,14 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **6 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **7 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## Plans et métrés V1.3.6 · contrôle documentaire local
+
+Le candidat local fait passer les imports par une file de quarantaine PostgreSQL. Un worker sortant récupère une réservation isolée par entreprise, contrôle l’objet avec `clamd` et rend un verdict authentifié. L’Edge vérifie l’empreinte sur l’objet Storage et sa structure avant finalisation. L’interface montre la progression et maintient l’accès au chantier pendant l’attente. Le [dossier d’exploitation](docs/operations/DEVIZIA_V136_ZERO_COST.md) décrit les quotas, le démarrage manuel, le delta de migration et le repli. Le projet de production reste refusé par le garde de cible.
+
+Le scanner chaud a traité neuf fichiers représentatifs sans timeout et vingt petits PDF avec un P95 de 15,77 ms. Le parcours synthétique Storage privé, file PostgreSQL, worker `clamd` et broker dans Supabase Edge Runtime 1.79.2 a validé le PDF à deux pages et son empreinte exacte. Un fichier invalide a déclenché le rejet et la purge. Le lanceur Windows via SSH local regroupe les commandes d’exploitation. Le worker atteint 120 s entre interrogations quand la file est vide et peut rejouer une fois un reçu ambigu sans rescanner.
+
+Le compte Vercel utilise Hobby et le frontend professionnel de qualification est servi localement. Le garde Git de la branche Plans empêche la Preview automatique. Supabase Free dispose d’une seconde place d’après le compte Owner et le formulaire de création. Le projet isolé reste à provisionner. L’ouverture future requiert le contrôle final de cette cible, un droit Beta pour l’unique entreprise pilote et les planches de Combaillaux que le propriétaire aura désignées.
 
 ## Plans et métrés V1.3.5 · Beta privée
 

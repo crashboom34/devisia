@@ -1,7 +1,7 @@
 'use client';
 
 import { getSupabaseClient } from '@/lib/supabase';
-import type { CreatePlanDocumentInput, PlanMeasurement, PlanPricingInputs, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
+import type { CreatePlanDocumentInput, PlanDocumentScanStatus, PlanMeasurement, PlanPricingInputs, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
 import type { KnowledgeDraft, KnowledgeFact } from './project-knowledge';
 import type { KnownPurchasePrice } from './purchasing';
 
@@ -56,8 +56,12 @@ async function plansFetch<T>(projectId: string, init?: RequestInit, query = ''):
   return payload as T;
 }
 
-export function listPlansAndMeasurements(projectId: string): Promise<PlansSnapshot> {
-  return plansFetch(projectId);
+export function listPlansAndMeasurements(projectId: string, signal?: AbortSignal): Promise<PlansSnapshot> {
+  return plansFetch(projectId, { signal });
+}
+
+export function listPlanScanStatuses(projectId: string, signal: AbortSignal): Promise<{ documents: PlanDocumentScanStatus[] }> {
+  return plansFetch(projectId, { signal }, '?view=scan-status');
 }
 
 export async function getPlanMeasurementCapabilities(projectId: string, signal?: AbortSignal): Promise<PlansSnapshot['capability']> {
@@ -74,7 +78,10 @@ export async function uploadPlanFile(upload: { bucket: string; path: string; tok
 }
 
 export function finalizePlanUpload(projectId: string, versionId: string) {
-  return commandPlans<{ version: { id: string; validationStatus: 'validated' | 'rejected'; pageCount: number | null } }>(projectId, { action: 'finalizeUpload', versionId });
+  return commandPlans<
+    | { queued: true; version: { id: string; validationStatus: 'quarantined'; pageCount: null } }
+    | { queued?: false; version: { id: string; validationStatus: 'validated' | 'rejected'; pageCount: number | null } }
+  >(projectId, { action: 'finalizeUpload', versionId });
 }
 
 export function savePlanMeasurement(projectId: string, input: Omit<SaveMeasurementInput, 'action'>): Promise<{ measurement: PlanMeasurement }> {
