@@ -35,7 +35,12 @@ param(
     [ValidatePattern('^/[^\r\n]+$')]
     [string] $SeedDirectory,
     [string] $Endpoint,
-    [switch] $Once
+    [switch] $Once,
+    # Rootless Podman on OpenRC cannot apply the memory, CPU and PID limits from the
+    # sshd cgroup. With this switch, container commands first move the SSH shell into
+    # a new leaf of /sys/fs/cgroup/devizia-<VmUser>, a subtree delegated to the operator
+    # account, and Podman must use cgroups = "split" in that account's containers.conf.
+    [switch] $DelegatedCgroup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,7 +51,9 @@ function Quote-LinuxArgument([string] $Value) {
     "'" + $Value.Replace("'", "'\''") + "'"
 }
 
-$ssh = Get-Command ssh.exe -CommandType Application -ErrorAction SilentlyContinue
+# Prefer the Windows OpenSSH client: Git for Windows can add a second ssh.exe to PATH.
+$ssh = @(Get-Command (Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe') -CommandType Application -ErrorAction SilentlyContinue) +
+    @(Get-Command ssh.exe -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
 if (-not $ssh) {
     throw 'OpenSSH Windows est indisponible. Utilisez un client deja present pour la VM Linux locale.'
 }
@@ -101,6 +108,11 @@ switch ($Action) {
         Write-Host 'Saisissez le secret machine a l invite masquee. Ctrl+C arrete le worker.'
     }
     default { $command = $service }
+}
+if ($DelegatedCgroup -and $Action -in @('Seed', 'Start', 'Update', 'Restart')) {
+    # Podman splits the caller's cgroup and enables controllers on it, so each call
+    # enters a fresh leaf. Moving out of the sshd cgroup still needs sudo.
+    $command = 'g=/sys/fs/cgroup/devizia-' + $VmUser + '/op-$$ && mkdir -p "$g" && echo $$ | sudo -n tee "$g/cgroup.procs" >/dev/null && ' + $command
 }
 
 $sshOptions = @(
