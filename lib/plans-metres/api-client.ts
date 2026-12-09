@@ -1,6 +1,7 @@
 'use client';
 
 import { getSupabaseClient } from '@/lib/supabase';
+import { classifyPlansDatabaseError } from './database-errors';
 import type { CreatePlanDocumentInput, PlanDocumentScanStatus, PlanMeasurement, PlanPricingInputs, PlansCommand, PlansSnapshot, SaveMeasurementInput } from './types';
 import type { KnowledgeDraft, KnowledgeFact } from './project-knowledge';
 import type { KnownPurchasePrice } from './purchasing';
@@ -37,6 +38,9 @@ export async function saveProjectKnowledge(projectId: string, operationId: strin
   });
   if (error?.code === '23505') throw new Error('La source a déjà été corrigée. Rechargez les informations.');
   if (error?.code === '42501') throw new Error('Seul un responsable de l’entreprise peut valider une information.');
+  if (error && classifyPlansDatabaseError(error).cause === 'feature_closed') {
+    throw new Error('Plans et métrés ne sont pas ouverts pour cette entreprise.');
+  }
   if (error || typeof data !== 'string') throw new Error('Cette information ne peut pas être enregistrée.');
   return data;
 }

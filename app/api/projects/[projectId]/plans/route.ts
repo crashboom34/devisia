@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createPlansRequestClient, PlansApiError, plansApiError } from '@/lib/plans-metres/server-auth';
+import { classifyPlansDatabaseError } from '@/lib/plans-metres/database-errors';
 import { mapMeasurement } from '@/lib/plans-metres/server-mappers';
 import type { PlanCapability, PlanDocumentVersion, PlansCommand, PlansSnapshot } from '@/lib/plans-metres/types';
 import { parsePlansCommand, verifyGeometricQuantity } from '@/lib/plans-metres/validation';
@@ -185,10 +186,8 @@ async function executeCommand(client: SupabaseClient, projectId: string, command
 }
 
 function throwDatabaseError(error: { code?: string; message?: string } | null): never {
-  if (error?.code === '42501' || error?.code === '28000') throw new PlansApiError(403, 'Droits insuffisants.');
-  if (error?.code === '23505') throw new PlansApiError(409, 'Cette opération existe déjà.');
-  if (error?.code === '23514' || error?.code === '22023' || error?.code === '55000') throw new PlansApiError(422, 'La donnée ne respecte pas les règles de validation.');
-  throw new PlansApiError(500, 'Enregistrement impossible.');
+  const classified = classifyPlansDatabaseError(error);
+  throw new PlansApiError(classified.status, classified.message);
 }
 
 function mapVersion(row: any): PlanDocumentVersion {
