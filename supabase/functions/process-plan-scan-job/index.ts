@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { plansTargetAllowed } from "../_shared/plans-target.ts";
 import {
   createScanBrokerHandler,
   MAX_SCAN_BYTES,
@@ -11,7 +12,6 @@ const serviceUrl = Deno.env.get("SUPABASE_URL") || "";
 const publicUrl = Deno.env.get("PLAN_SCAN_QUEUE_PUBLIC_URL") || serviceUrl;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const organization = Deno.env.get("PLAN_SCAN_QUEUE_ORGANIZATION_ID") || "";
-const allowedRef = Deno.env.get("PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF");
 
 function allowedTarget() {
   if (
@@ -25,9 +25,8 @@ function allowedTarget() {
   const runtime = new URL(serviceUrl);
   const external = new URL(publicUrl);
   const ref = runtime.hostname.replace(/\.supabase\.co$/, "");
-  const production = "fwuwzoxanrmsobwfnbxe";
   if (
-    !allowedRef || ref !== allowedRef || ref === production ||
+    !plansTargetAllowed(ref, (key) => Deno.env.get(key)) ||
     external.username || external.password ||
     external.pathname !== "/" || external.search || external.hash
   ) return false;

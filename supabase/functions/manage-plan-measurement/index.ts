@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { plansTargetAllowed } from "../_shared/plans-target.ts";
 import {
   type PlanGeometrySource,
   verifyPlanGeometry,
@@ -229,11 +230,10 @@ function assertIsolatedTarget() {
     host = url ? new URL(url).hostname : "",
     ref = host.endsWith(".supabase.co")
       ? host.slice(0, -".supabase.co".length)
-      : host,
-    allowed = Deno.env.get("PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF");
+      : host;
   if (
-    Deno.env.get("PLAN_MEASUREMENTS_BACKEND_ENABLED") !== "true" || !allowed ||
-    ref !== allowed || ref === "fwuwzoxanrmsobwfnbxe"
+    Deno.env.get("PLAN_MEASUREMENTS_BACKEND_ENABLED") !== "true" ||
+    !plansTargetAllowed(ref, (key) => Deno.env.get(key))
   ) throw new Error("Qualification target refused");
 }
 function json(body: unknown, status = 200) {

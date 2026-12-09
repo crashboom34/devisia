@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
+import { plansTargetAllowed } from '../_shared/plans-target.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import { selectAiRoute } from '../_shared/ai-router.ts';
 import { planReviewRoute } from '../_shared/plan-page-review.ts';
@@ -40,8 +41,7 @@ export async function analyzePlanVisual(req: Request) {
     if (
       Deno.env.get('DEVIZIA_PLAN_VISION_ENABLED') !== 'true' ||
       Deno.env.get('PLAN_MEASUREMENTS_BACKEND_ENABLED') !== 'true' ||
-      ref === 'fwuwzoxanrmsobwfnbxe' ||
-      ref !== Deno.env.get('PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF')
+      !plansTargetAllowed(ref, (key) => Deno.env.get(key))
     ) return reply({ error: 'Lecture visuelle désactivée.' }, 403);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer \S+$/.test(auth)) {

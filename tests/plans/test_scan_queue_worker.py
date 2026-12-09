@@ -44,6 +44,15 @@ class ScanQueueWorkerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             QueueClient(ENDPOINT, "short")
 
+    def test_production_broker_needs_the_exact_release_confirmation(self):
+        production = "https://fwuwzoxanrmsobwfnbxe.supabase.co/functions/v1/process-plan-scan-job"
+        for value in ("", "true", "vibvekzkhadsiabfvhkp"):
+            with patch.dict(os.environ, {"PLAN_MEASUREMENTS_PRODUCTION_RELEASE": value}):
+                with self.assertRaises(ValueError):
+                    QueueClient(production, "t" * 43)
+        with patch.dict(os.environ, {"PLAN_MEASUREMENTS_PRODUCTION_RELEASE": "fwuwzoxanrmsobwfnbxe"}):
+            QueueClient(production, "t" * 43)
+
     def test_download_rejects_cross_origin_and_other_bucket_before_network(self):
         with patch.object(self.worker.opener, "open") as network:
             for url in (

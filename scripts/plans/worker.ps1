@@ -35,6 +35,9 @@ param(
     [ValidatePattern('^/[^\r\n]+$')]
     [string] $SeedDirectory,
     [string] $Endpoint,
+    # Explicit release decision: the exact production reference, never set for qualification.
+    [ValidatePattern('^[a-z0-9]{20}$')]
+    [string] $ProductionRelease,
     [switch] $Once,
     # Rootless Podman on OpenRC cannot apply the memory, CPU and PID limits from the
     # sshd cgroup. With this switch, container commands first move the SSH shell into
@@ -76,7 +79,7 @@ if ($Action -eq 'Seed' -and -not $SeedDirectory) {
 }
 if ($Action -eq 'Run') {
     $endpointPattern = '\A(https://[a-z0-9]+\.supabase\.co|http://127\.0\.0\.1:[0-9]{1,5})/functions/v1/process-plan-scan-job\z'
-    if ($Endpoint -cnotmatch $endpointPattern -or $Endpoint -like 'https://fwuwzoxanrmsobwfnbxe.supabase.co/*') {
+    if ($Endpoint -cnotmatch $endpointPattern -or ($Endpoint -like 'https://fwuwzoxanrmsobwfnbxe.supabase.co/*' -and $ProductionRelease -cne 'fwuwzoxanrmsobwfnbxe')) {
         throw 'Indiquez -Endpoint avec le broker HTTPS isole exact ou le broker de recette loopback de la VM.'
     }
 } elseif ($Once) {
@@ -95,6 +98,9 @@ if ($ImageDigest) {
 }
 $service += ' sh scripts/plans/clamd_service.sh ' + $Action.ToLowerInvariant()
 $worker = 'python3 scripts/plans/scan_queue_worker.py'
+if ($ProductionRelease) {
+    $worker = 'env PLAN_MEASUREMENTS_PRODUCTION_RELEASE=' + (Quote-LinuxArgument $ProductionRelease) + ' ' + $worker
+}
 
 $tty = '-T'
 switch ($Action) {

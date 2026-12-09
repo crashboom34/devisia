@@ -46,7 +46,11 @@ def broker_endpoint(endpoint: str) -> urllib.parse.SplitResult:
         url.scheme == "https"
         and url.netloc == target
         and re.fullmatch(r"[a-z0-9]+\.supabase\.co", target)
-        and target != PRODUCTION
+        and (
+            target != PRODUCTION
+            # Production needs an explicit release decision with its exact reference.
+            or os.environ.get("PLAN_MEASUREMENTS_PRODUCTION_RELEASE") == PRODUCTION.split(".")[0]
+        )
     )
     laboratory = url.scheme == "http" and target == "127.0.0.1" and url.netloc == f"127.0.0.1:{url.port}"
     if not (hosted or laboratory) or url.path != FUNCTION or url.query or url.fragment:

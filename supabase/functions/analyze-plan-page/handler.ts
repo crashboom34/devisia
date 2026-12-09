@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
+import { plansTargetAllowed } from '../_shared/plans-target.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import { selectAiRoute } from '../_shared/ai-router.ts';
 import { AiProviderError } from '../_shared/ai-provider.ts';
@@ -81,10 +82,7 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
     const ref = host.endsWith('.supabase.co')
       ? host.slice(0, -'.supabase.co'.length)
       : host;
-    if (
-      ref === 'fwuwzoxanrmsobwfnbxe' ||
-      ref !== Deno.env.get('PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF')
-    ) {
+    if (!plansTargetAllowed(ref, (key) => Deno.env.get(key))) {
       return reply({ error: 'Cible de qualification refusée.' }, 403);
     }
     const scoped = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {

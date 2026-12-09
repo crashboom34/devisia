@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { plansTargetAllowed } from '@/supabase/functions/_shared/plans-target';
 
 export class PlansApiError extends Error {
   constructor(public status: number, message: string) {
@@ -28,8 +29,7 @@ export function assertPlansBackendTarget(url: string): void {
   if (process.env.PLAN_MEASUREMENTS_BACKEND_ENABLED !== 'true') throw new PlansApiError(503, 'Module de qualification désactivé.');
   const host = new URL(url).hostname;
   const projectRef = host.endsWith('.supabase.co') ? host.slice(0, -'.supabase.co'.length) : host;
-  const allowedRef = process.env.PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF;
-  if (!allowedRef || projectRef !== allowedRef || projectRef === 'fwuwzoxanrmsobwfnbxe') {
+  if (!plansTargetAllowed(projectRef, (key) => process.env[key])) {
     throw new PlansApiError(503, 'Cible de qualification refusée.');
   }
 }

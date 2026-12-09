@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.58.0";
+import { plansTargetAllowed } from "../_shared/plans-target.ts";
 import { inspectPlanFile } from "../_shared/plan-file-validation.ts";
 import { scanQuarantinedPlan } from "../_shared/plan-malware-scan.ts";
 
@@ -168,10 +169,9 @@ function assertIsolatedTarget(): void {
   const ref = host.endsWith(".supabase.co")
     ? host.slice(0, -".supabase.co".length)
     : host;
-  const allowedRef = Deno.env.get("PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF");
   if (
     Deno.env.get("PLAN_MEASUREMENTS_BACKEND_ENABLED") !== "true" ||
-    !allowedRef || ref !== allowedRef || ref === "fwuwzoxanrmsobwfnbxe"
+    !plansTargetAllowed(ref, (key) => Deno.env.get(key))
   ) {
     throw new Error("Qualification target refused");
   }
