@@ -353,7 +353,7 @@
       ]
     },
     "candidate_plans_v1_3_6": {
-      "source": "Expected isolated V1.3.6 from the V1.2 48-version reference plus the Plans and scan queue migrations",
+      "source": "Expected isolated V1.3.6 from the V1.2 48-version reference plus the Plans and scan queue migrations and the Beta administration production helper correction",
       "versions": [
         "20251024111843",
         "20251025091431",
@@ -413,7 +413,8 @@
         "20261204210000",
         "20261206100000",
         "20261206110000",
-        "20261207100000"
+        "20261207100000",
+        "20261209120000"
       ]
     }
   }

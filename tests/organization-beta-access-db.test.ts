@@ -33,8 +33,22 @@ const prerequisites = `
     for all to authenticated using (private.is_org_admin(organization_id)) with check (private.is_org_admin(organization_id));
 `;
 
-const applyMigrations = async (db: PGlite) => {
+// Production defines only public.is_super_admin() without arguments (schema backup of
+// 2026-12-03). The shared fixture declares a uuid overload, which hid a 42883 failure of
+// every Beta administration RPC on the hosted qualification project.
+const productionSuperAdminHelper = `
+  drop function public.is_super_admin(uuid);
+  create function public.is_super_admin() returns boolean
+  language plpgsql security definer set search_path to 'public','pg_temp' as $$
+  begin
+    return exists(select 1 from admin_users where user_id = auth.uid() and role = 'super_admin');
+  end;
+  $$;
+`;
+
+const applyMigrations = async (db: PGlite, { productionSuperAdmin = false } = {}) => {
   await db.exec(readFileSync('tests/fixtures/ai-control-center-prerequisites.sql', 'utf8'));
+  if (productionSuperAdmin) await db.exec(productionSuperAdminHelper);
   await db.exec(prerequisites);
   for (const migration of [
     '20261201120000_ai_control_center',
@@ -48,6 +62,7 @@ const applyMigrations = async (db: PGlite) => {
     '20261204210000_plan_storage_orphan_reconciliation',
     '20261206100000_project_knowledge',
     '20261206110000_organization_beta_access',
+    '20261209120000_beta_admin_production_super_admin_helper',
   ]) await db.exec(readFileSync(`supabase/migrations/${migration}.sql`, 'utf8'));
 };
 
@@ -263,6 +278,40 @@ it('applies the same rollout and tenant decision to project capabilities, RLS, R
     await db.exec('reset role; update private.plan_measurement_settings set enabled=false');
     await assume('authenticated', b);
     expect(await access('plans_metres', projectB)).toBe(false);
+  } finally {
+    await db.close();
+  }
+}, 45_000);
+
+it('administers Beta access when only the production zero-argument super admin helper exists', async () => {
+  const db = new PGlite();
+  const admin = randomUUID(), owner = randomUUID(), org = randomUUID();
+  const assume = async (role: 'anon' | 'authenticated', actor = '') => {
+    await db.exec('reset role');
+    await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.role',$2,false)", [actor, role]);
+    await db.exec(`set role ${role}`);
+  };
+  try {
+    await applyMigrations(db, { productionSuperAdmin: true });
+    await db.query('insert into auth.users(id) values($1),($2)', [admin, owner]);
+    await db.query("insert into admin_users(user_id,role) values($1,'super_admin'),($2,'admin')", [admin, owner]);
+    await db.query("insert into organizations(id,name,owner_user_id) values($1,'Entreprise A',$2)", [org, owner]);
+
+    await assume('anon');
+    await expect(db.query('select list_beta_access_admin()')).rejects.toMatchObject({ code: '42501' });
+    await assume('authenticated', owner);
+    await expect(db.query('select list_beta_access_admin()')).rejects.toMatchObject({ code: '42501' });
+    await expect(db.query("select set_beta_feature_mode_admin('plans_metres','beta','Essai')")).rejects.toMatchObject({ code: '42501' });
+
+    await assume('authenticated', admin);
+    const initial = (await db.query<{ snapshot: { features: Array<{ mode: string }> } }>(
+      'select list_beta_access_admin() snapshot')).rows[0].snapshot;
+    expect(initial.features.map(({ mode }) => mode)).toEqual(Array(6).fill('closed'));
+    await db.query("select set_beta_feature_mode_admin('plans_metres','beta','Pilote synthétique')");
+    await db.query("select set_beta_organization_access_admin('plans_metres',$1,true,'Pilote synthétique',null)", [org]);
+    const after = (await db.query<{ snapshot: { grants: Array<{ organization_id: string }> } }>(
+      'select list_beta_access_admin() snapshot')).rows[0].snapshot;
+    expect(after.grants.map(({ organization_id }) => organization_id)).toEqual([org]);
   } finally {
     await db.close();
   }
