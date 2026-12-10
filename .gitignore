@@ -53,3 +53,6 @@ next-env.d.ts
 # OpenNext Cloudflare experiment
 .open-next/
 .wrangler/
+
+# OCR files copied from node_modules at build time (see lib/plans-metres/ocr-assets.json)
+/public/plans-ocr/

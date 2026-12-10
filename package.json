@@ -6,12 +6,16 @@
     "node": "^22.13.0"
   },
   "scripts": {
+    "predev": "node scripts/plans/copy-ocr-assets.mjs",
     "dev": "next dev -H 0.0.0.0 -p ${PORT:-3000}",
+    "prebuild": "node scripts/plans/copy-ocr-assets.mjs",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-3000}",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

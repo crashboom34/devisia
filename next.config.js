@@ -13,13 +13,6 @@ const nextConfig = {
   },
   compress: true,
   productionBrowserSourceMaps: false,
-  outputFileTracingIncludes: {
-    '/api/plans/ocr-assets/*': [
-      './node_modules/tesseract.js/dist/worker.min.js',
-      './node_modules/tesseract.js-core/tesseract-core*-lstm.wasm.js',
-      './node_modules/@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
-    ],
-  },
   images: {
     unoptimized: true,
     formats: ['image/avif', 'image/webp'],
@@ -36,6 +29,15 @@ const nextConfig = {
     };
     return [
       { source: isolatedPlansPreview ? '/:path*' : '/demo/plans', headers: [demoPolicy] },
+      {
+        // Versioned OCR files (scripts/plans/copy-ocr-assets.mjs). Cloudflare applies public/_headers instead.
+        source: '/plans-ocr/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
       {
         source: '/:all*(svg|jpg|jpeg|png|gif|ico|webp|avif)',
         headers: [
