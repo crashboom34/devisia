@@ -75,11 +75,13 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@playwright/test": "1.65.2",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "3.3.3",
     "tailwindcss-animate": "^1.0.7",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "wrangler": "^4.172.1"
   },
   "overrides": {
     "@types/react": "19.3.0",

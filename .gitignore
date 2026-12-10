@@ -49,3 +49,7 @@ next-env.d.ts
 
 # Playwright evidence from local runs
 /test-results/
+
+# OpenNext Cloudflare experiment
+.open-next/
+.wrangler/
