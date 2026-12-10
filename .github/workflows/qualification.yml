@@ -97,3 +97,10 @@ jobs:
           npm run build
       - name: Répéter candidat, retour, réouverture sur la même origine locale
         run: node scripts/release/frontend-rollback.mjs .rollback-baseline .
+      - name: Vérifier le Worker Cloudflare Free (sans compte ni déploiement)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npm run cf:build
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/cloudflare"
+          node scripts/cloudflare/check-free-limits.mjs "$RUNNER_TEMP/cloudflare"

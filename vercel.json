@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "main": false,
       "codex/stabilisation-p0b-p1": false,
       "codex/issue-28-recovery": false,
       "codex/v13-plans-metres": false

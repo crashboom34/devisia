@@ -1,10 +1,30 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "devisia-opennext-experiment",
+  // Top level: future production Worker. Never deployed without the owner's separate authorization
+  // (docs/operations/DEVIZIA_CLOUDFLARE_FREE.md). No workers.dev, no preview URLs, no paid binding.
+  "name": "devisia",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "workers_dev": false,
-  "preview_urls": false
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "env": {
+    // Private qualification Worker: Supabase isolat vibvekzkhadsiabfvhkp only, behind the access gate
+    // (cloudflare/qualification-gate.ts). Its secrets are set with `wrangler secret put --env qualification`.
+    "qualification": {
+      "name": "devisia-qualification",
+      "main": "cloudflare/qualification-worker.mjs",
+      "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": true, "head_sampling_rate": 1 },
+      "vars": {
+        "PLAN_MEASUREMENTS_BACKEND_ENABLED": "true",
+        "PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF": "vibvekzkhadsiabfvhkp",
+        "PLAN_SCAN_QUEUE_ENABLED": "true"
+      }
+    }
+  }
 }
