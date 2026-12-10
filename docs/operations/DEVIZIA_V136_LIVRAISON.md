@@ -74,6 +74,8 @@ Le retour arrière est applicatif : on republie le frontend V1.2 et les paquets 
 
 ## 6. Hébergement à 0 €
 
+**Mise à jour du 10 décembre.** Le propriétaire a retenu Cloudflare Workers Free sous réserve de qualification. La route OCR est corrigée, la qualification gardée est prête et Vercel ne publiera plus `main` automatiquement. Conditions, mesures et attente du compte Cloudflare : [dossier Cloudflare Free](DEVIZIA_CLOUDFLARE_FREE.md). Le constat initial ci-dessous est conservé.
+
 | Option | Constat |
 | --- | --- |
 | Vercel Hobby | Les conditions réservent Hobby à un « personal or non-commercial use ». Le contenu Hobby peut aussi servir à entraîner des modèles. Non conforme pour un SaaS commercial ; situation antérieure à la V1.3.6. |
@@ -103,7 +105,7 @@ Aucun secret de production n'est créé ni modifié.
 4. **Edge.**
    - Poser `PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF` et `PLAN_MEASUREMENTS_PRODUCTION_RELEASE` à `fwuwzoxanrmsobwfnbxe`.
    - Déployer les 7 fonctions Plans, puis `generate-estimate` et `refine-project`. Contrôler versions et `verify_jwt`.
-5. **Frontend.** Fusionner la PR #34 et publier sur l'hébergement retenu au § 6, avec `NEXT_PUBLIC_PLANS_METRES_ENABLED` absent. Smoke : connexion du propriétaire, chantiers, devis, PDF, `/health`. Le bucket `project-plans` est créé par les migrations.
+5. **Frontend.** Fusionner la PR #34 : `vercel.json` empêche toute publication Vercel de `main`. Construire avec les seules variables publiques de production, contrôler `check-free-limits.mjs <outdir> fwuwzoxanrmsobwfnbxe`, puis publier le Worker `devisia` (`opennextjs-cloudflare deploy`), avec `NEXT_PUBLIC_PLANS_METRES_ENABLED` absent. Ajouter la nouvelle adresse aux redirections Auth de production, puis en faire la Site URL, en gardant `devisia.vercel.app`. Smoke : connexion du propriétaire avec ses identifiants habituels, chantiers, devis, PDF, `/health`. Le bucket `project-plans` est créé par les migrations. Détails : [dossier Cloudflare Free](DEVIZIA_CLOUDFLARE_FREE.md) § 6 et 7.
 6. **Beta.** Définir les variables Plans du frontend et republier. Allumer l'interrupteur global. Depuis `/admin/beta`, passer les 4 fonctionnalités en `beta` et accorder l'accès à la seule entreprise du propriétaire, avec une échéance.
 7. **Worker.** Suivre `README.md` du dossier de préparation : `Once` sur sain, EICAR puis malformé, et refus d'une autre entreprise.
 8. **Non-régression.**
