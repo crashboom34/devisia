@@ -479,7 +479,6 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={documentSettingsLoading}
                   onClick={() => {
                     setEditedEstimate({
                       ...normalizedEstimate,
@@ -491,7 +490,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                     setViewMode('detailed');
                     setIsEditing(true);
                   }}
-                  disabled={estimate.quote_status !== 'draft'}
+                  disabled={estimate.quote_status !== 'draft' || documentSettingsLoading}
                   className="text-xs sm:text-sm"
                 >
                   <Edit2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
