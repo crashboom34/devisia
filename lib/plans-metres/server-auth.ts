@@ -46,7 +46,7 @@ export class PlansApiError extends Error {
   }
 }
 
-export async function createPlansRequestClient(request: Request, env = plansProcessEnv()): Promise<{ client: PlansRequestClient; user: PlansRequestUser }> {
+async function authenticatePlansRequest(request: Request, env: PlansBackendEnv) {
   const authorization = request.headers.get('authorization') || '';
   const token = authorization.match(/^Bearer\s+([^\s]+)$/i)?.[1];
   if (!token) throw new PlansApiError(401, 'Authentification requise.');
@@ -56,6 +56,11 @@ export async function createPlansRequestClient(request: Request, env = plansProc
   const base = url.replace(/\/+$/, '');
   const headers = { apikey: anonKey, Authorization: `Bearer ${token}` };
   const user = await getAuthenticatedUser(base, headers);
+  return { base, headers, user };
+}
+
+export async function createPlansRequestClient(request: Request, env = plansProcessEnv()): Promise<{ client: PlansRequestClient; user: PlansRequestUser }> {
+  const { base, headers, user } = await authenticatePlansRequest(request, env);
   const { PostgrestClient } = await import('@supabase/postgrest-js');
   const postgrest = new PostgrestClient(`${base}/rest/v1`, { headers });
   let edgeClient: FunctionsClient | undefined;
@@ -69,6 +74,46 @@ export async function createPlansRequestClient(request: Request, env = plansProc
   return {
     client: { from: postgrest.from.bind(postgrest), rpc: postgrest.rpc.bind(postgrest), functions: { invoke } },
     user,
+  };
+}
+
+export interface PlansReadResult<T> {
+  data: T | null;
+  error: { code?: string } | null;
+}
+
+type PlansReadRpc = 'get_plan_measurement_capability' | 'get_plan_scan_status';
+
+export async function createPlansReadClient(request: Request, env: PlansBackendEnv) {
+  const { base, headers } = await authenticatePlansRequest(request, env);
+
+  async function send<T>(path: string, body?: Record<string, unknown>): Promise<PlansReadResult<T>> {
+    try {
+      const response = await fetch(base + path, {
+        method: body ? 'POST' : 'GET',
+        headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+        body: body && JSON.stringify(body),
+        redirect: 'error',
+        cache: 'no-store',
+      });
+      const data = await response.json();
+      if (!response.ok || response.headers.get('x-relay-error') === 'true') {
+        return { data: null, error: { code: typeof data?.code === 'string' ? data.code : undefined } };
+      }
+      return { data: data as T, error: null };
+    } catch {
+      return { data: null, error: {} };
+    }
+  }
+
+  return {
+    get: <T>(resource: 'projects' | 'plan_document_versions', params: URLSearchParams) => send<T>(`/rest/v1/${resource}?${params}`),
+    rpc: <T>(name: PlansReadRpc, args: Record<string, unknown>) =>
+      send<T>(`/rest/v1/rpc/${name}`, args),
+    signPreviews: (projectId: string, versionIds: string[]) =>
+      send<{ previews?: { versionId: string; signedUrl: string }[] }>('/functions/v1/manage-plan-storage', {
+        action: 'createPreviewUrls', projectId, versionIds,
+      }),
   };
 }
 

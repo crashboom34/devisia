@@ -143,12 +143,26 @@ describe('Plans Worker router', () => {
       }
       if (url.pathname.endsWith('/manage-plan-storage')) {
         expect(body).toEqual({ action: 'createPreviewUrls', projectId, versionIds: [versionId] });
-        return Response.json({ previews: [{ versionId, signedUrl: isolatedOrigin + '/temporary-preview' }] });
+        return Response.json({ previews: [
+          { versionId, signedUrl: isolatedOrigin + '/temporary-preview' },
+          { versionId: pendingId, signedUrl: isolatedOrigin + '/must-not-leak' },
+        ] });
       }
-      expect(url.searchParams.get('project_id')).toBe('eq.' + projectId);
-      return Response.json(url.pathname.endsWith('/plan_document_versions')
-        ? [versionRow, { ...versionRow, id: pendingId, validation_status: 'quarantined' }]
-        : []);
+      expect(url.pathname).toBe('/rest/v1/projects');
+      expect(url.searchParams.get('id')).toBe('eq.' + projectId);
+      expect(url.searchParams.get('select')).toContain('plan_document_versions!plan_document_versions_project_id_fkey(');
+      expect(url.searchParams.get('select')).toContain('plan_measurements!plan_measurements_project_id_fkey(');
+      expect(url.searchParams.get('select')).toContain('plan_quote_proposals!plan_quote_proposals_project_id_fkey(');
+      expect(url.searchParams.get('select')).toContain('plan_documents!inner(original_file_name,media_type,classification)');
+      expect(url.searchParams.get('plan_document_versions.deleted_at')).toBe('is.null');
+      expect(url.searchParams.get('plan_document_versions.order')).toBe('created_at.desc');
+      expect(url.searchParams.get('plan_measurements.order')).toBe('updated_at.desc');
+      expect(url.searchParams.get('plan_quote_proposals.order')).toBe('created_at.desc');
+      return Response.json([{
+        plan_document_versions: [versionRow, { ...versionRow, id: pendingId, validation_status: 'quarantined' }],
+        plan_measurements: [],
+        plan_quote_proposals: [],
+      }]);
     });
     const response = await routePlans(makeRequest(), plansEnv);
     expect(response?.status).toBe(200);
@@ -157,7 +171,26 @@ describe('Plans Worker router', () => {
     expect(result.documents[0].previewUrl).toBe(isolatedOrigin + '/temporary-preview');
     expect(result.documents[1].scanStatus).toBe('waiting');
     expect(result.documents[1].previewUrl).toBeUndefined();
-    expect(calls.at(-1)?.url.pathname).toBe('/functions/v1/manage-plan-storage');
+    expect(calls.map(call => call.url.pathname)).toEqual([
+      authPath, capabilityPath, '/rest/v1/projects', '/rest/v1/rpc/get_plan_scan_status', '/functions/v1/manage-plan-storage',
+    ]);
+  });
+
+  it('skips scan jobs and signatures when the snapshot has no pending or validated version', async () => {
+    const calls = interceptSupabase(({ url }) => {
+      if (url.pathname === authPath) return Response.json({ id: 'user-id' });
+      if (url.pathname === capabilityPath) return Response.json({ enabled: true });
+      expect(url.pathname).toBe('/rest/v1/projects');
+      return Response.json([{
+        plan_document_versions: [],
+        plan_measurements: [],
+        plan_quote_proposals: [],
+      }]);
+    });
+    const response = await routePlans(makeRequest(), plansEnv);
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({ documents: [], measurements: [], quoteProposals: [] });
+    expect(calls.map(call => call.url.pathname)).toEqual([authPath, capabilityPath, '/rest/v1/projects']);
   });
 
   it('keeps quarantine enabled with the Worker binding and skips legacy validation', async () => {

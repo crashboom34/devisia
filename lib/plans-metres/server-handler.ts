@@ -1,69 +1,135 @@
-import { createPlansRequestClient, PlansApiError, plansApiError, plansPrivateHeaders, type PlansBackendEnv, type PlansRequestClient } from './server-auth';
+import { createPlansReadClient, createPlansRequestClient, PlansApiError, plansApiError, plansPrivateHeaders, type PlansBackendEnv, type PlansReadResult, type PlansRequestClient } from './server-auth';
 import { classifyPlansDatabaseError } from './database-errors';
 import { mapMeasurement } from './server-mappers';
 import type { PlanCapability, PlanDocumentVersion, PlansCommand, PlansSnapshot } from './types';
 
+interface CapabilityRow {
+  enabled?: boolean;
+  maxPages: PlanCapability['maxPages'];
+  maxFileBytes: PlanCapability['maxFileBytes'];
+  allowedMediaTypes: PlanCapability['allowedMediaTypes'];
+  auto_takeoff?: boolean;
+  local_ocr?: boolean;
+  document_ai?: boolean;
+  purchasing?: boolean;
+  volume_view?: boolean;
+  refinement?: boolean;
+}
+
+interface ScanJobRow {
+  version_id: string;
+  status: string;
+}
+
+type ProjectReadRpc<Name, Row> = (name: Name, args: { p_project_id: string }) => PromiseLike<PlansReadResult<Row>>;
+
+interface ScanStatusVersionRow {
+  id: string;
+  validation_status: PlanDocumentVersion['validationStatus'];
+  rejection_reason: PlanDocumentVersion['rejectionReason'];
+}
+
+type PlansReadClient = Awaited<ReturnType<typeof createPlansReadClient>>;
+
+interface SnapshotRow {
+  plan_document_versions: Record<string, unknown>[];
+  plan_measurements: Record<string, unknown>[];
+  plan_quote_proposals: {
+    id: string;
+    status: PlansSnapshot['quoteProposals'][number]['status'];
+    estimate_id: string | null;
+    created_at: string;
+  }[];
+}
+
+const snapshotSelect = [
+  'plan_document_versions!plan_document_versions_project_id_fkey(id,document_id,version_number,storage_path,file_size_bytes,page_count,validation_status,rejection_reason,created_at,plan_documents!inner(original_file_name,media_type,classification))',
+  'plan_measurements!plan_measurements_project_id_fkey(id,document_version_id,page_number,kind,label,quantity,unit,method,source,assumptions,status,validated_at,created_at,updated_at)',
+  'plan_quote_proposals!plan_quote_proposals_project_id_fkey(id,status,estimate_id,created_at)',
+].join(',');
+
 export async function readProjectPlans(request: Request, projectId: string, env: PlansBackendEnv): Promise<Response> {
   try {
-    const { client } = await createPlansRequestClient(request, env);
-    const capability = await getCapability(client, projectId);
-    const scanQueueEnabled = env.PLAN_SCAN_QUEUE_ENABLED === 'true';
+    const client = await createPlansReadClient(request, env);
+    const capability = await getCapability(client.rpc, projectId);
     const view = new URL(request.url).searchParams.get('view');
     if (view === 'capability') {
       return Response.json(capability, { headers: plansPrivateHeaders });
     }
     if (!capability.enabled) throw new PlansApiError(403, 'Plans et métrés ne sont pas activés pour cette entreprise.');
-    if (view === 'scan-status') {
-      const [versions, jobs] = await Promise.all([
-        client.from('plan_document_versions').select('id,validation_status,rejection_reason').eq('project_id', projectId).is('deleted_at', null),
-        getScanStatuses(client, projectId, scanQueueEnabled),
-      ]);
-      if (versions.error) throw new PlansApiError(500, 'Contrôles documentaires indisponibles.');
-      return Response.json({ documents: (versions.data || []).map(version => ({
-        id: version.id, validationStatus: version.validation_status, rejectionReason: version.rejection_reason,
-        scanStatus: version.validation_status === 'quarantined' ? jobs.get(version.id) : undefined,
-      })) }, { headers: plansPrivateHeaders });
-    }
-    const [versions, measurements, proposals, jobs] = await Promise.all([
-      client.from('plan_document_versions').select('id,document_id,version_number,storage_path,file_size_bytes,page_count,validation_status,rejection_reason,created_at,plan_documents!inner(original_file_name,media_type,classification)').eq('project_id', projectId).is('deleted_at', null).order('created_at', { ascending: false }),
-      client.from('plan_measurements').select('id,document_version_id,page_number,kind,label,quantity,unit,method,source,assumptions,status,validated_at,created_at,updated_at').eq('project_id', projectId).order('updated_at', { ascending: false }),
-      client.from('plan_quote_proposals').select('id,status,estimate_id,created_at').eq('project_id', projectId).order('created_at', { ascending: false }),
-      getScanStatuses(client, projectId, scanQueueEnabled),
+    const scanQueueEnabled = env.PLAN_SCAN_QUEUE_ENABLED === 'true';
+    if (view !== 'scan-status') return await readSnapshot(client, projectId, capability, scanQueueEnabled);
+
+    const params = new URLSearchParams({
+      select: 'id,validation_status,rejection_reason',
+      project_id: `eq.${projectId}`,
+      deleted_at: 'is.null',
+    });
+    const [versions, jobs] = await Promise.all([
+      client.get<ScanStatusVersionRow[]>('plan_document_versions', params),
+      getScanStatuses(client.rpc, projectId, scanQueueEnabled),
     ]);
-    const failure = versions.error || measurements.error || proposals.error;
-    if (failure) throw new PlansApiError(failure.code === '42501' ? 403 : 500, failure.code === '42501' ? 'Accès au projet refusé.' : 'Lecture impossible.');
-    const mappedVersions = (versions.data || []).map(mapVersion);
-    for (const version of mappedVersions) {
-      if (version.validationStatus === 'quarantined') version.scanStatus = jobs.get(version.id);
-    }
-    const readableVersions = mappedVersions.filter(version => version.validationStatus === 'validated');
-    for (let offset = 0; offset < readableVersions.length; offset += 50) {
-      const batch = readableVersions.slice(offset, offset + 50);
-      const signed = await client.functions.invoke('manage-plan-storage', {
-        body: { action: 'createPreviewUrls', projectId, versionIds: batch.map(version => version.id) },
-      });
-      if (signed.error) throw new PlansApiError(500, 'Prévisualisation indisponible.');
-      for (const item of signed.data?.previews || []) {
-        const version = mappedVersions.find(candidate => candidate.id === item.versionId);
-        if (version && typeof item.signedUrl === 'string') version.previewUrl = item.signedUrl;
-      }
-    }
-    const snapshot: PlansSnapshot = {
-      capability,
-      documents: mappedVersions,
-      measurements: (measurements.data || []).map(mapMeasurement),
-      quoteProposals: (proposals.data || []).map(row => ({ id: row.id, status: row.status, estimateId: row.estimate_id, createdAt: row.created_at })),
-    };
-    return Response.json(snapshot, { headers: plansPrivateHeaders });
+    if (versions.error) throw new PlansApiError(500, 'Contrôles documentaires indisponibles.');
+    return Response.json({ documents: (versions.data ?? []).map(version => ({
+      id: version.id, validationStatus: version.validation_status, rejectionReason: version.rejection_reason,
+      scanStatus: version.validation_status === 'quarantined' ? jobs.get(version.id) : undefined,
+    })) }, { headers: plansPrivateHeaders });
   } catch (error) {
     return plansApiError(error);
   }
 }
 
+async function readSnapshot(
+  client: PlansReadClient,
+  projectId: string,
+  capability: PlanCapability,
+  scanQueueEnabled: boolean,
+): Promise<Response> {
+  const params = new URLSearchParams({
+    id: `eq.${projectId}`,
+    select: snapshotSelect,
+    'plan_document_versions.deleted_at': 'is.null',
+    'plan_document_versions.order': 'created_at.desc',
+    'plan_measurements.order': 'updated_at.desc',
+    'plan_quote_proposals.order': 'created_at.desc',
+  });
+  const { data, error } = await client.get<SnapshotRow[]>('projects', params);
+  if (error || !Array.isArray(data)) {
+    throw new PlansApiError(error?.code === '42501' ? 403 : 500, error?.code === '42501' ? 'Accès au projet refusé.' : 'Lecture impossible.');
+  }
+  const row = data[0];
+  const mappedVersions = (row?.plan_document_versions ?? []).map(mapVersion);
+  if (mappedVersions.some(version => version.validationStatus === 'quarantined')) {
+    const jobs = await getScanStatuses(client.rpc, projectId, scanQueueEnabled);
+    for (const version of mappedVersions) {
+      if (version.validationStatus === 'quarantined') version.scanStatus = jobs.get(version.id);
+    }
+  }
+  const readableVersions = mappedVersions.filter(version => version.validationStatus === 'validated');
+  for (let offset = 0; offset < readableVersions.length; offset += 50) {
+    const batch = new Map(readableVersions.slice(offset, offset + 50).map(version => [version.id, version]));
+    const signed = await client.signPreviews(projectId, Array.from(batch.keys()));
+    if (signed.error) throw new PlansApiError(500, 'Prévisualisation indisponible.');
+    for (const item of signed.data?.previews || []) {
+      const version = batch.get(item.versionId);
+      if (version && typeof item.signedUrl === 'string') version.previewUrl = item.signedUrl;
+    }
+  }
+  const snapshot: PlansSnapshot = {
+    capability,
+    documents: mappedVersions,
+    measurements: (row?.plan_measurements ?? []).map(mapMeasurement),
+    quoteProposals: (row?.plan_quote_proposals ?? []).map(proposal => ({
+      id: proposal.id, status: proposal.status, estimateId: proposal.estimate_id, createdAt: proposal.created_at,
+    })),
+  };
+  return Response.json(snapshot, { headers: plansPrivateHeaders });
+}
+
 export async function writeProjectPlans(request: Request, projectId: string, env: PlansBackendEnv): Promise<Response> {
   try {
     const { client } = await createPlansRequestClient(request, env);
-    const capability = await getCapability(client, projectId);
+    const capability = await getCapability(client.rpc, projectId);
     const scanQueueEnabled = env.PLAN_SCAN_QUEUE_ENABLED === 'true';
     if (!capability.enabled) throw new PlansApiError(403, 'Plans et métrés ne sont pas activés pour le moment.');
     const { parsePlansCommand } = await import('./validation');
@@ -83,10 +149,10 @@ export async function writeProjectPlans(request: Request, projectId: string, env
   }
 }
 
-async function getScanStatuses(client: PlansRequestClient, projectId: string, scanQueueEnabled: boolean) {
+async function getScanStatuses(rpc: ProjectReadRpc<'get_plan_scan_status', ScanJobRow[]>, projectId: string, scanQueueEnabled: boolean) {
   const statuses = new Map<string, NonNullable<PlanDocumentVersion['scanStatus']>>();
   if (!scanQueueEnabled) return statuses;
-  const { data, error } = await client.rpc('get_plan_scan_status', { p_project_id: projectId });
+  const { data, error } = await rpc('get_plan_scan_status', { p_project_id: projectId });
   if (error) throw new PlansApiError(500, 'Contrôles documentaires indisponibles.');
   for (const job of data || []) {
     if (job.status === 'queued') statuses.set(job.version_id, 'waiting');
@@ -97,20 +163,26 @@ async function getScanStatuses(client: PlansRequestClient, projectId: string, sc
   return statuses;
 }
 
-async function getCapability(client: PlansRequestClient, projectId: string): Promise<PlanCapability> {
-  const { data, error } = await client.rpc('get_plan_measurement_capability', { p_project_id: projectId });
+type CapabilityResult = PlanCapability | (Omit<PlanCapability, 'enabled' | 'maxPages' | 'maxFileBytes' | 'allowedMediaTypes'> & { enabled: false });
+
+async function getCapability(rpc: ProjectReadRpc<'get_plan_measurement_capability', CapabilityRow>, projectId: string): Promise<CapabilityResult> {
+  const { data, error } = await rpc('get_plan_measurement_capability', { p_project_id: projectId });
   if (error) throw new PlansApiError(error.code === '42501' ? 403 : 500, error.code === '42501' ? 'Accès au projet refusé.' : 'Configuration indisponible.');
-  return {
-    enabled: data?.enabled === true,
-    maxPages: data?.maxPages,
-    maxFileBytes: data?.maxFileBytes,
-    allowedMediaTypes: data?.allowedMediaTypes,
+  const features = {
     autoTakeoff: data?.auto_takeoff === true,
     localOcr: data?.local_ocr === true,
     documentAi: data?.document_ai === true,
     purchasing: data?.purchasing === true,
     volumeView: data?.volume_view === true,
     refinement: data?.refinement === true,
+  };
+  if (!data) return { enabled: false, ...features };
+  return {
+    enabled: data.enabled === true,
+    maxPages: data.maxPages,
+    maxFileBytes: data.maxFileBytes,
+    allowedMediaTypes: data.allowedMediaTypes,
+    ...features,
   };
 }
 

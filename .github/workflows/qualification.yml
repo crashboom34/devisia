@@ -102,6 +102,8 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           npm run cf:build
+          # Include the static route cache that the OpenNext deploy command adds to the upload.
+          npx --no-install opennextjs-cloudflare populateCache local --env qualification
           npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/cloudflare"
           node scripts/cloudflare/check-free-limits.mjs "$RUNNER_TEMP/cloudflare"
           npx wrangler deploy --dry-run --env qualification --outdir "$RUNNER_TEMP/qualification"
