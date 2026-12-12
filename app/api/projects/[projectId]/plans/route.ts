@@ -1,5 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { createPlansRequestClient, PlansApiError, plansApiError } from '@/lib/plans-metres/server-auth';
+import { createPlansRequestClient, PlansApiError, plansApiError, type PlansRequestClient } from '@/lib/plans-metres/server-auth';
 import { classifyPlansDatabaseError } from '@/lib/plans-metres/database-errors';
 import { mapMeasurement } from '@/lib/plans-metres/server-mappers';
 import type { PlanCapability, PlanDocumentVersion, PlansCommand, PlansSnapshot } from '@/lib/plans-metres/types';
@@ -91,7 +90,7 @@ export async function POST(request: Request, context: Context): Promise<Response
   }
 }
 
-async function getScanStatuses(client: SupabaseClient, projectId: string) {
+async function getScanStatuses(client: PlansRequestClient, projectId: string) {
   const statuses = new Map<string, NonNullable<PlanDocumentVersion['scanStatus']>>();
   if (!scanQueueEnabled()) return statuses;
   const { data, error } = await client.rpc('get_plan_scan_status', { p_project_id: projectId });
@@ -105,7 +104,7 @@ async function getScanStatuses(client: SupabaseClient, projectId: string) {
   return statuses;
 }
 
-async function getCapability(client: SupabaseClient, projectId: string): Promise<PlanCapability> {
+async function getCapability(client: PlansRequestClient, projectId: string): Promise<PlanCapability> {
   const { data, error } = await client.rpc('get_plan_measurement_capability', { p_project_id: projectId });
   if (error) throw new PlansApiError(error.code === '42501' ? 403 : 500, error.code === '42501' ? 'Accès au projet refusé.' : 'Configuration indisponible.');
   return {
@@ -122,7 +121,7 @@ async function getCapability(client: SupabaseClient, projectId: string): Promise
   };
 }
 
-async function executeCommand(client: SupabaseClient, projectId: string, command: PlansCommand): Promise<unknown> {
+async function executeCommand(client: PlansRequestClient, projectId: string, command: PlansCommand): Promise<unknown> {
   if (command.action === 'createDocument') {
     const { data, error } = await client.rpc('create_plan_document_version', {
       p_project_id: projectId, p_file_name: command.fileName, p_media_type: command.mediaType,

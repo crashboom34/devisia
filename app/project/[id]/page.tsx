@@ -1,4 +1,4 @@
-import ProjectDetailClient from './ProjectDetailClient';
+import ProjectDetailLoader from './ProjectDetailLoader';
 
 export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
@@ -14,5 +14,5 @@ interface PageProps {
 export default async function ProjectDetailPage({ params, searchParams }: PageProps) {
   const [{ id }, { devis }] = await Promise.all([params, searchParams]);
   const focusedQuoteId = typeof devis === 'string' ? devis : undefined;
-  return <ProjectDetailClient key={`${id}:${focusedQuoteId ?? ''}`} projectId={id} focusedQuoteId={focusedQuoteId} />;
+  return <ProjectDetailLoader key={`${id}:${focusedQuoteId ?? ''}`} projectId={id} focusedQuoteId={focusedQuoteId} />;
 }

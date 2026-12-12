@@ -1,5 +1,20 @@
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+// The Plans API uses PostgREST, Edge Functions and Auth only. It loads their small clients instead of
+// supabase-js (about 260 KB with Auth, Realtime and Storage), whose evaluation on each new Workers
+// isolate exceeded the Workers Free CPU budget (docs/operations/DEVIZIA_CLOUDFLARE_FREE.md § 5).
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { FunctionsClient } from '@supabase/functions-js';
 import { plansTargetAllowed } from '@/supabase/functions/_shared/plans-target';
+
+export interface PlansRequestClient {
+  from: PostgrestClient['from'];
+  rpc: PostgrestClient['rpc'];
+  functions: Pick<FunctionsClient, 'invoke'>;
+}
+
+export interface PlansRequestUser {
+  id: string;
+  email?: string;
+}
 
 export class PlansApiError extends Error {
   constructor(public status: number, message: string) {
@@ -8,7 +23,7 @@ export class PlansApiError extends Error {
   }
 }
 
-export async function createPlansRequestClient(request: Request): Promise<{ client: SupabaseClient; user: User }> {
+export async function createPlansRequestClient(request: Request): Promise<{ client: PlansRequestClient; user: PlansRequestUser }> {
   const authorization = request.headers.get('authorization') || '';
   const token = authorization.match(/^Bearer\s+([^\s]+)$/i)?.[1];
   if (!token) throw new PlansApiError(401, 'Authentification requise.');
@@ -16,13 +31,28 @@ export async function createPlansRequestClient(request: Request): Promise<{ clie
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) throw new PlansApiError(503, 'Service documentaire indisponible.');
   assertPlansBackendTarget(url);
-  const client = createClient(url, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) throw new PlansApiError(401, 'Session invalide.');
-  return { client, user: data.user };
+  const base = url.replace(/\/+$/, '');
+  const headers = { apikey: anonKey, Authorization: `Bearer ${token}` };
+  const user = await getAuthenticatedUser(base, headers);
+  const postgrest = new PostgrestClient(`${base}/rest/v1`, { headers });
+  const functions = new FunctionsClient(`${base}/functions/v1`, { headers });
+  return {
+    client: { from: postgrest.from.bind(postgrest), rpc: postgrest.rpc.bind(postgrest), functions },
+    user,
+  };
+}
+
+// Same check as supabase-js auth.getUser(jwt): GoTrue validates the token server-side.
+async function getAuthenticatedUser(base: string, headers: Record<string, string>): Promise<PlansRequestUser> {
+  let response: Response;
+  try {
+    response = await fetch(`${base}/auth/v1/user`, { headers });
+  } catch {
+    throw new PlansApiError(401, 'Session invalide.');
+  }
+  const user = response.ok ? await response.json().catch(() => null) as PlansRequestUser | null : null;
+  if (!user || typeof user.id !== 'string' || !user.id) throw new PlansApiError(401, 'Session invalide.');
+  return user;
 }
 
 export function assertPlansBackendTarget(url: string): void {
