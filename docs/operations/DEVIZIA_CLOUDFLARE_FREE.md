@@ -1,6 +1,6 @@
 # Devisia — hébergement du frontend sur Cloudflare Workers Free
 
-État au 10 décembre 2026. Branche `codex/cf-opennext-experiment`, rebasée sur le candidat `55f11ec` (PR #34). Décision du propriétaire du 10 décembre : Cloudflare Workers Free est la cible prioritaire pour remplacer Vercel Hobby, sous réserve de qualification. Le changement d'adresse est accepté pour cette mission. Le nom Devisia, le compte, les entreprises, les chantiers et les devis restent identiques. Budget additionnel : 0 €.
+État au 12 décembre 2026 (qualification hébergée : § 5). Branche `codex/cf-opennext-experiment`, rebasée sur le candidat `55f11ec` (PR #34). Décision du propriétaire du 10 décembre : Cloudflare Workers Free est la cible prioritaire pour remplacer Vercel Hobby, sous réserve de qualification. Le changement d'adresse est accepté pour cette mission. Le nom Devisia, le compte, les entreprises, les chantiers et les devis restent identiques. Budget additionnel : 0 €.
 
 ## 1. Conditions vérifiées
 
@@ -39,9 +39,39 @@ Lecture du texte, pas un avis juridique.
 
 Ces mesures ne prouvent pas le respect des 10 ms de CPU : seule la plateforme Cloudflare les mesure.
 
-## 5. Qualification réelle sur Cloudflare
+## 5. Qualification réelle sur Cloudflare (12 décembre 2026)
 
-**En attente du compte Cloudflare du propriétaire.** Aucun compte n'existait dans le navigateur ni dans Wrangler le 10 décembre. Déroulé prévu, une fois `wrangler login` fait :
+### 5.1 Compte et déploiement
+
+- **Compte.** Compte habituel du propriétaire `c859a786435c15dee8645355bc69271f`. La page Facturation › Abonnements affiche un seul abonnement, **Workers Free (Actif)**, et **aucun moyen de paiement enregistré**. R2 n'est pas activé (API 10042), aucun KV, D1, Pages ni zone. Le sous-domaine `piecolorama.workers.dev` existait déjà.
+- **Wrangler.** `wrangler login` limité à six portées : `account:read`, `user:read`, `workers:write`, `workers_scripts:write`, `workers_tail:read`, `offline_access`. Les portées par défaut, dont `billing:write`, n'ont pas été accordées.
+- **Worker.** `devisia-qualification`, `https://devisia-qualification.piecolorama.workers.dev`. Build avec les seules variables publiques de l'isolat ; `check-free-limits.mjs` : 9,71 Mio sur 64, 131 fichiers statiques, seule référence `vibvekzkhadsiabfvhkp`. Démarrage mesuré au déploiement : 240 à 302 ms, sous la limite de 1 s. Le Worker de production `devisia` n'est pas déployé.
+- **Garde.** Avant les secrets : 503 sur toutes les routes. Après `wrangler secret put` par l'entrée standard : 401 sans identifiants et avec un mauvais mot de passe, 200 avec Basic, cookie `HttpOnly`, `X-Robots-Tag: noindex, nofollow`. Fichiers OCR en 200 sans identifiants, `max-age=31536000, immutable`. Ancienne route OCR en 404.
+
+### 5.2 Mesure du CPU
+
+Méthode : `scripts/cloudflare/measure-qualification.mjs` envoie 20 requêtes séquentielles puis 10 simultanées par route, avec le compte synthétique pilote de l'isolat. Le CPU est lu dans Workers Observability (échantillonnage 100 %, 421 événements sur 421 requêtes) ; `wrangler tail` est échantillonné sous charge et sert seulement au contrôle. Reçus : `D:\Devisia-v136-qualification-preuves\cloudflare-measure-20261212-run{1,2}.json` et `cloudflare-soak-20261212-project.json`.
+
+| Route (série 2, version `cf7432d6`) | CPU P50 | P95 | Max | Statuts |
+| --- | --- | --- | --- | --- |
+| `/`, `/pricing`, `/features`, `/auth/login`, `/demo/plans`, `/health` | 1-2 ms | 5-12 ms | 12 ms | 200 |
+| `/dashboard`, `/admin/ai` | 1-2 ms | 5 ms | 6 ms | 200 |
+| `/project/[id]` | 25 ms | 181 ms | 183 ms | 200 |
+| API Plans `capability` (pilote, autre entreprise, anonyme) | 8 ms | 94 ms | 110 ms | 200 / 403 / 401 |
+| API Plans `scan-status` | 9 ms | 123 ms | 152 ms | 200 |
+| API Plans instantané | 11 ms | 113 ms | 118 ms | 200 |
+
+- **Origine des pics.** Le démarrage global n'est pas imputé aux requêtes : la première requête d'une nouvelle version a coûté 10 ms. Chaque nouvel isolat paie en revanche 90 à 180 ms au premier rendu dynamique ou au premier appel d'API. Ce coût correspond à l'évaluation des runtimes Next.js (`app-page`, `app-route`). Les rafales simultanées créent des isolats, y compris à Paris (CDG) en plus de Marseille (MRS). Les requêtes suivantes reviennent à 3-20 ms.
+- **Corrections appliquées.**
+  1. L'API Plans charge `@supabase/postgrest-js` et `@supabase/functions-js` (2.116.0, déjà présents sous supabase-js), avec la vérification `GET /auth/v1/user`, au lieu de supabase-js complet. Son chunk serveur passe de 318 à 128 Kio.
+  2. `/project/[id]` est rendu côté navigateur seulement (`ProjectDetailLoader`, `ssr: false`). La session vit dans `localStorage` et le serveur ne rendait qu'un état de chargement. Le graphe du chantier ne figure plus dans le bundle serveur.
+  Le contrat d'API et les URL sont inchangés. Effet mesuré : CPU à chaud de l'API inchangé (médiane 6-10 ms). Le coût par nouvel isolat reste dominé par le runtime Next.js.
+- **Endurance `/project/[id]`.** 400 requêtes séquentielles puis 20 simultanées : 383 événements, P50 8 ms, P90 15 ms, P95 18 ms, P99 172 ms, moyenne 11,1 ms, 92 au-delà de 10 ms. **Aucun `exceededCpu` et aucun 1102**, 420 réponses 200.
+- **Bilan.** Sur environ 1 650 requêtes, toutes les issues sont `ok`, sans 1102. Le critère « CPU P95 sous 10 ms par route critique » est **atteint pour les pages statiques et publiques**. Il est **dépassé pour `/project/[id]` et l'API Plans**, à cause du premier passage sur chaque isolat. Cloudflare indique qu'un isolat tolère des dépassements peu fréquents, sans chiffrer cette tolérance, et coupe un dépassement régulier. Le dépassement observé n'a pas été coupé. Pour éliminer le coût par isolat, il faudrait sortir ces routes du rendu Next.js à la demande, avec un changement d'URL ou d'architecture, ce qui n'a pas été fait. Une alerte sur `exceededCpu` dans Workers Observability est la surveillance prévue pendant le pilote.
+
+- **Parcours navigateur.** `scripts/cloudflare/browser-smoke.mjs` utilise Chrome installé, à 1 440 px et 390 px, avec le garde par `httpCredentials`. Le parcours enchaîne la connexion du compte synthétique pilote et le tableau de bord. Il ouvre ensuite le chantier, dont le titre et les cinq onglets sont rendus côté navigateur, puis l'onglet Plans et métrés avec ses documents synthétiques et un refus antivirus affiché. Le chantier de l'autre entreprise renvoie au tableau de bord : le 403 de l'API est la seule erreur console. Hors Cloudflare et isolat, seules les requêtes Google Fonts sont observées (préexistant). Reçu et captures : `D:\Devisia-v136-qualification-preuves\cloudflare-browser-20261212\`. Non couverts : lien de connexion, affinage, devis, PDF, rentabilité, import, OCR, achats, 3D, Super Administration et Feature Flags.
+
+### 5.3 Déroulé initial (référence)
 
 1. `wrangler whoami` : compte Free, aucune souscription payante.
 2. Secrets du garde poussés par l'entrée standard (`wrangler secret put … --env qualification`), jamais en argument ni en journal.
