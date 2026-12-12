@@ -14,8 +14,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "cf:build": "opennextjs-cloudflare build",
-    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview"
+    "cf:build": "opennextjs-cloudflare build && node --env-file-if-exists=.env.local scripts/cloudflare/prepare-shell.mjs",
+    "cf:preview": "npm run cf:build && opennextjs-cloudflare preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
@@ -91,6 +91,12 @@
   },
   "overrides": {
     "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "@node-minify/terser": {
+      "terser": "5.51.4"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.12"
+    }
   }
 }

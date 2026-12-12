@@ -33,6 +33,7 @@ class MigrationGuardTests(unittest.TestCase):
     def test_plans_scan_queue_profile_is_additive_and_keeps_financial_phase_two_forbidden(self):
         baseline = load_profile(PROFILES, "production_v1_2_20261207")
         candidate = load_profile(PROFILES, "candidate_plans_v1_3_6")
+        quote_documents = load_profile(PROFILES, "candidate_plans_v1_3_6_quote_documents")
         expected = (
             *baseline.versions,
             "20261204120000", "20261204133000", "20261204150000",
@@ -44,7 +45,9 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertEqual(baseline.versions[-1], "20261203143000")
         self.assertEqual(candidate.versions, expected)
         self.assertIn("20261123140000", candidate.forbidden_versions)
-        for version in expected[48:]:
+        self.assertEqual(quote_documents.versions, (*expected, "20261212165529"))
+        self.assertEqual(quote_documents.forbidden_versions, candidate.forbidden_versions)
+        for version in quote_documents.versions[48:]:
             self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
 
     def test_production_profile_requires_the_exact_42_version_sequence(self):

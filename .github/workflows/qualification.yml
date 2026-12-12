@@ -104,3 +104,6 @@ jobs:
           npm run cf:build
           npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/cloudflare"
           node scripts/cloudflare/check-free-limits.mjs "$RUNNER_TEMP/cloudflare"
+          npx wrangler deploy --dry-run --env qualification --outdir "$RUNNER_TEMP/qualification"
+          node scripts/cloudflare/check-free-limits.mjs "$RUNNER_TEMP/qualification"
+          node scripts/cloudflare/artifact.mjs "$RUNNER_TEMP/qualification" "$RUNNER_TEMP/qualification-manifest.json"

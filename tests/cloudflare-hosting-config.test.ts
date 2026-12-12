@@ -10,11 +10,15 @@ const PAID_OR_STATEFUL = ['r2_buckets', 'd1_databases', 'kv_namespaces', 'durabl
 describe('hébergement Cloudflare Workers Free', () => {
   it('empêche Vercel de publier main lors d’une future fusion', () => {
     expect(JSON.parse(read('vercel.json')).git.deploymentEnabled.main).toBe(false);
+    for (const branch of ['codex/v13-plans-metres', 'codex/cf-opennext-experiment']) {
+      expect(JSON.parse(read('vercel.json')).git.deploymentEnabled[branch]).toBe(false);
+    }
   });
 
   it('garde le Worker de production fermé et sans ressource facturable', () => {
     expect(wrangler.name).toBe('devisia');
-    expect(wrangler.main).toBe('.open-next/worker.js');
+    expect(wrangler.main).toBe('cloudflare/app-worker.mjs');
+    expect(read(wrangler.main)).toContain('openNextWorker.fetch');
     expect(wrangler.workers_dev).toBe(false);
     expect(wrangler.preview_urls).toBe(false);
     expect(wrangler.vars).toBeUndefined();
@@ -24,6 +28,7 @@ describe('hébergement Cloudflare Workers Free', () => {
   it('réserve la qualification à l’isolat Supabase, derrière le garde d’accès', () => {
     const qualification = wrangler.env.qualification;
     expect(qualification.name).toBe('devisia-qualification');
+    expect(qualification.version_metadata.binding).toBe('CF_VERSION_METADATA');
     expect(qualification.main).toBe('cloudflare/qualification-worker.mjs');
     expect(qualification.workers_dev).toBe(true);
     expect(qualification.preview_urls).toBe(false);

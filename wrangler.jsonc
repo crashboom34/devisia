@@ -3,7 +3,7 @@
   // Top level: future production Worker. Never deployed without the owner's separate authorization
   // (docs/operations/DEVIZIA_CLOUDFLARE_FREE.md). No workers.dev, no preview URLs, no paid binding.
   "name": "devisia",
-  "main": ".open-next/worker.js",
+  "main": "cloudflare/app-worker.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
@@ -16,6 +16,7 @@
     "qualification": {
       "name": "devisia-qualification",
       "main": "cloudflare/qualification-worker.mjs",
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
       "workers_dev": true,
       "preview_urls": false,

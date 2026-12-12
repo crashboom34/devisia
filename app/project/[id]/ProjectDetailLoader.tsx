@@ -1,6 +1,10 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useEffect, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
+import { projectLocation } from '@/cloudflare/project-shell';
 import { Loader2 } from 'lucide-react';
 
 // The project screen depends on the browser session (localStorage, see hooks/use-auth-guard.ts): the
@@ -18,6 +22,18 @@ function ProjectLoading() {
 
 const ProjectDetailClient = dynamic(() => import('./ProjectDetailClient'), { ssr: false, loading: ProjectLoading });
 
-export default function ProjectDetailLoader(props: { projectId: string; focusedQuoteId?: string }) {
-  return <ProjectDetailClient {...props} />;
+function BrowserProject() {
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return <ProjectLoading />;
+  // Read the browser URL after hydration, never the placeholder in the static router tree.
+  const location = projectLocation(new URL(window.location.href));
+  if (!location) return <a href="/dashboard">Retour au tableau de bord</a>;
+  return <ProjectDetailClient key={`${pathname}:${search.toString()}`} {...location} />;
+}
+
+export default function ProjectDetailLoader() {
+  return <Suspense fallback={<ProjectLoading />}><BrowserProject /></Suspense>;
 }

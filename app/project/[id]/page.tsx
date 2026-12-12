@@ -1,18 +1,10 @@
 import ProjectDetailLoader from './ProjectDetailLoader';
 
-export const dynamic = 'force-dynamic';
-export const dynamicParams = true;
-export const revalidate = 0;
-
-interface PageProps {
-  params: Promise<{
-    id: string;
-  }>;
-  searchParams: Promise<{ devis?: string | string[] }>;
+// Build one data-free document. The Worker serves it for every project UUID.
+export function generateStaticParams() {
+  return [{ id: 'shell' }];
 }
 
-export default async function ProjectDetailPage({ params, searchParams }: PageProps) {
-  const [{ id }, { devis }] = await Promise.all([params, searchParams]);
-  const focusedQuoteId = typeof devis === 'string' ? devis : undefined;
-  return <ProjectDetailLoader key={`${id}:${focusedQuoteId ?? ''}`} projectId={id} focusedQuoteId={focusedQuoteId} />;
+export default function ProjectDetailPage() {
+  return <ProjectDetailLoader />;
 }

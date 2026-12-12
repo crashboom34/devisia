@@ -1,8 +1,8 @@
 'use client';
+import { openProject } from '@/lib/project-navigation';
 /* eslint-disable react/no-unescaped-entities, react-hooks/exhaustive-deps */
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,6 @@ import { toast } from 'sonner';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 
 export default function CreateProjectPage() {
-  const router = useRouter();
   const { user, loading: authLoading } = useAuthGuard();
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
@@ -59,7 +58,7 @@ export default function CreateProjectPage() {
       if (error) throw error;
 
       toast.success('Projet créé avec succès');
-      router.push(`/project/${project.id}`);
+      openProject(project.id);
     } catch (err) {
       console.error('Error creating project:', err);
       toast.error('Erreur lors de la création du projet');
