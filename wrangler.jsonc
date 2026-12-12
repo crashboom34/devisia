@@ -5,7 +5,8 @@
   "name": "devisia",
   "main": "cloudflare/app-worker.mjs",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Plans reads reject redirects before forwarding the caller's JWT to a second URL.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "workers_dev": false,
   "preview_urls": false,

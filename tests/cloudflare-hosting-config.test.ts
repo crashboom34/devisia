@@ -8,6 +8,13 @@ const wrangler = JSON.parse(read('wrangler.jsonc').split('\n').filter(line => !l
 const PAID_OR_STATEFUL = ['r2_buckets', 'd1_databases', 'kv_namespaces', 'durable_objects', 'queues', 'images', 'browser', 'ai', 'vectorize', 'hyperdrive', 'containers', 'limits'];
 
 describe('hébergement Cloudflare Workers Free', () => {
+  it('autorise le refus des redirections fetch sur les lectures Plans avec JWT', () => {
+    expect(read('lib/plans-metres/server-auth.ts')).toContain("redirect: 'error'");
+    expect(wrangler.compatibility_flags).toContain('fetch_redirect_error');
+    expect(wrangler.env.qualification.compatibility_flags ?? wrangler.compatibility_flags)
+      .toContain('fetch_redirect_error');
+  });
+
   it('empêche Vercel de publier main lors d’une future fusion', () => {
     expect(JSON.parse(read('vercel.json')).git.deploymentEnabled.main).toBe(false);
     for (const branch of ['codex/v13-plans-metres', 'codex/cf-opennext-experiment']) {
