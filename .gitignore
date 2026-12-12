@@ -49,3 +49,10 @@ next-env.d.ts
 
 # Playwright evidence from local runs
 /test-results/
+
+# OpenNext Cloudflare experiment
+.open-next/
+.wrangler/
+
+# OCR files copied from node_modules at build time (see lib/plans-metres/ocr-assets.json)
+/public/plans-ocr/

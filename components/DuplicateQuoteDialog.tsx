@@ -1,7 +1,7 @@
 'use client';
+import { openProject } from '@/lib/project-navigation';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,6 @@ interface DuplicateQuoteDialogProps {
 export default function DuplicateQuoteDialog({
   estimateId, projectId, projectTitle, quoteTitle, clientName, className,
 }: DuplicateQuoteDialogProps) {
-  const router = useRouter();
   const titleId = useId();
   const inFlight = useRef(false);
   const copyId = useRef<string | null>(null);
@@ -72,7 +71,7 @@ export default function DuplicateQuoteDialog({
       }
       setOpen(false);
       toast.success('Devis dupliqué. Le nouveau brouillon est prêt à être modifié.');
-      router.push(`/project/${projectId}?devis=${data}`);
+      openProject(projectId, data);
     } catch {
       setError('La duplication n’a pas pu être confirmée. Réessayez avec le même titre.');
     } finally {

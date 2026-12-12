@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET, POST } from '@/app/api/projects/[projectId]/plans/route';
-import { createPlansRequestClient } from '@/lib/plans-metres/server-auth';
+import { createPlansReadClient, createPlansRequestClient } from '@/lib/plans-metres/server-auth';
 
 vi.mock('@/lib/plans-metres/server-auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/plans-metres/server-auth')>(),
   createPlansRequestClient: vi.fn(),
+  createPlansReadClient: vi.fn(),
 }));
 
 const projectId = 'c1100000-0000-4000-8000-000000000001';
@@ -22,9 +23,7 @@ function fixture() {
     { id: versionId, validation_status: 'quarantined', rejection_reason: null },
     { id: availableId, validation_status: 'validated', rejection_reason: null },
   ];
-  const select = vi.fn(() => ({
-    eq: vi.fn(() => ({ is: vi.fn().mockResolvedValue({ data: rows, error: null }) })),
-  }));
+  const get = vi.fn().mockResolvedValue({ data: rows, error: null });
   const invoke = vi.fn().mockResolvedValue({ data: { version: { id: versionId } }, error: null });
   const rpc = vi.fn(async (action: string) => {
     if (action === 'get_plan_measurement_capability') return { data: { enabled: true, maxFileBytes: 20 * 1024 * 1024 }, error: null };
@@ -32,11 +31,11 @@ function fixture() {
     if (action === 'enqueue_plan_scan') return { data: [statuses[0]], error: null };
     throw new Error('Unexpected database call');
   });
-  const from = vi.fn(() => ({ select }));
   vi.mocked(createPlansRequestClient).mockResolvedValue({
-    client: { rpc, from, functions: { invoke } },
+    client: { rpc, functions: { invoke } },
   } as unknown as Awaited<ReturnType<typeof createPlansRequestClient>>);
-  return { rpc, invoke, select };
+  vi.mocked(createPlansReadClient).mockReturnValue(Promise.resolve({ get, rpc, signPreviews: vi.fn() }) as ReturnType<typeof createPlansReadClient>);
+  return { rpc, invoke, get };
 }
 
 function finalizeRequest() {
@@ -62,14 +61,18 @@ describe('Plans asynchronous admission route', () => {
 
   it('returns only state and terminal guidance in a lightweight status response', async () => {
     vi.stubEnv('PLAN_SCAN_QUEUE_ENABLED', 'true');
-    const { invoke, select } = fixture();
+    const { invoke, get } = fixture();
     const response = await GET(new Request(endpoint + '?view=scan-status'), ctx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ documents: [
       { id: versionId, validationStatus: 'quarantined', rejectionReason: null, scanStatus: 'expired' },
       { id: availableId, validationStatus: 'validated', rejectionReason: null },
     ] });
-    expect(select).toHaveBeenCalledWith('id,validation_status,rejection_reason');
+    expect(get).toHaveBeenCalledWith('plan_document_versions', new URLSearchParams({
+      select: 'id,validation_status,rejection_reason',
+      project_id: `eq.${projectId}`,
+      deleted_at: 'is.null',
+    }));
     expect(invoke).not.toHaveBeenCalled();
   });
 

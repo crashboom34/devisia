@@ -70,7 +70,7 @@ test('lit réellement un plan scanné avec les ressources OCR locales', async ({
   const localOcrRequests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.pathname.startsWith('/api/plans/ocr-assets/')) localOcrRequests.push(url.pathname);
+    if (url.pathname.startsWith('/plans-ocr/')) localOcrRequests.push(url.pathname);
     if (/tesseract|jsdelivr|unpkg|githubusercontent/i.test(url.hostname)) externalOcrRequests.push(request.url());
   });
   await page.goto('/demo/plans', { waitUntil: 'domcontentloaded' });
@@ -85,8 +85,8 @@ test('lit réellement un plan scanné avec les ressources OCR locales', async ({
   await page.getByRole('button', { name: 'Analyser automatiquement' }).click();
   await expect(page.getByText(/ligne\(s\) lue\(s\) localement|Aucune quantité fiable proposée/)).toBeVisible({ timeout: 45_000 });
   expect(localOcrRequests).toEqual(expect.arrayContaining([
-    '/api/plans/ocr-assets/worker.min.js',
-    '/api/plans/ocr-assets/fra.traineddata.gz',
+    '/plans-ocr/tesseract-7.0.0-core-7.0.0-fra-1.0.0/worker.min.js',
+    '/plans-ocr/tesseract-7.0.0-core-7.0.0-fra-1.0.0/fra.traineddata.gz',
   ]));
   expect(externalOcrRequests).toEqual([]);
 });
