@@ -37,6 +37,7 @@ interface EstimateData {
   quote_title?: string | null;
   client_name?: string;
   client_address?: string | null;
+  project_address?: string | null;
   estimate_date?: string;
   validity_days?: number;
   payment_terms?: string;
@@ -107,6 +108,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   const [newCategoryName, setNewCategoryName] = useState('');
   const [documentSettings, setDocumentSettings] = useState<QuoteDocumentSettings>(() => estimate.quote_document_settings_snapshot ?? {});
   const [documentClientAddress, setDocumentClientAddress] = useState<string | undefined>(() => estimate.client_address?.trim() || undefined);
+  const [documentProjectAddress, setDocumentProjectAddress] = useState<string | undefined>(() => estimate.project_address?.trim() || undefined);
   const [documentOptionsNotIncluded, setDocumentOptionsNotIncluded] = useState<string | undefined>(() => estimate.options_not_included?.trim() || undefined);
   const [hasFrozenDocumentSettings, setHasFrozenDocumentSettings] = useState(Boolean(estimate.quote_document_settings_snapshot));
   const [projectAddress, setProjectAddress] = useState<string>();
@@ -126,7 +128,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     brandColor: documentSettings.brand_color,
     estimateNumber: estimate.estimate_number,
     projectTitle,
-    projectAddress,
+    projectAddress: estimate.quote_status === 'accepted' ? projectAddress : documentProjectAddress || projectAddress,
     clientName: estimate.client_name,
     clientAddress: documentClientAddress,
     estimateDate: estimate.estimate_date,
@@ -157,17 +159,16 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     void (async () => {
       try {
         const { data: quoteDocument } = await supabase.from('estimates')
-          .select('client_address,options_not_included,quote_document_settings_snapshot')
+          .select('client_address,project_address,options_not_included,quote_document_settings_snapshot')
           .eq('id', estimate.id).maybeSingle();
         if (active && typeof quoteDocument?.client_address === 'string') {
-          const address = quoteDocument.client_address.trim() || undefined;
-          setDocumentClientAddress(address);
-          setEditedEstimate((current) => ({ ...current, client_address: address }));
+          setDocumentClientAddress(quoteDocument.client_address.trim() || undefined);
         }
         if (active && typeof quoteDocument?.options_not_included === 'string') {
-          const options = quoteDocument.options_not_included.trim() || undefined;
-          setDocumentOptionsNotIncluded(options);
-          setEditedEstimate((current) => ({ ...current, options_not_included: options }));
+          setDocumentOptionsNotIncluded(quoteDocument.options_not_included.trim() || undefined);
+        }
+        if (active && typeof quoteDocument?.project_address === 'string') {
+          setDocumentProjectAddress(quoteDocument.project_address.trim() || undefined);
         }
         const frozenSettings = quoteDocument?.quote_document_settings_snapshot ?? estimate.quote_document_settings_snapshot;
         if (estimate.quote_status === 'accepted') {
@@ -378,6 +379,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
           discount_amount: finalized.discount_amount,
           client_name: finalized.client_name || null,
           client_address: finalized.client_address?.trim() || null,
+          project_address: finalized.project_address?.trim() || null,
           quote_title: finalized.quote_title?.trim() || null,
           payment_terms: finalized.payment_terms || null,
           execution_delay: finalized.execution_delay || null,
@@ -477,8 +479,18 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => { setEditedEstimate({ ...normalizedEstimate, categories: withStableCostLineKeys(normalizedEstimate.categories) }); setViewMode('detailed'); setIsEditing(true); }}
-                  disabled={estimate.quote_status !== 'draft'}
+                  onClick={() => {
+                    setEditedEstimate({
+                      ...normalizedEstimate,
+                      client_address: documentClientAddress,
+                      project_address: documentProjectAddress,
+                      options_not_included: documentOptionsNotIncluded,
+                      categories: withStableCostLineKeys(normalizedEstimate.categories),
+                    });
+                    setViewMode('detailed');
+                    setIsEditing(true);
+                  }}
+                  disabled={estimate.quote_status !== 'draft' || documentSettingsLoading}
                   className="text-xs sm:text-sm"
                 >
                   <Edit2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
@@ -528,6 +540,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-client-name">Client</Label><Input id="estimate-client-name" value={editedEstimate.client_name || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, client_name: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-client-address">Adresse du client</Label><Input id="estimate-client-address" value={editedEstimate.client_address || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, client_address: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
+          <div><Label htmlFor="estimate-project-address">Adresse du chantier</Label><Input id="estimate-project-address" value={editedEstimate.project_address || ''} placeholder={projectAddress} onChange={(event) => setEditedEstimate((current) => ({ ...current, project_address: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>
           <div><Label htmlFor="estimate-discount">Remise (%)</Label><Input id="estimate-discount" type="number" inputMode="decimal" min="0" max="100" step="0.1" value={editedEstimate.discount_percent ?? 0} onChange={(event) => setEditedEstimate((current) => withTotals({ ...current, discount_percent: Number(event.target.value), discount_amount: Number(event.target.value) === 0 ? 0 : current.discount_amount }, current.categories))} className="bg-brand-dark border-gray-700 text-white" /></div>
           {(editedEstimate.discount_percent ?? 0) === 0 && <div><Label htmlFor="estimate-fixed-discount">Remise fixe (€ TTC)</Label><Input id="estimate-fixed-discount" type="number" inputMode="decimal" min="0" step="0.01" value={editedEstimate.discount_amount ?? 0} onChange={(event) => setEditedEstimate((current) => ({ ...current, discount_amount: Number(event.target.value) }))} className="bg-brand-dark border-gray-700 text-white" /></div>}
           <div><Label htmlFor="estimate-payment">Conditions de paiement</Label><Input id="estimate-payment" value={editedEstimate.payment_terms || ''} onChange={(event) => setEditedEstimate((current) => ({ ...current, payment_terms: event.target.value }))} className="bg-brand-dark border-gray-700 text-white" /></div>

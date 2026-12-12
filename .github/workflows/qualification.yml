@@ -36,9 +36,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
+      - run: node scripts/plans/qualify_takeoff_corpus.mjs "$RUNNER_TEMP/takeoff.json"
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,generate-estimate,refine-project,regenerate-estimate}/index.ts
-      - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env supabase/functions/_tests/
+      - run: python3 -m unittest discover -s tests/plans -p test_scan_queue_worker.py
+      - run: python3 -m unittest discover -s scripts/plans -p test_clamd_scanner.py
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,analyze-plan-visual,validate-plan-upload,process-plan-scan-job,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env --allow-read=public/plans-corpus supabase/functions/_tests/
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"
       - run: npm run build
@@ -52,6 +55,33 @@ jobs:
           node "$PLAYWRIGHT_PATH/cli.js" install --with-deps chromium
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
           node tests/ai-control-center.e2e.mjs
+          npx --no-install next start -H 127.0.0.1 -p 3113 > "$RUNNER_TEMP/plans-next.log" 2>&1 &
+          next_pid=$!
+          trap 'kill "$next_pid" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused --fail --silent --output /dev/null http://127.0.0.1:3113/demo/plans
+          node tests/plans-preview.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
+          node tests/plans-corpus.e2e.mjs http://127.0.0.1:3113 "$RUNNER_TEMP/plans-parcours"
+          DEVIZIA_TAKEOFF_PREVIEW_URL=http://127.0.0.1:3113 DEVIZIA_TAKEOFF_EVIDENCE_DIR="$RUNNER_TEMP/plans-parcours" node tests/plans-takeoff-preview.e2e.mjs
+          PLANS_CI_BLOCK_STATIC_FONTS=true node tests/plans-dossier-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/plans-dossier"
+          PLANS_CI_BLOCK_STATIC_FONTS=true node tests/project-knowledge-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/project-knowledge"
+      - name: Recette Chromium de la bêta et de la quarantaine
+        env:
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_isolated_beta_fixture
+          NEXT_PUBLIC_PLANS_METRES_ENABLED: "true"
+        run: |
+          # Supabase loopback fixtures are accepted only in development.
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/qa-browser/node_modules/playwright"
+          export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
+          next_log="$RUNNER_TEMP/beta-next.log"
+          node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
+          next_pid=$!
+          trap 'kill "$next_pid" 2>/dev/null || true' EXIT
+          if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 120 --fail --silent --output /dev/null http://127.0.0.1:3114/admin; then
+            cat "$next_log"
+            exit 1
+          fi
+          node tests/beta-access-admin.e2e.mjs http://127.0.0.1:3114
+          PLAN_SCAN_BROWSER_EVIDENCE="$RUNNER_TEMP/plans-scan-browser" node tests/plans-scan-browser.e2e.mjs http://127.0.0.1:3114
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend servi le 2 décembre

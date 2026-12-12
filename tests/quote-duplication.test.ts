@@ -17,7 +17,13 @@ const migrations = [
   '20261122120000_p0_b_job_financial_integrity',
 ];
 const duplication = 'supabase/migrations/20261123130000_duplicate_quote.sql';
+const documentSettings = 'supabase/migrations/20261203143000_organization_quote_document_settings.sql';
+const duplicateDocuments = 'supabase/migrations/20261212165529_preserve_duplicate_quote_documents.sql';
 const accessCutover = 'supabase/deferred/20261123140000_p0_b_financial_access_cutover.sql';
+const clientAddress = '12 rue du Client, 34000 Montpellier, France';
+const originalSite = '20 rue du Chantier, 34980 Combaillaux, France';
+const currentSite = '22 rue du Chantier, 34980 Combaillaux, France';
+const excludedOptions = 'Option peinture intérieure, sur devis séparé';
 const firstLine = {
   id: 'ancien-id', signature_id: 'ancienne-signature', cost_line_key: 'new-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   poste: 'Fourniture et pose', description: 'Lot principal', quantity: 3, unit: 'm²', unit_price_ht: 10.335,
@@ -53,16 +59,18 @@ describe('duplication transactionnelle de devis', () => {
     for (const name of migrations) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'));
     await db.query("insert into auth.users(id) values ($1), ($2), ($3)", [owner, otherOwner, member]);
     await db.query("insert into organization_members(organization_id, user_id, role) values ($1, $2, 'member')", [owner, member]);
-    await db.query("insert into projects(id, user_id, title, client_name) values ($1, $2, 'Projet BTP', 'Client test')", [project, owner]);
+    await db.exec(readFileSync(duplication, 'utf8'));
+    await db.exec(readFileSync(documentSettings, 'utf8'));
+    await db.query("insert into projects(id, user_id, title, client_name, client_address) values ($1, $2, 'Projet BTP', 'Client test', $3)", [project, owner, originalSite]);
     for (const [id, scenario] of [[draft, 'standard'], [accepted, 'premium']]) {
       await db.query(`insert into estimates(id, user_id, project_id, estimate_kind, quote_status, scenario_type,
           estimate_number, estimate_date, created_at, categories, total_ht, total_tva, total_ttc, total_amount,
           discount_percent, discount_amount, client_name, validity_days, payment_terms, execution_delay,
-          deposit_required, special_conditions, estimate_data, line_items, model_used)
+          deposit_required, special_conditions, estimate_data, line_items, model_used, client_address, options_not_included)
         values ($1, $2, $3, 'quote', 'draft', $4, 'DEVIS-source', '2024-01-01', '2024-01-01',
           $5::jsonb, 35.51, 6.65, 42.16, 42.16, 5, 2.11, 'Client test', 45,
-          '30 jours', 'Deux semaines', 20, 'Accès à confirmer', '{"signature_id":"ancien"}', '[{"id":"ancien"}]', 'ancien')`,
-      [id, owner, project, scenario, JSON.stringify(categories)]);
+          '30 jours', 'Deux semaines', 20, 'Accès à confirmer', '{"signature_id":"ancien"}', '[{"id":"ancien"}]', 'ancien', $6, $7)`,
+      [id, owner, project, scenario, JSON.stringify(categories), clientAddress, excludedOptions]);
       await db.query(`update quote_cost_items set unit_cost_cents = 925, supplier = 'Négoce test'
         where estimate_id = $1 and line_key = $2`, [id, firstLine.cost_line_key + '-material']);
       // A manual one-off is separate from a generated override.
@@ -70,7 +78,8 @@ describe('duplication transactionnelle de devis', () => {
         values ($1, $2, 'manual-acces', 'equipment', 'Échafaudage', 750, 'manual')`, [owner, id]);
     }
     await db.query("update estimates set quote_status = 'accepted', accepted_at = '2024-01-02' where id = $1", [accepted]);
-    await db.exec(readFileSync(duplication, 'utf8'));
+    await db.query("update projects set client_address = $2 where id = $1", [project, currentSite]);
+    await db.exec(readFileSync(duplicateDocuments, 'utf8'));
     const transitionCopy = randomUUID();
     await asUser(owner, async () => {
       expect((await copy(draft, transitionCopy)).rows).toEqual([{ id: transitionCopy }]);
@@ -99,7 +108,7 @@ describe('duplication transactionnelle de devis', () => {
         expect((await copy(source, id)).rows).toEqual([{ id }]);
         await expect(copy(source, id, 'Autre titre')).rejects.toMatchObject({ code: '23505' });
         const { rows: [result] } = await db.query<{
-          categories: EstimateCategory[]; estimate_number: string; created_at: Date; id: string;
+          categories: EstimateCategory[]; estimate_number: string; created_at: Date; estimate_date: Date; id: string;
         }>('select * from estimates where id = $1', [id]);
         expect(result).toMatchObject({
           id, quote_status: 'draft', is_active: false, quote_title: 'Devis autonome', project_id: project,
@@ -107,11 +116,13 @@ describe('duplication transactionnelle de devis', () => {
           discount_percent: '5', discount_amount: '2.11', deposit_required: '20', validity_days: 45,
           payment_terms: '30 jours', execution_delay: 'Deux semaines', special_conditions: 'Accès à confirmer',
           client_name: 'Client test', estimate_data: {}, line_items: [], accepted_at: null, model_used: null,
-          regenerated_from_id: null,
+          regenerated_from_id: null, client_address: clientAddress, options_not_included: excludedOptions,
+          project_address: status === 'accepted' ? originalSite : currentSite, quote_document_settings_snapshot: null,
         });
         expect(result.estimate_number).toMatch(/^DEVIS-/);
         expect(result.estimate_number).not.toBe('DEVIS-source');
         expect(new Date(result.created_at).getTime()).toBeGreaterThan(Date.parse('2024-01-01'));
+        expect(new Date(result.estimate_date).getTime()).toBeGreaterThan(Date.parse('2024-01-01'));
         expect(result.categories[0]).not.toHaveProperty('id');
         expect(result.categories[0].items[0]).toMatchObject({ poste: firstLine.poste, quantity: 3, unit: 'm²', cost_price: 13.5, tva_percent: 20 });
         expect(result.categories[0].items[0]).not.toHaveProperty('id');
@@ -144,6 +155,59 @@ describe('duplication transactionnelle de devis', () => {
       expect((await db.query('select count(*)::int as count from jobs where source_estimate_id = $1', [id])).rows).toEqual([{ count: 0 }]);
     });
   }
+
+  it('conserve les champs absents et reprend les conditions applicables à la source', async () => {
+    const emptyProject = randomUUID();
+    const originalDraft = randomUUID();
+    const originalAccepted = randomUUID();
+    const copiedDraft = randomUUID();
+    const copiedAccepted = randomUUID();
+    await db.query("insert into projects(id, user_id, title, client_name) values ($1, $2, 'Adresse inconnue', 'Client du projet')", [emptyProject, owner]);
+    for (const id of [originalDraft, originalAccepted]) {
+      await db.query(`insert into estimates(id, user_id, organization_id, project_id, estimate_kind, quote_status,
+        scenario_type, is_active, categories, total_ht, total_tva, total_ttc, total_amount)
+        values ($1, $2, $2, $3, 'quote', 'draft', 'standard', false, $4::jsonb, 35.51, 6.65, 42.16, 42.16)`,
+      [id, owner, emptyProject, JSON.stringify(categories)]);
+    }
+    await db.query("update organizations set quote_payment_terms = 'Paiement historique', quote_special_conditions = 'Condition historique' where id = $1", [owner]);
+    await db.query("update estimates set quote_status = 'accepted' where id = $1", [originalAccepted]);
+    await db.query("update organizations set quote_payment_terms = 'Paiement actuel', quote_special_conditions = 'Condition actuelle' where id = $1", [owner]);
+    await asUser(owner, async () => {
+      for (const [source, id, terms, conditions] of [
+        [originalDraft, copiedDraft, 'Paiement actuel', 'Condition actuelle'],
+        [originalAccepted, copiedAccepted, 'Paiement historique', 'Condition historique'],
+      ]) {
+        expect((await copy(source, id)).rows).toEqual([{ id }]);
+        const { rows } = await db.query(`select client_name, client_address, project_address, options_not_included,
+          quote_document_settings_snapshot, payment_terms, special_conditions from estimates where id = $1`, [id]);
+        expect(rows).toEqual([{
+          client_name: 'Client du projet', client_address: null, project_address: null, options_not_included: null,
+          quote_document_settings_snapshot: null, payment_terms: terms, special_conditions: conditions,
+        }]);
+      }
+    });
+  });
+
+  it('fige l’adresse de la nouvelle copie à sa propre acceptation', async () => {
+    const id = randomUUID();
+    const newAddress = '35 rue du Chantier, 34980 Combaillaux, France';
+    await asUser(owner, async () => {
+      expect((await copy(accepted, id)).rows).toEqual([{ id }]);
+      const { rows } = await db.query("update estimates set project_address = $2 where id = $1 returning project_address", [id, newAddress]);
+      expect(rows).toEqual([{ project_address: newAddress }]);
+    });
+    await db.query("update estimates set quote_status = 'accepted' where id = $1", [id]);
+    const { rows } = await db.query(`select quote_document_settings_snapshot->>'project_address' as address
+      from estimates where id = $1`, [id]);
+    expect(rows).toEqual([{ address: newAddress }]);
+    for (const field of ['client_address', 'project_address', 'options_not_included']) {
+      const change = `update estimates set ${field} = 'Modification interdite' where id = $1 returning id`;
+      await asUser(owner, async () => {
+        expect((await db.query(change, [id])).rows).toEqual([]);
+      });
+      await expect(db.query(change, [id])).rejects.toThrow(/immutable/);
+    }
+  });
 
   it('copie aussi les devis envoyés et refusés', async () => {
     const source = randomUUID();

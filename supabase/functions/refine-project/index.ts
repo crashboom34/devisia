@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
-import { applyAnswers, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
+import { applyAnswers, fallbackQuestions, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
 import { resolveAiRequestId } from '../_shared/ai-usage.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import {
@@ -9,6 +9,11 @@ import {
   type RefinementAiPreferences,
 } from '../_shared/refinement-ai.ts';
 import { toSafeRefinementError } from '../_shared/refinement-error.ts';
+import {
+  listProjectKnowledgeAnswers,
+  mergeProjectKnowledge,
+  type ProjectKnowledgeAnswerProvenance,
+} from '../_shared/project-knowledge-refinement.ts';
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -23,6 +28,19 @@ function response(body: unknown, status = 200, correlationId?: string) {
     status,
     headers: correlationId ? { ...headers, 'X-Correlation-Id': correlationId } : headers,
   });
+}
+
+function withoutSubmittedKnowledge(raw: unknown, answers: unknown): unknown {
+  if (!Array.isArray(raw) || !Array.isArray(answers)) return raw;
+  const explicit = new Set(answers.flatMap((item) =>
+    item && typeof item === 'object' && typeof (item as Record<string, unknown>).id === 'string'
+      ? [(item as Record<string, string>).id]
+      : []
+  ));
+  return raw.filter((item) =>
+    !item || typeof item !== 'object' ||
+    !explicit.has(String((item as Record<string, unknown>).answer_key ?? ''))
+  );
 }
 
 Deno.serve(async (req) => {
@@ -56,6 +74,32 @@ Deno.serve(async (req) => {
     const { data: membership } = await supabase.from('organization_members').select('role')
       .eq('organization_id', project.organization_id).eq('user_id', user.id).maybeSingle();
     if (!membership) return response({ error: 'Projet introuvable' }, 404);
+    let knowledgeRead: { status: 'available' | 'unavailable'; rows: unknown } = {
+      status: 'unavailable', rows: [],
+    };
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    let syncAccess = false;
+    if (anonKey) {
+      const scoped = createClient(url, anonKey, {
+        global: { headers: { Authorization: bearer } },
+      });
+      if (body.syncPlanKnowledge === true) {
+        const { data, error } = await scoped.rpc('get_organization_feature_access', {
+          p_project_id: project.id, p_feature_key: 'plans_refinement',
+        });
+        if (error || data !== true) return response({ error: 'Reprise des plans indisponible.' }, 403);
+        syncAccess = true;
+      }
+      knowledgeRead = await listProjectKnowledgeAnswers(scoped, project.id);
+    }
+    if (body.syncPlanKnowledge !== undefined && (
+      body.syncPlanKnowledge !== true || body.answers !== undefined || body.corrections !== undefined ||
+      !Number.isInteger(body.expectedVersion)
+    )) return response({ error: 'Demande de reprise invalide.' }, 400);
+    if (body.syncPlanKnowledge === true && (!syncAccess || knowledgeRead.status !== 'available')) {
+      return response({ error: 'Reprise des plans indisponible.' }, 403);
+    }
+    const authoritativeKnowledge = knowledgeRead.status === 'available' ? knowledgeRead.rows : null;
     const { data: stored, error: readError } = await supabase.from('project_refinements').select('*')
       .eq('project_id', project.id).eq('user_id', user.id).maybeSingle();
     if (readError) throw readError;
@@ -71,12 +115,35 @@ Deno.serve(async (req) => {
       state.facts = [...state.facts.filter((fact) => fact.key !== 'project.description'),
         { key: 'project.description', value: project.description || '', status: 'KNOWN', scope: 'BASE', source: 'brief', revision: state.version + 1 }];
     }
+    if (body.syncPlanKnowledge === true) {
+      if (!state.questions.length) state.questions = fallbackQuestions(project.description || '', state.questions);
+      const merged = mergeProjectKnowledge(state, authoritativeKnowledge);
+      const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
+        p_project_id: project.id, p_user_id: user.id, p_expected_version: stored?.version ?? 0,
+        p_status: merged.state.status === 'DISCOVERY' ? 'REFINEMENT' : merged.state.status,
+        p_facts: merged.state.facts, p_questions: merged.state.questions,
+      });
+      if (saveError) {
+        if (saveError.message.includes('REFINEMENT_CONFLICT')) return response({ error: 'Le dossier a changé. Actualisez-le.' }, 409);
+        throw saveError;
+      }
+      return response({
+        refinement: saved, questionSource: 'rules',
+        knowledge: { status: knowledgeRead.status, applied: merged.applied, ignored: merged.ignored },
+      });
+    }
     if (body.corrections !== undefined) {
       if (!Number.isInteger(body.expectedVersion) || body.answers !== undefined) {
         return response({ error: 'Correction invalide. Actualisez le dossier.' }, 400);
       }
       if (!stored) return response({ error: 'Démarrez l’analyse avant de corriger une réponse.' }, 400);
       state = reviseAnswers(state, body.corrections as AnswerInput[]);
+      const correctedVersion = state.version;
+      const knowledgeMerge = mergeProjectKnowledge(
+        { ...state, version: stored.version },
+        authoritativeKnowledge,
+      );
+      state = { ...knowledgeMerge.state, version: correctedVersion };
       const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
         p_project_id: project.id, p_user_id: user.id, p_expected_version: stored.version,
         p_status: state.status,
@@ -86,8 +153,28 @@ Deno.serve(async (req) => {
         if (saveError.message.includes('REFINEMENT_CONFLICT')) return response({ error: 'Le dossier a changé. Actualisez-le.' }, 409);
         throw saveError;
       }
-      return response({ refinement: saved, questionSource: 'existing' });
+      return response({
+        refinement: saved,
+        questionSource: 'existing',
+        knowledge: {
+          status: knowledgeRead.status,
+          applied: knowledgeMerge.applied,
+          ignored: knowledgeMerge.ignored,
+        },
+      });
     }
+    const firstKnowledgeMerge = mergeProjectKnowledge(
+      state,
+      withoutSubmittedKnowledge(authoritativeKnowledge, body.answers),
+    );
+    state = firstKnowledgeMerge.state;
+    if (body.answers !== undefined) {
+      if (!stored) return response({ error: 'Démarrez l’analyse avant de répondre.' }, 400);
+      state = applyAnswers(state, body.answers as AnswerInput[]);
+    }
+    const knowledgeApplied = new Map<string, ProjectKnowledgeAnswerProvenance>(
+      firstKnowledgeMerge.applied.map((item) => [item.answerKey, item]),
+    );
     let requestId: string;
     try {
       requestId = resolveAiRequestId(body.requestId || req.headers.get('Idempotency-Key'));
@@ -109,10 +196,6 @@ Deno.serve(async (req) => {
       { executeRequest: executeAiRequest },
     );
 
-    if (body.answers !== undefined) {
-      if (!stored) return response({ error: 'Démarrez l’analyse avant de répondre.' }, 400);
-      state = applyAnswers(state, body.answers as AnswerInput[]);
-    }
     const open = state.questions.filter((q) => q.status === 'OPEN');
     let source: 'assistant' | 'rules' | 'existing' = 'existing';
     if (!open.length) {
@@ -128,6 +211,9 @@ Deno.serve(async (req) => {
       state.questions = [...state.questions, ...generated.questions];
       source = generated.source;
     }
+    const finalKnowledgeMerge = mergeProjectKnowledge(state, authoritativeKnowledge);
+    state = finalKnowledgeMerge.state;
+    for (const item of finalKnowledgeMerge.applied) knowledgeApplied.set(item.answerKey, item);
 
     const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
       p_project_id: project.id, p_user_id: user.id, p_expected_version: stored?.version ?? 0,
@@ -138,7 +224,16 @@ Deno.serve(async (req) => {
       if (saveError.message.includes('REFINEMENT_CONFLICT')) return response({ error: 'Le dossier a changé. Actualisez-le.' }, 409);
       throw saveError;
     }
-    return response({ refinement: saved, questionSource: source, complexity });
+    return response({
+      refinement: saved,
+      questionSource: source,
+      complexity,
+      knowledge: {
+        status: knowledgeRead.status,
+        applied: [...knowledgeApplied.values()],
+        ignored: firstKnowledgeMerge.ignored,
+      },
+    });
   } catch (error) {
     const safe = toSafeRefinementError(error);
     const rawCode = typeof error === 'object' && error && 'code' in error ? String(error.code || '') : '';

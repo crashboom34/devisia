@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FileText, ArrowLeft, Shield, Database, TrendingUp, Users, Eye, Sparkles } from 'lucide-react';
+import { FileText, ArrowLeft, Shield, Database, TrendingUp, Users, Eye, Sparkles, KeyRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import AdminPlanPreview from '@/components/AdminPlanPreview';
@@ -142,6 +142,19 @@ export default function AdminDashboard() {
               </div>
             </div>
             <Button asChild className="shrink-0"><Link href="/admin/ai">Ouvrir le centre IA</Link></Button>
+          </CardContent>
+        </Card>}
+
+        {adminRole === 'super_admin' && <Card className="mb-8">
+          <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-primary/10 p-3 text-primary"><KeyRound className="h-6 w-6" aria-hidden="true" /></div>
+              <div>
+                <h2 className="text-xl font-semibold">Accès bêta</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Gérez les modes d’ouverture et les droits des entreprises pilotes.</p>
+              </div>
+            </div>
+            <Button asChild className="shrink-0"><Link href="/admin/beta">Gérer les accès bêta</Link></Button>
           </CardContent>
         </Card>}
 

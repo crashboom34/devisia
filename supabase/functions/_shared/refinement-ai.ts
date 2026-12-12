@@ -64,7 +64,9 @@ export async function generateRefinementQuestions(
     responseFormat: QUESTION_SCHEMA,
     input: JSON.stringify({
       project: { title: project.title, description: project.description },
-      answers: state.facts,
+      answers: state.facts.map(({ key, value, status, scope, source }) => ({
+        key, value, status, scope, source,
+      })),
       history: previous.map((question) => ({
         id: question.id,
         text: question.text,
