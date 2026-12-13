@@ -87,10 +87,14 @@ jobs:
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!
           trap 'kill "$next_pid" 2>/dev/null || true; docker stop "$pg_id" >/dev/null || true' EXIT
-          if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 120 --fail --silent --output /dev/null http://127.0.0.1:3114/admin; then
-            cat "$next_log"
-            exit 1
-          fi
+          # Compile all three Next dev routes before opening concurrent admin and client sessions.
+          # A first compilation during the flow can trigger Fast Refresh in the other tab.
+          for route in /admin /admin/beta /pricing; do
+            if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 120 --fail --silent --show-error --output /dev/null "http://127.0.0.1:3114$route"; then
+              cat "$next_log"
+              exit 1
+            fi
+          done
           node tests/beta-access-admin.e2e.mjs http://127.0.0.1:3114
           PLAN_SCAN_BROWSER_EVIDENCE="$RUNNER_TEMP/plans-scan-browser" node tests/plans-scan-browser.e2e.mjs http://127.0.0.1:3114
       - run: npm audit --audit-level=high
