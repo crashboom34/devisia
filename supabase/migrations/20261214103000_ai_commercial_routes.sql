@@ -1,6 +1,13 @@
 -- Protect the approved V1.3.7 routing without seeding, deactivating or rewriting any row.
 -- Both isolated and production inventories have no Business/Sol grant. A changed
 -- baseline (including a newly approved exception) must be reviewed, never overwritten.
+-- One statement on every runner. In particular, a bare LOCK TABLE outside a
+-- block raises 25P01 with the hosted CLI. Do not rely on an outer transaction.
+do $install_routes$
+begin
+lock table public.subscription_tiers,public.subscription_tier_ai_models,public.plan_ai_policies,public.ai_models
+  in share row exclusive mode;
+
 create function private.workspace_ai_model_matches(p_tier text,p_model uuid)
 returns boolean language sql stable set search_path='' as $$
   select exists(
@@ -11,11 +18,7 @@ returns boolean language sql stable set search_path='' as $$
 $$;
 revoke all on function private.workspace_ai_model_matches(text,uuid) from public,anon,authenticated,service_role;
 
--- Lock only the configuration during the baseline check and trigger installation.
-lock table public.subscription_tiers,public.subscription_tier_ai_models,public.plan_ai_policies,public.ai_models
-  in share row exclusive mode;
-do $$
-begin
+-- Hold the configuration lock through the baseline check and trigger installation.
   if (select count(*) from public.subscription_tiers where name in ('starter','business','pro'))<>3
     or exists (
       select from public.subscription_tiers t where t.name in ('starter','business','pro') and (
@@ -31,7 +34,6 @@ begin
     ) then
     raise exception 'Commercial model baseline changed, review before applying' using errcode='23514';
   end if;
-end $$;
 
 -- Runs under a fixed search path so the inspection never needs additional client grants.
 create function private.guard_workspace_ai_route()
@@ -89,3 +91,5 @@ create trigger guard_workspace_ai_reservations before insert
 -- The audited atomic admin_update_tier_ai_entitlements is the only browser write path for this list.
 revoke insert,update,delete on public.subscription_tier_ai_models from public,anon,authenticated;
 revoke execute on function public.set_subscription_tier_model(uuid,uuid) from public,anon,authenticated,service_role;
+end
+$install_routes$;

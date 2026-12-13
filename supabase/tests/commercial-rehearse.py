@@ -135,7 +135,9 @@ def rehearse_workspace(pg, database, sources):
     for version in WORKSPACE_VERSIONS:
         source = sources[version]
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        pg.run(workspace, sql='begin;\n' + source.read_text(encoding='utf-8') + '\ncommit;')
+        # Exercise the actual migration bytes without supplying transaction
+        # boundaries that the hosted CLI does not guarantee (SQLSTATE 25P01).
+        pg.run(workspace, path=source)
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f'Migration {version} changed during qualification')
         print(f'Applied {version} SHA-256 {digest}', flush=True)
