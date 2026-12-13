@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## 13 décembre 2026 · Simulation V1.4
+
+Les panneaux administratifs partagent un registre descriptif des six opérations et un calcul de référence en micro-USD. Aucune entrée commerciale ou fournisseur n’est activée. La branche ne crée ni route de génération, ni migration. Le HTML autonome utilise trois pièces fictives et une géométrie commune aux dessins. L’aperçu change sans coût. Seul l’enregistrement d’une variante affecte le compteur fictif de l’onglet. La politique de sécurité du fichier interdit les connexions réseau. Le [contrat du prototype](docs/operations/DEVISIA_V14_VISION.md) précise les limites de fidélité et les préalables à l’usage de dossiers réels.
+
 ## 13 décembre 2026 · Base V1.3.7
 
 L’arbre déployé est la référence fonctionnelle. Le candidat descend de #36, elle-même issue de #34 et du main vérifié. Chaque comparaison s’effectue contre la tête qui la précède. Conserver les trois arbres et les deux registres sans réécriture.

@@ -67,6 +67,7 @@ jobs:
           node "$PLAYWRIGHT_PATH/cli.js" install --with-deps chromium
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
           node tests/ai-control-center.e2e.mjs
+          node tests/vision.e2e.mjs
           npx --no-install next start -H 127.0.0.1 -p 3113 > "$RUNNER_TEMP/plans-next.log" 2>&1 &
           next_pid=$!
           trap 'kill "$next_pid" 2>/dev/null || true' EXIT

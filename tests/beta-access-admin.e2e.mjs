@@ -197,6 +197,14 @@ async function checkSuperAdmin(browser, width) {
     await page.getByRole('link', { name: /Ouvrir le centre commercial/i }).click();
     await expect(page.getByRole('heading', { name: 'Centre commercial', level: 1 })).toBeVisible();
     await expect(page.getByText('Répartition par offre')).toBeVisible();
+    const vision = page.locator('details').filter({ hasText: 'Devisia Vision' });
+    await vision.locator('summary').click();
+    await expect(vision.getByText('Conditions avant toute ouverture')).toBeVisible();
+    await expect(vision.getByText('Historique et sources', { exact: true })).toBeVisible();
+    await expect(vision.locator('input,select,button,a')).toHaveCount(0);
+    await capture(page, 'vision-fermee', width);
+    await vision.locator('summary').click();
+    assert.equal(writes.length, 0);
     controls.listFailure = true;
     await button('Actualiser').click();
     await expect(page.getByText(/Impossible de charger le centre commercial/)).toBeVisible();

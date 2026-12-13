@@ -1,5 +1,14 @@
 # Plan de travail
 
+## Branche Vision V1.4
+
+1. Partir de la tête qualifiée de #37 et préserver son environnement. Construire le [dossier fictif et les projections](docs/operations/DEVISIA_V14_VISION.md) en dehors des routes de production.
+2. Relier les opérations aux deux centres existants. Éprouver le budget simulé, l’absence d’envoi et les refus réels sur PostgreSQL local.
+3. Examiner les vues, le clavier, les petits écrans et la cohérence des sources. Publier la branche et contrôler sa CI, sans remplacer le Worker de qualification.
+4. Réserver tout essai sur pièces réelles, fournisseur, tarification, accès client ou intégration BIM à des décisions ultérieures. Une ouverture nécessitera une validation serveur propre à chaque opération.
+
+## Séquence V1.3.8
+
 1. Vérifier les deux bases et le Worker. Contrôler les dépendances Git, la sauvegarde, le rapprochement IA et les gardes de déploiement.
 2. Capturer les vues avant changement sur comptes synthétiques. Construire les parcours quotidiens et les deux espaces d’administration sur les composants existants. Préserver les contrôles côté serveur et les URL.
 3. Intégrer le catalogue IA et le scanner sur des périmètres séparés. Répéter les éventuelles migrations additives avant l’isolat. Aucun changement de production.

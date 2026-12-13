@@ -13,6 +13,7 @@ import CommercialMatrix from './CommercialMatrix';
 import CommercialOrganizations from './CommercialOrganizations';
 import CommercialOverview from './CommercialOverview';
 import { Notice, PeriodSummary } from './CommercialControls';
+import VisionReadiness from './VisionReadiness';
 import {
   applyCommercialChange,
   campaignActionLabels,
@@ -171,6 +172,7 @@ export default function BetaAccessPanel() {
           onClick={() => { setMessage(''); setReviewError(''); void refresh(); }}
         ><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</Button>
       </div>
+      <VisionReadiness center="commercial" />
       {message && <Notice>{message}</Notice>}
       {loadError && <Notice error>Impossible de charger le centre commercial. Actualisez pour réessayer.</Notice>}
       {loading && <p role="status" className="text-sm text-muted-foreground">Chargement du centre commercial…</p>}

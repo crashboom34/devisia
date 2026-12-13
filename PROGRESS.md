@@ -1,5 +1,13 @@
 # Avancement et preuves
 
+## 13 décembre 2026 · Vision V1.4 et référence de qualification
+
+- La base `a60a02d7f32a6b47039642ce3d242a18ae0f91ef` de la [PR #37](https://github.com/crashboom34/devisia/pull/37) a passé la [CI 49163972593](https://github.com/crashboom34/devisia/actions/runs/49163972593). Le Worker de qualification `ce37aa4e-c2e3-4360-88eb-844c5e879760` reçoit 100 % du trafic de cet isolat. L’empreinte des trois contrôles de paquet est `669ab101cc08b76d3b61a44f24ae84baf8e6d5ed38249c618051caa32ebc4e74`.
+- Sur cette base, 80 contrôles en neuf parcours navigateur, 12 paires de captures et 19 vues complémentaires ont été vérifiés. Les 492 réponses ont été rapprochées des traces du même Worker. CPU p95 de 1 ms et maximum de 5 ms, délai HTTP p95 de 431 ms. Les limites de la campagne sont indiquées dans le reçu opérateur.
+- Trois travaux réels sur la file de qualification ont abouti en une prise chacun. Deux PDF synthétiques ont été validés avec la bonne empreinte, dont un après arrêt. Le témoin antivirus a été rejeté et purgé. Actualisation des signatures et reprise constatées. Relais initial rétabli à l’identique, arrêté localement et sans tâche créée. Les trois outils du pilote sont de nouveau fermés. Base de qualification à 70 migrations, production à 64.
+- V1.4 sur branche distincte. Les 17 tests ciblés et les 136 contrôles PostgreSQL locaux, dont neuf pour Vision, passent. Après des erreurs de capture GPU reproduites à 390 px, les plantes ont été redessinées avec des tracés simples. Deux parcours hors ligne de 16 vues sur le même fichier ont réussi sans requête externe ni erreur. Une revue indépendante a vérifié la séparation du simulateur, les droits et les pièces de référence.
+- La CI de #37 ne vaut que pour la V1.3.8. Pour la V1.4, consulter le contrôle de la tête de branche et le reçu distinct. Aucune recette sur photo ou plan métier, aucun envoi à un fournisseur et aucune mise en production.
+
 ## 13 décembre 2026 · État initial
 
 - Candidat `codex/v138-atelier` créé sur `085bbd74a85c986c6ee833dc80c4c8614694d46d`. La mise à jour locale de la bascule est reprise dans le handoff. Le checkout initial est préservé.

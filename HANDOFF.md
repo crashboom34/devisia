@@ -2,6 +2,12 @@
 
 Mis à jour le **13 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.4 · Branche de démonstration isolée
+
+Cette branche `codex/v14-vision` dérive de `a60a02d7f32a6b47039642ce3d242a18ae0f91ef`, candidat V1.3.8 qualifié sur l’isolat. Le [prototype Vision](docs/operations/DEVISIA_V14_VISION.md) est autonome, sur dossier fictif. Exécuter `npm run vision:build` puis ouvrir le fichier indiqué. L’historique vit jusqu’au rechargement. Les panneaux de préparation des deux centres n’accordent aucun accès. La branche ne doit pas remplacer l’isolat de #37. Les essais cloud, décisions de droits, pièces réelles et dépenses sont hors périmètre.
+
+Pour la reprise, lire [PROGRESS.md](PROGRESS.md) et le reçu de CI propre à cette branche. Les contrôles détaillés du Worker et de la file concernent le SHA de base uniquement. Au terme de cette recette, aucune migration n’est à rejouer, le relais d’origine a retrouvé ses trois fichiers et les droits des outils de test sont fermés.
+
 ## V1.3.8 · Candidat sur isolat
 
 Branche `codex/v138-atelier` issue du SHA V1.3.7 réellement servi. La qualification concerne uniquement le Worker et la base dédiés. Reprendre par les [critères](GOALS.md), l’[avancement](PROGRESS.md), le [plan](PLANS.md) et les [décisions](DECISIONS.md). Aucun changement de production, de main, de tarifs ou de droits réels. Garder les fournisseurs IA fermés dans l’isolat.

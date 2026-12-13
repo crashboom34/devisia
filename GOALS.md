@@ -1,5 +1,11 @@
 # Première mission persistante · V1.3.8
 
+## Objectif distinct de la branche V1.4
+
+Permettre à un artisan de comparer des finitions depuis trois pièces fictives, sans compte ni communication extérieure. Livrer un HTML autonome sur `codex/v14-vision`, deux vues cohérentes, la provenance des variantes, un contrôle de plafond local et un aperçu fermé dans chaque centre. Exiger une recette navigateur hors ligne, l’épreuve des refus PostgreSQL, une revue indépendante et la CI du SHA exact. [Périmètre et critères](docs/operations/DEVISIA_V14_VISION.md). Les critères ci-dessous concernent la base V1.3.8.
+
+## Mission de référence
+
 Objectif du 13 décembre 2026 — qualifier sur l’isolat une évolution de la V1.3.7 qui raccourcit les tâches de l’artisan et sécurise l’exploitation. Le [cahier maître](docs/product/DEVISIA_CAHIER_DES_CHARGES_MAITRE.md) demeure la référence métier. [Plan](PLANS.md) · [Preuves](PROGRESS.md) · [Décisions](DECISIONS.md) · [Reprise](HANDOFF.md).
 
 ## Critères de sortie

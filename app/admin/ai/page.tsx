@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PlanAnalysisEntitlements } from '@/components/PlanAnalysisEntitlements';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
+import VisionReadiness from '@/components/admin/VisionReadiness';
 import {
   Activity,
   AlertTriangle,
@@ -1043,6 +1044,7 @@ export default function AiControlCenterPage() {
 
           <TabsContent id="modeles" value="models" className="scroll-mt-32 space-y-4">
             <SectionHeading title="Catalogue des modèles" description="Le modèle par défaut de chaque offre est lu dans sa configuration enregistrée. La disponibilité du fournisseur est contrôlée séparément." />
+            <VisionReadiness center="ai" />
             <div className="grid gap-3 sm:grid-cols-3" aria-label="Modèles par défaut">
               {['starter', 'business', 'pro'].map((name) => {
                 const tier = tiers.find((item) => item.name === name);

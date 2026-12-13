@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { mkdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -6,6 +7,8 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const playwrightRoot = process.env.PLAYWRIGHT_PATH;
 const browserExecutable = process.env.PLAYWRIGHT_CHROMIUM_PATH;
+const visionEvidence = process.env.VISION_ADMIN_EVIDENCE;
+if (visionEvidence) await mkdir(visionEvidence, { recursive: false });
 
 if (!playwrightRoot || !browserExecutable) {
   throw new Error('PLAYWRIGHT_PATH and PLAYWRIGHT_CHROMIUM_PATH are required.');
@@ -222,6 +225,9 @@ const mockApi = http.createServer((request, response) => {
     return json(response, 200, rows, { 'content-range': `${start}-${start + rows.length - 1}/${all.length}` });
   }
 
+  if (url.pathname === '/rest/v1/rpc/list_commercial_access_admin') {
+    return json(response, 403, { code: '42501', message: 'Simulated commercial access unavailable' });
+  }
   // The legacy /admin landing page performs additional safe, read-only requests.
   if (url.pathname.startsWith('/rest/v1/')) return json(response, 200, []);
   return json(response, 404, { message: `Unhandled mock path: ${url.pathname}` });
@@ -287,6 +293,13 @@ async function waitForUsagePagination() {
 let browser;
 try {
   await waitForApp();
+  // Compile the actual development routes before measuring browser behavior.
+  // Keep the normal Playwright navigation timeouts once compilation has ended.
+  for (const route of ['/admin', '/admin/ai', '/admin/beta']) {
+    const response = await fetch(appOrigin + route, { redirect: 'error', signal: AbortSignal.timeout(180_000) });
+    assert(response.ok, 'Cannot prepare local fixture ' + route + ' (' + response.status + ').');
+    await response.arrayBuffer();
+  }
   browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
 
   const superContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -328,6 +341,22 @@ try {
   const metadataLabels = superPage.getByText('Source des métadonnées', { exact: true });
   await metadataLabels.first().waitFor();
   assert(await metadataLabels.count() === 3, 'Only the three commercial references should be shown initially.');
+  const preview = superPage.locator('details').filter({ hasText: 'Devisia Vision' });
+  await preview.locator('summary').click();
+  await preview.getByText('Ambiance intérieure', { exact: true }).waitFor();
+  assert(await preview.getByRole('button').count() === 0, 'Vision cannot expose an activation control.');
+  const count = preview.getByLabel('Images comparées');
+  await count.selectOption('4');
+  assert(await preview.getByText(/0,158032/).count() === 2, 'The two OpenAI samples must price four requests.');
+  assert(await preview.getByText(/0,146616/).count() === 1, 'The Google sample must price four requests.');
+  const omitDevIndicator = 'nextjs-portal { visibility: hidden !important }';
+  if (visionEvidence) {
+    await superPage.setViewportSize({ width: 1440, height: 1480 });
+    await superPage.evaluate(() => window.scrollTo(0, 0));
+    await preview.screenshot({ path: path.join(visionEvidence, 'ia-1440.png'), style: omitDevIndicator });
+    await superPage.setViewportSize({ width: 1440, height: 900 });
+  }
+  await preview.locator('summary').click();
   await superPage.getByRole('combobox', { name: 'Catégorie du catalogue' }).click();
   await superPage.getByRole('option', { name: 'Modèles opérationnels', exact: true }).click();
   assert(await metadataLabels.count() === 4, 'The operational filter should include all operational models.');
@@ -344,6 +373,13 @@ try {
   await superPage.getByText('Budget global mensuel', { exact: true }).waitFor();
   await superPage.getByText('Réservations expirées à examiner', { exact: true }).waitFor();
   await superPage.getByLabel('Preuve vérifiable').waitFor();
+  await superPage.goto(appOrigin + '/admin/beta', { waitUntil: 'domcontentloaded' });
+  await superPage.getByText(/Impossible de charger le centre commercial/).waitFor();
+  const locked = superPage.locator('details').filter({ hasText: 'Devisia Vision' });
+  await locked.locator('summary').click();
+  await locked.getByText('Conditions avant toute ouverture').waitFor();
+  assert(await locked.locator('input,button,select,a').count() === 0, 'No Vision action on commercial RPC failure.');
+  if (visionEvidence) await locked.screenshot({ path: path.join(visionEvidence, 'commercial-1440.png'), style: omitDevIndicator });
   assert(pageErrors.length === 0, `Browser page errors: ${pageErrors.join('; ')}`);
   await superContext.close();
 
@@ -354,6 +390,13 @@ try {
   const mobilePage = await mobileContext.newPage();
   await mobilePage.goto(`${appOrigin}/admin/ai`, { waitUntil: 'domcontentloaded' });
   await mobilePage.getByRole('heading', { name: 'Intelligence artificielle', exact: true }).waitFor({ timeout: 180_000 });
+  await mobilePage.getByRole('tab', { name: 'Modèles' }).click();
+  await mobilePage.locator('details').filter({ hasText: 'Devisia Vision' }).locator('summary').click();
+  await mobilePage.getByLabel('Images comparées').waitFor();
+  const height = await mobilePage.getByLabel('Images comparées').evaluate(node => node.getBoundingClientRect().height);
+  assert(height >= 44, 'The mobile select must have a 44px touch target.');
+  if (visionEvidence) await mobilePage.locator('details[open]').filter({ hasText: 'Devisia Vision' })
+    .screenshot({ path: path.join(visionEvidence, 'ia-mobile.png'), style: omitDevIndicator });
   const overflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert(overflow <= 1, `Mobile document overflows horizontally by ${overflow}px.`);
   await mobileContext.close();
@@ -367,6 +410,7 @@ try {
   await adminPage.waitForURL(`${appOrigin}/admin`, { timeout: 60_000 });
   await adminPage.getByRole('heading', { name: 'Dashboard Administrateur', exact: true }).waitFor({ timeout: 60_000 });
   assert(await adminPage.getByRole('link', { name: 'Ouvrir le centre IA' }).count() === 0, 'Non-super admin can see the AI Control Center entry.');
+  assert(await adminPage.getByText('Devisia Vision', { exact: true }).count() === 0, 'Unexpected Vision preview.');
   await adminContext.close();
 
   console.log(JSON.stringify({
