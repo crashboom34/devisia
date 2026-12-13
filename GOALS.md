@@ -1,0 +1,14 @@
+# Première mission persistante · V1.3.8
+
+Objectif du 13 décembre 2026 — qualifier sur l’isolat une évolution de la V1.3.7 qui raccourcit les tâches de l’artisan et sécurise l’exploitation. Le [cahier maître](docs/product/DEVISIA_CAHIER_DES_CHARGES_MAITRE.md) demeure la référence métier. [Plan](PLANS.md) · [Preuves](PROGRESS.md) · [Décisions](DECISIONS.md) · [Reprise](HANDOFF.md).
+
+## Critères de sortie
+
+- **0 · Référence.** Rattacher la version servie à son arbre Git, ses migrations et sa CI. Simuler les intégrations #34 puis #36, vérifier les déclencheurs et empêcher une publication automatique. Vérifier la copie locale chiffrée, les preuves de restauration et les réservations anciennes sans lever une incertitude par défaut.
+- **1 · Parcours.** Depuis le tableau de bord, créer ou reprendre un devis et ouvrir les tâches chantier. Rechercher, filtrer, épingler, personnaliser. Distinguer les statuts, montants acceptés, facturation et paiements. Retrouver les commandes commerciales et IA par espace, sur ordinateur, tablette et mobile. Prouver les états vides, chargement, erreur, refus et la compatibilité des URL. Captures comparables et parcours Playwright.
+- **2 · IA.** Identifier Luna, Terra et Sol par offre. Inventorier les références des six anciens modèles. Préparer l’archivage réversible et son verrou de synchronisation. Conserver historiques, plafonds, réservations, politiques et fournisseurs. Vérifier les droits du rapprochement sur données synthétiques.
+- **3 · Scanner.** Qualifier sur l’isolat le démarrage, la supervision, la mise à jour des signatures avec arrêt propre, la reprise, l’alerte et l’état visible. Un incident ne doit jamais valider un document. Aucune installation permanente.
+- **Livraison.** Revue indépendante, contrôles locaux, CI exacte, artefact et navigateur sur la qualification, mesures CPU par route, repli documenté. Un résultat manquant reste ouvert.
+- **Suite.** Planifier V1.5 à V2.0. Préparer V1.4 sur branche distincte, uniquement avec données et fournisseur synthétiques, sans accès commercial ni sortie distante.
+
+Budget additionnel nul. Garder hors de cette mission toute fusion dans main, écriture de production, transmission de données métier, modification des droits réels, factorisation de la récupération privée, action Stripe, fournisseur IA réel, phase financière 2 et remise en service de llm-proxy.
