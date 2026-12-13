@@ -1,7 +1,7 @@
 name: Qualification Devizia
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/v13-plans-metres]
   push:
     branches: [main]
   workflow_dispatch:
@@ -40,7 +40,7 @@ jobs:
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
       - run: python3 -m unittest discover -s tests/plans -p test_scan_queue_worker.py
       - run: python3 -m unittest discover -s scripts/plans -p test_clamd_scanner.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,analyze-plan-visual,validate-plan-upload,process-plan-scan-job,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate}/index.ts
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,analyze-plan-page,analyze-plan-visual,validate-plan-upload,process-plan-scan-job,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate,finalize-estimate}/index.ts
       - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env --allow-read=public/plans-corpus supabase/functions/_tests/
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"
@@ -64,7 +64,7 @@ jobs:
           DEVIZIA_TAKEOFF_PREVIEW_URL=http://127.0.0.1:3113 DEVIZIA_TAKEOFF_EVIDENCE_DIR="$RUNNER_TEMP/plans-parcours" node tests/plans-takeoff-preview.e2e.mjs
           PLANS_CI_BLOCK_STATIC_FONTS=true node tests/plans-dossier-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/plans-dossier"
           PLANS_CI_BLOCK_STATIC_FONTS=true node tests/project-knowledge-preview.e2e.mjs http://127.0.0.1:3113/demo/plans "$RUNNER_TEMP/project-knowledge"
-      - name: Recette Chromium de la bêta et de la quarantaine
+      - name: Recette commerciale PostgreSQL, Chromium et quarantaine
         env:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_isolated_beta_fixture
           NEXT_PUBLIC_PLANS_METRES_ENABLED: "true"
@@ -72,10 +72,21 @@ jobs:
           # Supabase loopback fixtures are accepted only in development.
           export PLAYWRIGHT_PATH="$RUNNER_TEMP/qa-browser/node_modules/playwright"
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -p "require(process.env.PLAYWRIGHT_PATH).chromium.executablePath()")"
+          # Base éphémère, sans accès à Supabase. Mot de passe propre à ce job.
+          export PGPASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$PGPASSWORD"
+          export POSTGRES_PASSWORD="$PGPASSWORD"
+          pg_id="$(docker run --rm -d --network host -e POSTGRES_PASSWORD postgres:17 -c listen_addresses=127.0.0.1 -p 55457)"
+          trap 'docker stop "$pg_id" >/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            pg_isready -h 127.0.0.1 -p 55457 -U postgres && break
+            sleep 1
+          done
+          python3 supabase/tests/commercial-rehearse.py --port 55457 --user postgres --with-browser
           next_log="$RUNNER_TEMP/beta-next.log"
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!
-          trap 'kill "$next_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$next_pid" 2>/dev/null || true; docker stop "$pg_id" >/dev/null || true' EXIT
           if ! curl --retry 30 --retry-delay 1 --retry-connrefused --max-time 120 --fail --silent --output /dev/null http://127.0.0.1:3114/admin; then
             cat "$next_log"
             exit 1

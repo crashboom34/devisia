@@ -50,6 +50,16 @@ class MigrationGuardTests(unittest.TestCase):
         for version in quote_documents.versions[48:]:
             self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
 
+    def test_commercial_candidate_adds_only_two_versions_to_production_61(self):
+        base = load_profile(PROFILES, "candidate_plans_v1_3_6_quote_documents")
+        new = load_profile(PROFILES, "candidate_commercial_v1_3_7")
+        self.assertEqual(len(new.versions), 63)
+        self.assertEqual(new.versions, (*base.versions, "20261213130000", "20261213131000"))
+        self.assertIn("20261123140000", new.forbidden_versions)
+        self.assertNotIn("20261212171405", new.versions)
+        for version in new.versions[-2:]:
+            self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

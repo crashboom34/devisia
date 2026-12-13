@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
       if (template) templateData = template;
     }
 
-    const monthlySlot = await enforceMonthlyEstimateLimit(supabase, user.id, logicalRequestId);
+    const monthlySlot = await enforceMonthlyEstimateLimit(supabase, user.id, project.organization_id, logicalRequestId);
     monthlySlotRequestId = logicalRequestId;
     monthlySlotLeaseToken = monthlySlot.leaseToken;
 

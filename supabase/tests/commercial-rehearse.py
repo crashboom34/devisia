@@ -1,0 +1,159 @@
+"""Run the commercial SQL qualification on a disposable local PostgreSQL 17 cluster."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+TESTS = Path(__file__).resolve().parent
+REPO = TESTS.parents[1]
+MIGRATIONS = TESTS.parent / 'migrations'
+HISTORICAL_GAPS = ['20251024111843', '20251025091431']
+BASE_REPLACEMENT = ['20260207110130', '20260207110206']
+CANDIDATE_VERSIONS = ['20261213130000', '20261213131000']
+EXCLUDED = ['20261123140000', '20261212171405']
+SUPER_ADMIN_FIXTURE = """
+alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
+revoke all on function public.fixture_old_is_super_admin(uuid) from public;
+grant execute on function public.fixture_old_is_super_admin(uuid) to authenticated, service_role;
+create function public.is_super_admin() returns boolean language sql stable security definer
+set search_path = public, pg_temp as $$
+  select exists(select from public.admin_users where user_id=auth.uid() and role='super_admin');
+$$;
+"""
+
+
+class PostgreSQL:
+    def __init__(self, psql, port, user):
+        self.args = [psql, '-X', '-qAt', '-h', '127.0.0.1', '-p', str(port), '-U', user,
+                     '-v', 'ON_ERROR_STOP=1', '-w']
+        self.environment = {**os.environ, 'PGCLIENTENCODING': 'UTF8', 'PGSSLMODE': 'disable'}
+
+    def run(self, database, *, sql=None, path=None, capture=False, application='commercial-rehearsal', check=True):
+        args = [*self.args, '-d', database, '-f', str(path) if path else '-']
+        return subprocess.run(args, input=sql, encoding='utf-8', check=check,
+                              capture_output=capture, timeout=90,
+                              env={**self.environment, 'PGAPPNAME': application})
+
+    def clone(self, database, source):
+        self.run('postgres', sql=f'create database {database} template {source};')
+
+
+def historical_sql(version, source):
+    sql = source.read_text(encoding='utf-8')
+    # The replacement early schema already contains some historical policies.
+    sql = re.sub(r'(CREATE\s+POLICY\s+("[^"]+")\s+ON\s+([\w.]+))',
+                 r'DROP POLICY IF EXISTS \2 ON \3;\n\1', sql, flags=re.IGNORECASE)
+    if version == '20251107112820':
+        sql = ('drop function if exists public.set_active_estimate(uuid,uuid);\n'
+               'drop function if exists public.get_estimate_history(uuid);\n' + sql)
+    if version == '20251130134622':
+        sql = 'update public.subscription_tiers set tier_level=null;\n' + sql
+    return sql
+
+
+def apply_baseline(pg, database, sources):
+    profiles = json.loads((REPO / 'scripts/backup/migration_profiles.json').read_text(encoding='utf-8'))['profiles']
+    versions = profiles['candidate_plans_v1_3_6_quote_documents']['versions']
+    if (len(versions) != 61 or set(versions) & set(EXCLUDED)
+            or [version for version in versions if version not in sources] != HISTORICAL_GAPS):
+        raise RuntimeError('Unexpected V1.3.6 baseline profile')
+    pg.clone(database, 'template0')
+    pg.run(database, path=TESTS / 'commercial-bootstrap.sql')
+    print('Synthetic baseline: two historical versions replaced; 59 present in the repository.', flush=True)
+    for version in BASE_REPLACEMENT + [v for v in versions if v in sources]:
+        if version < BASE_REPLACEMENT[0]:
+            pg.run(database, sql=historical_sql(version, sources[version]))
+        else:
+            if version == '20260922173408':
+                # The production helper has a zero-argument signature. Keep the synthetic
+                # policies bound to their previous OID when replacing the default overload.
+                pg.run(database, sql=SUPER_ADMIN_FIXTURE)
+            pg.run(database, path=sources[version])
+        print(f'Applied {version}', flush=True)
+    pg.run(database, path=TESTS / 'commercial-fixtures.sql')
+
+
+def prepare_browser(pg, database):
+    pg.run(database, sql="""
+      update private.plan_measurement_settings set enabled=true where id;
+      update private.beta_features set mode='beta' where available and feature_key in
+        ('plans_metres','plans_refinement','plans_purchasing','plans_3d');
+    """)
+    print(f'Browser fixture ready in {database}', flush=True)
+
+
+def historical_fingerprints(pg, database):
+    return pg.run(database, capture=True, sql="""
+      select md5(string_agg(to_jsonb(e)::text,'' order by id)) from public.estimates e;
+      select md5(string_agg(to_jsonb(s)::text,'' order by id)) from public.user_subscriptions s;
+      select md5(string_agg(to_jsonb(t)::text,'' order by id)) from public.subscription_tiers t;
+      select md5(string_agg(to_jsonb(b)::text,'' order by id)) from public.ai_budget_limits b;
+    """).stdout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--user', default='postgres')
+    parser.add_argument('--psql', default='psql')
+    parser.add_argument('--name', default='devisia137_ci', help='Fresh database name, starting with devisia137_')
+    parser.add_argument('--prepare-only', action='store_true', help='Prepare a synthetic database for browser qualification')
+    parser.add_argument('--with-browser', action='store_true', help='Also prepare separate desktop and mobile browser databases')
+    parser.add_argument('--browser-name', default='devisia137_ui', help='Fresh desktop database name; mobile adds _mobile')
+    options = parser.parse_args()
+    database_name = r'devisia137_[a-z][a-z0-9_]{0,40}'
+    if not (1 <= options.port <= 65535) or not all(re.fullmatch(database_name, name)
+                                                 for name in (options.name, options.browser_name)):
+        parser.error('Use a valid local port and a fresh name beginning with devisia137_')
+    browser_databases = (options.browser_name, f'{options.browser_name}_mobile')
+    if options.with_browser and set(browser_databases) & {options.name, f'{options.name}_base'}:
+        parser.error('The browser databases must have separate names')
+
+    pg = PostgreSQL(options.psql, options.port, options.user)
+    server = pg.run('postgres', sql="select current_setting('server_version_num'),inet_server_addr();", capture=True).stdout.strip()
+    version_number, address = server.split('|')
+    if not (170000 <= int(version_number) < 180000) or address != '127.0.0.1':
+        raise RuntimeError(f'Local PostgreSQL 17 required, got {server}')
+    sources = {path.name[:14]: path for path in MIGRATIONS.glob('*.sql')}
+    baseline = f'{options.name}_base'
+    apply_baseline(pg, baseline, sources)
+    before = historical_fingerprints(pg, baseline)
+    pg.clone(options.name, baseline)
+    for version in CANDIDATE_VERSIONS:
+        if version in EXCLUDED:
+            raise RuntimeError(f'Forbidden migration {version}')
+        source = sources[version]
+        fingerprint = hashlib.sha256(source.read_bytes()).hexdigest()
+        pg.run(options.name, path=source)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != fingerprint:
+            raise RuntimeError(f'Migration {version} changed during qualification')
+        print(f'Applied {version} SHA-256 {fingerprint}', flush=True)
+    if historical_fingerprints(pg, options.name) != before:
+        raise RuntimeError('The candidate changed historical quotes, subscriptions, tiers or budget limits')
+    print('OK Historical quotes, subscriptions, tier prices and AI limits unchanged by the candidate migrations.', flush=True)
+
+    if options.with_browser:
+        for browser_db in browser_databases:
+            pg.clone(browser_db, options.name)
+            prepare_browser(pg, browser_db)
+
+    if options.prepare_only:
+        prepare_browser(pg, options.name)
+        return
+
+    pg.run(options.name, path=TESTS / 'commercial-finalize.sql')
+    pg.run(options.name, path=TESTS / 'commercial-rollback.sql')
+    pg.run(options.name, path=TESTS / 'commercial-access.sql')
+    pg.run(options.name, path=TESTS / 'commercial-quota.sql')
+    subprocess.run([sys.executable, str(TESTS / 'commercial-concurrency.py'), '--psql', options.psql,
+                    '--port', str(options.port), '--user', options.user, '--name', options.name], check=True)
+
+
+if __name__ == '__main__':
+    main()

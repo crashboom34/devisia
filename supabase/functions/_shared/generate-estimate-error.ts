@@ -48,7 +48,7 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
     };
   }
   if (['ai_monthly_budget', 'ai_plan_budget', 'ai_request_cap', 'ai_feature_call_cap'].includes(code)
-      || /^Budget IA/.test(message)) {
+      || (!code && /^Budget IA/.test(message))) {
     return {
       status: 429,
       publicMessage: 'La limite de consommation IA est atteinte. Consultez votre administrateur.',

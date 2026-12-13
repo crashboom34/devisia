@@ -1,345 +1,297 @@
+'use client';
+
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { LockKeyhole, RefreshCw } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Building2, ClipboardList, Gift, LayoutDashboard, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { supabase } from '@/lib/supabase';
-import { cn } from '@/lib/utils';
+import CommercialAudit from './CommercialAudit';
+import CommercialCampaigns from './CommercialCampaigns';
+import CommercialMatrix from './CommercialMatrix';
+import CommercialOrganizations from './CommercialOrganizations';
+import CommercialOverview from './CommercialOverview';
+import { Notice, PeriodSummary } from './CommercialControls';
+import {
+  applyCommercialChange,
+  campaignActionLabels,
+  CommercialError,
+  formatParis,
+  listCommercialAccess,
+  modeLabels,
+  nameOfFeature,
+  nameOfOrganization,
+  nameOfTier,
+  previewCommercialChange,
+  type CommercialChange,
+  type Preview,
+  type Snapshot,
+} from './commercial-access';
 
-const featureNames: Record<string, string> = {
-  plans_metres: 'Plans & Métrés',
-  plans_document_ai: 'IA documentaire',
-  plans_refinement: 'Affinage depuis les plans',
-  plans_purchasing: 'Liste d’achats depuis les plans',
-  plans_3d: 'Maquette 3D',
-  plans_architectural: 'Fonctions architecturales',
-};
-
-const modes = {
-  closed: { label: 'Fermé', description: 'Les droits pilotes restent enregistrés et sont suspendus.' },
-  beta: { label: 'Bêta', description: 'Seules les entreprises pilotes autorisées peuvent y accéder.' },
-  commercial: { label: 'Commercial', description: 'L’accès suit les droits commerciaux de chaque entreprise.' },
-};
-
-const auditActions = {
-  feature_mode_changed: 'Mode modifié',
-  access_granted: 'Droit pilote accordé',
-  access_revoked: 'Droit pilote révoqué',
-};
-
-type Mode = keyof typeof modes;
-type Feature = { feature_key: string; mode: Mode; available: boolean };
-type Organization = { organization_id: string; name: string | null };
-type Grant = {
-  feature_key: string;
-  organization_id: string;
-  starts_at: string;
-  expires_at: string | null;
-  revoked_at: string | null;
-};
-type AuditEntry = {
-  id: string;
-  feature_key: string;
-  organization_id: string | null;
-  action: keyof typeof auditActions;
-  actor_user_id: string | null;
-  reason: string;
-  created_at: string;
-  previous_state?: { mode?: Mode } | null;
-  new_state?: { mode?: Mode; expires_at?: string | null } | null;
-};
-
-type Snapshot = {
-  plans_globally_enabled: boolean;
-  features: Feature[];
-  organizations: Organization[];
-  grants: Grant[];
-  audit: AuditEntry[];
-};
-type Change = { mode: Mode } | { organization: Organization; enabled: boolean };
-
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
-const selectClass = 'h-10 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
-const invalidExpiry = 'Choisissez une date d’expiration dans le futur.';
-
-function nameOfOrganization(organization: Organization) {
-  return organization.name || 'Entreprise sans nom';
-}
-
-function formatDate(value: string) {
-  return dateFormat.format(new Date(value));
-}
-
-function grantStatus(grant: Grant | undefined, now: number) {
-  if (!grant) return 'Aucun droit enregistré';
-  if (grant.revoked_at) return 'Droit révoqué';
-  if (grant.expires_at && Date.parse(grant.expires_at) <= now) return 'Droit expiré';
-  if (Date.parse(grant.starts_at) > now) return 'Droit à venir';
-  return 'Droit accordé';
-}
+const tabs = [
+  { id: 'overview', label: 'Vue d’ensemble', Icon: LayoutDashboard },
+  { id: 'offers', label: 'Offres', Icon: SlidersHorizontal },
+  { id: 'organizations', label: 'Entreprises', Icon: Building2 },
+  { id: 'campaigns', label: 'Avantages', Icon: Gift },
+  { id: 'audit', label: 'Historique', Icon: ClipboardList },
+];
+const tabClass = 'min-h-11 w-full justify-start gap-2 px-2.5 text-left text-xs sm:w-auto sm:justify-center sm:px-4 sm:text-sm';
 
 export default function BetaAccessPanel() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [featureKey, setFeatureKey] = useState('plans_metres');
+  const [loadError, setLoadError] = useState(false);
+  const [tab, setTab] = useState('overview');
   const [organizationId, setOrganizationId] = useState('');
-  const [pending, setPending] = useState<Change | null>(null);
-  const [modeDraft, setModeDraft] = useState<Mode | null>(null);
-  const [reason, setReason] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const settingsTitle = useRef<HTMLHeadingElement>(null);
+  const [review, setReview] = useState<{ change: CommercialChange; impact: Preview } | null>(null);
+  const [reason, setReason] = useState('');
+  const [operation, setOperation] = useState<'preview' | 'apply' | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const [message, setMessage] = useState('');
+  const [tokenInvalid, setTokenInvalid] = useState(false);
+  const [stale, setStale] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const request = useRef(0);
+  const inFlight = useRef(false);
 
-  const load = useCallback(async () => {
+  const refresh = useCallback(async () => {
+    const current = ++request.current;
     setLoading(true);
     setLoadError(false);
     try {
-      const { data, error } = await supabase.rpc('list_beta_access_admin');
-      if (error || !data || typeof data.plans_globally_enabled !== 'boolean' ||
-          !Array.isArray(data.features) || !Array.isArray(data.organizations) ||
-          !Array.isArray(data.grants) || !Array.isArray(data.audit)) {
-        throw new Error('Invalid beta access response');
-      }
-      setSnapshot(data);
-      setModeDraft(null);
+      const result = await listCommercialAccess();
+      if (request.current !== current) return;
+      setSnapshot(result);
+      setRevision(value => value + 1);
       setNow(Date.now());
     } catch {
+      if (request.current !== current) return;
       setSnapshot(null);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    void refresh();
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    return () => {
+      request.current += 1;
+      window.clearInterval(timer);
+    };
+  }, [refresh]);
 
-  const feature = snapshot?.features.find(item => item.feature_key === featureKey) ?? snapshot?.features[0];
-  const organization = snapshot?.organizations.find(item => item.organization_id === organizationId);
-  const grant = snapshot?.grants.find(item => item.feature_key === feature?.feature_key && item.organization_id === organizationId);
-  const status = grantStatus(grant, now);
-  const canRevoke = grant !== undefined && !grant.revoked_at && (!grant.expires_at || Date.parse(grant.expires_at) > now);
-  const featureName = feature && (featureNames[feature.feature_key] ?? feature.feature_key);
-  const nextMode = modeDraft ?? feature?.mode ?? 'closed';
-
-  function prepareChange(change: Change, button: HTMLButtonElement) {
-    returnFocus.current = button;
-    setReason('');
-    setExpiresAt('');
-    setSaveError('');
-    setNotice('');
-    setPending(change);
-  }
-
-  async function saveChange(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!pending || !feature?.available || saving || !reason.trim()) return;
-
-    const expiry = expiresAt ? new Date(expiresAt) : null;
-    if (expiry && (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now())) {
-      setSaveError(invalidExpiry);
-      return;
+  async function reviewChange(change: CommercialChange, retry = false) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setOperation('preview');
+    setMessage('');
+    setReviewError('');
+    if (!retry) {
+      setReason('');
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
-
-    setSaving(true);
-    setSaveError('');
-    const args = { p_feature_key: feature.feature_key, p_reason: reason.trim() };
-
     try {
-      const { error } = 'mode' in pending
-        ? await supabase.rpc('set_beta_feature_mode_admin', { ...args, p_mode: pending.mode })
-        : await supabase.rpc('set_beta_organization_access_admin', {
-          ...args,
-          p_organization_id: pending.organization.organization_id,
-          p_enabled: pending.enabled,
-          p_expires_at: expiry?.toISOString() ?? null,
-        });
-      if (error) throw error;
-
-      setPending(null);
-      setNotice('Modification enregistrée.');
-      await load();
-    } catch {
-      setSaveError('Impossible de confirmer la modification. Consultez l’état des accès avant de réessayer.');
+      const impact = await previewCommercialChange(change);
+      setTokenInvalid(false);
+      setStale(false);
+      setReview({ change, impact });
+    } catch (error) {
+      setReviewError(error instanceof CommercialError && error.code === '42501'
+        ? 'Vos droits Super Administrateur n’ont pas pu être confirmés.'
+        : 'Impossible de calculer l’impact. Vérifiez la sélection, la disponibilité des fonctionnalités et la période.');
     } finally {
-      setSaving(false);
+      inFlight.current = false;
+      setOperation(null);
     }
   }
+
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!review || !reason.trim() || tokenInvalid || inFlight.current) return;
+    inFlight.current = true;
+    setOperation('apply');
+    setReviewError('');
+    try {
+      await applyCommercialChange(review.change, review.impact.token, reason.trim());
+      setReview(null);
+      setMessage('Modification enregistrée et ajoutée à l’historique.');
+      await refresh();
+    } catch (error) {
+      setTokenInvalid(true);
+      const wasStale = error instanceof CommercialError && error.code === '40001';
+      setStale(wasStale);
+      setReviewError(wasStale
+        ? 'Les droits ont changé depuis l’aperçu. Recalculez l’impact avant de confirmer.'
+        : 'L’enregistrement n’a pas pu être confirmé. Fermez cet aperçu et actualisez le centre pour vérifier l’état actuel.');
+    } finally {
+      inFlight.current = false;
+      setOperation(null);
+    }
+  }
+
+  const busy = loading || !!operation;
+  function onReview(change: CommercialChange) { void reviewChange(change); }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Contrôlez l’ouverture de chaque capacité et les droits des entreprises pilotes.</p>
-        <Button variant="outline" className="gap-2" disabled={loading || saving} onClick={() => { setNotice(''); void load(); }}>
-          <RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualiser
-        </Button>
+        <p className="text-sm text-muted-foreground">Fonctionnalités des offres, accès par entreprise et avantages commerciaux.</p>
+        <Button
+          ref={refreshButton}
+          className="min-h-10"
+          variant="outline"
+          type="button"
+          disabled={busy}
+          onClick={() => { setMessage(''); setReviewError(''); void refresh(); }}
+        ><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualiser</Button>
       </div>
-      {notice && <p role="status" className="text-sm font-medium">{notice}</p>}
-      {loading && <p role="status" className="text-sm text-muted-foreground">Chargement des accès…</p>}
-      {loadError && <p role="alert" className="text-sm text-destructive">Impossible de charger les accès bêta. Actualisez pour réessayer.</p>}
-      {snapshot && <>
-        {!snapshot.plans_globally_enabled && <p className="rounded-lg border bg-muted p-3 text-sm">
-          Plans &amp; Métrés est à l’arrêt au niveau global. Les réglages ci-dessous restent enregistrés et les accès sont suspendus.
-        </p>}
-        <section aria-labelledby="beta-capabilities" className="space-y-3">
-          <h2 id="beta-capabilities" className="text-lg font-semibold">Capacités</h2>
-          {!snapshot.features.length && <p className="text-sm text-muted-foreground">Aucune capacité configurée.</p>}
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {snapshot.features.map(item => (
-              <li key={item.feature_key} className="min-w-0">
-                <button
-                  type="button"
-                  aria-pressed={feature?.feature_key === item.feature_key}
-                  onClick={() => { setFeatureKey(item.feature_key); setModeDraft(null); }}
-                  className={cn('flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border bg-card p-3 text-left text-sm font-medium hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    feature?.feature_key === item.feature_key && 'border-primary bg-primary/5')}
-                >
-                  <span>{featureNames[item.feature_key] ?? item.feature_key}</span>
-                  {item.available ? <Badge variant={item.mode === 'closed' ? 'outline' : 'secondary'} className="shrink-0">{modes[item.mode].label}</Badge>
-                    : <Badge variant="outline" className="shrink-0 gap-1"><LockKeyhole className="h-3 w-3" aria-hidden="true" /> Verrouillée</Badge>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {feature && <Card key={feature.feature_key} aria-busy={loading}>
-          <CardHeader>
-            <h2 ref={settingsTitle} tabIndex={-1} className="text-xl font-semibold">{featureName}</h2>
-            <CardDescription>{feature.available ? modes[feature.mode].description : 'Capacité indisponible pour les entreprises.'}</CardDescription>
-            {feature.available && feature.feature_key !== 'plans_metres' && <CardDescription>
-              Cette capacité requiert aussi un accès à Plans &amp; Métrés.
-            </CardDescription>}
-          </CardHeader>
-          {feature.available && <CardContent className="grid gap-6 md:grid-cols-2">
-            <section aria-labelledby="beta-mode-title" className="min-w-0 space-y-3">
-              <h3 id="beta-mode-title" className="font-medium">Mode d’ouverture</h3>
-              <p className="text-sm text-muted-foreground">Mode actuel · {modes[feature.mode].label}</p>
-              <div className="space-y-2">
-                <Label htmlFor="beta-mode">Nouveau mode</Label>
-                <select id="beta-mode" className={selectClass} value={nextMode} disabled={loading || saving} onChange={event => setModeDraft(event.target.value as Mode)}>
-                  {Object.entries(modes).map(([value, mode]) => <option key={value} value={value}>{mode.label}</option>)}
-                </select>
-              </div>
-              <Button variant="outline" disabled={loading || saving || nextMode === feature.mode} onClick={event => prepareChange({ mode: nextMode }, event.currentTarget)}>
-                Modifier le mode
-              </Button>
-            </section>
-            <section aria-labelledby="beta-organization-title" className="min-w-0 space-y-3">
-              <h3 id="beta-organization-title" className="font-medium">Droit pilote de l’entreprise</h3>
-              {!snapshot.organizations.length ? <p className="text-sm text-muted-foreground">Aucune entreprise disponible.</p> : <>
-                <div className="space-y-2">
-                  <Label htmlFor="beta-organization">Entreprise</Label>
-                  <select id="beta-organization" className={selectClass} value={organizationId} disabled={loading || saving} onChange={event => setOrganizationId(event.target.value)}>
-                    <option value="">Sélectionner une entreprise</option>
-                    {snapshot.organizations.map(item => <option key={item.organization_id} value={item.organization_id}>
-                      {nameOfOrganization(item)} · {item.organization_id.slice(0, 8)}
-                    </option>)}
-                  </select>
-                </div>
-                {organization && <>
-                  <div className="space-y-1 text-sm" aria-live="polite">
-                    <p className="font-medium">{status}</p>
-                    {grant && <p className="text-muted-foreground">
-                      {grant.revoked_at ? `Révoqué le ${formatDate(grant.revoked_at)}`
-                        : grant.expires_at ? `Expiration le ${formatDate(grant.expires_at)}` : 'Sans date d’expiration'}
-                    </p>}
-                  </div>
-                  <Button variant={canRevoke ? 'danger' : 'primary'} disabled={loading || saving} onClick={event => prepareChange({ organization, enabled: !canRevoke }, event.currentTarget)}>
-                    {canRevoke ? 'Révoquer le droit pilote' : 'Accorder le droit pilote'}
-                  </Button>
-                </>}
-              </>}
-            </section>
-          </CardContent>}
-        </Card>}
-
-        <section className="space-y-3" aria-labelledby="beta-audit-title">
-          <h2 id="beta-audit-title" className="text-lg font-semibold">Dernières modifications</h2>
-          {!snapshot.audit.length ? <p className="text-sm text-muted-foreground">Aucune modification enregistrée.</p> : (
-            <ol className="divide-y rounded-lg border bg-card">
-              {snapshot.audit.map(entry => {
-                const target = snapshot.organizations.find(item => item.organization_id === entry.organization_id);
-                return (
-                  <li key={entry.id} className="space-y-1 p-4 text-sm">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <p className="font-medium">{auditActions[entry.action]} · {featureNames[entry.feature_key] ?? entry.feature_key}</p>
-                      <time className="shrink-0 text-muted-foreground" dateTime={entry.created_at}>{formatDate(entry.created_at)}</time>
-                    </div>
-                    {entry.organization_id && <p className="break-words text-muted-foreground">{target ? nameOfOrganization(target) : entry.organization_id}</p>}
-                    {entry.previous_state?.mode && entry.new_state?.mode && <p className="text-muted-foreground">{modes[entry.previous_state.mode].label} → {modes[entry.new_state.mode].label}</p>}
-                    {entry.action === 'access_granted' && entry.new_state && <p className="text-muted-foreground">
-                      {entry.new_state.expires_at ? `Expiration prévue le ${formatDate(entry.new_state.expires_at)}` : 'Sans date d’expiration prévue'}
-                    </p>}
-                    <p className="whitespace-pre-wrap break-words">{entry.reason}</p>
-                    {entry.actor_user_id && <p className="break-all text-xs text-muted-foreground">Auteur · {entry.actor_user_id}</p>}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </section>
+      {message && <Notice>{message}</Notice>}
+      {loadError && <Notice error>Impossible de charger le centre commercial. Actualisez pour réessayer.</Notice>}
+      {loading && <p role="status" className="text-sm text-muted-foreground">Chargement du centre commercial…</p>}
+      {operation === 'preview' && !review && <p role="status" className="text-sm text-muted-foreground">Calcul de l’impact…</p>}
+      {reviewError && !review && <Notice error>{reviewError}</Notice>}
+      {snapshot && !loading && <>
+        {!snapshot.plans_globally_enabled && <Notice>Plans &amp; Métrés est à l’arrêt au niveau global. Les droits restent enregistrés et les accès sont suspendus.</Notice>}
+        <Tabs value={tab} onValueChange={value => { setReviewError(''); setTab(value); }} className="min-w-0 space-y-5">
+          <TabsList aria-label="Centre commercial" className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1 sm:flex sm:flex-wrap sm:justify-start">
+            {tabs.map(({ id, label, Icon }) => <TabsTrigger key={id} value={id} className={tabClass}>
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
+            </TabsTrigger>)}
+          </TabsList>
+          <TabsContent value="overview"><CommercialOverview key={revision} snapshot={snapshot} now={now} setTab={setTab} /></TabsContent>
+          <TabsContent value="offers"><CommercialMatrix key={revision} snapshot={snapshot} busy={busy} onReview={onReview} /></TabsContent>
+          <TabsContent value="organizations"><CommercialOrganizations now={now} key={revision} snapshot={snapshot} organizationId={organizationId} setOrganizationId={setOrganizationId} busy={busy} onReview={onReview} /></TabsContent>
+          <TabsContent value="campaigns"><CommercialCampaigns key={revision} snapshot={snapshot} now={now} busy={busy} onReview={onReview} /></TabsContent>
+          <TabsContent value="audit"><CommercialAudit key={revision} snapshot={snapshot} /></TabsContent>
+        </Tabs>
       </>}
-
-      <Dialog open={pending !== null} onOpenChange={open => { if (!open && !saving) setPending(null); }}>
-        {pending && <DialogContent
-          className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] overflow-y-auto rounded-lg"
+      <Dialog
+        open={!!review}
+        onOpenChange={open => {
+          if (!open && !inFlight.current) {
+            setReview(null);
+            setReviewError('');
+          }
+        }}
+      >
+        {review && snapshot && <DialogContent
+          className="max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-xl"
+          onOpenAutoFocus={event => { event.preventDefault(); reasonField.current?.focus(); }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            const button = returnFocus.current;
-            if (button?.isConnected && !button.disabled) button.focus();
-            else settingsTitle.current?.focus();
+            if (opener.current?.isConnected && !opener.current.matches(':disabled')) opener.current.focus();
+            else refreshButton.current?.focus();
           }}
         >
           <DialogHeader>
-            <DialogTitle>{'mode' in pending ? 'Modifier le mode d’ouverture' : pending.enabled ? 'Accorder le droit pilote' : 'Révoquer le droit pilote'}</DialogTitle>
-            <DialogDescription className="break-words">
-              {'mode' in pending
-                ? `${featureName} passera en mode ${modes[pending.mode].label.toLowerCase()}. ${modes[pending.mode].description}`
-                : `${featureName} · ${nameOfOrganization(pending.organization)} · ${pending.organization.organization_id.slice(0, 8)}`}
-            </DialogDescription>
+            <DialogTitle>Confirmer la décision commerciale</DialogTitle>
+            <DialogDescription>Vérifiez le public concerné et renseignez le motif avant l’enregistrement.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={saveChange} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="beta-reason">Motif du changement</Label>
-              <Textarea id="beta-reason" required maxLength={500} disabled={saving} value={reason} onChange={event => setReason(event.target.value)} />
+          <form onSubmit={confirm} className="space-y-4">
+            <ChangeSummary change={review.change} impact={review.impact} snapshot={snapshot} />
+            <div className="space-y-1.5">
+              <Label htmlFor="commercial-change-reason">Motif du changement</Label>
+              <Textarea ref={reasonField} id="commercial-change-reason" required maxLength={500} disabled={!!operation} value={reason} onChange={event => setReason(event.target.value)} />
             </div>
-            {'organization' in pending && pending.enabled && <div className="space-y-2">
-              <Label htmlFor="beta-expiry">Expiration (facultative)</Label>
-              <Input
-                type="datetime-local"
-                id="beta-expiry"
-                className="[color-scheme:dark]"
-                aria-describedby={saveError === invalidExpiry ? 'beta-expiry-help beta-save-error' : 'beta-expiry-help'}
-                aria-invalid={saveError === invalidExpiry}
-                disabled={saving}
-                value={expiresAt}
-                onChange={event => { setExpiresAt(event.target.value); setSaveError(''); }}
-              />
-              <p id="beta-expiry-help" className="text-sm text-muted-foreground">Heure locale du navigateur. Sans date, le droit dure jusqu’à sa révocation.</p>
-            </div>}
-            {saveError && <p id="beta-save-error" role="alert" className="text-sm text-destructive">{saveError}</p>}
+            {reviewError && <Notice error>{reviewError}</Notice>}
             <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" disabled={saving} onClick={() => setPending(null)}>Annuler</Button>
-              <Button type="submit" variant={'organization' in pending && !pending.enabled ? 'danger' : 'primary'} disabled={saving || !reason.trim()}>
-                {saving ? 'Enregistrement…' : 'Confirmer'}
-              </Button>
+              <Button variant="ghost" type="button" disabled={!!operation} onClick={() => { setReview(null); setReviewError(''); }}>Annuler</Button>
+              {tokenInvalid && stale && <Button
+                variant="secondary"
+                type="button"
+                disabled={!!operation}
+                onClick={() => void reviewChange(review.change, true)}
+              >Recalculer l’impact</Button>}
+              <Button
+                variant={review.impact.disabled_count > 0 || review.change.type === 'campaign_revoke' ? 'danger' : 'primary'}
+                type="submit"
+                disabled={!!operation || !reason.trim() || tokenInvalid}
+              >{operation === 'apply' ? 'Enregistrement…' : 'Confirmer la modification'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>}
       </Dialog>
     </div>
   );
+}
+
+function ChangeSummary({ change, impact, snapshot }: { change: CommercialChange; impact: Preview; snapshot: Snapshot }) {
+  const { features, tiers, organizations, campaigns } = snapshot;
+  let details;
+  switch (change.type) {
+    case 'matrix': {
+      const removesAccess = change.entries.some(entry => !entry.enabled);
+      details = <>
+        <ul className="max-h-28 list-disc space-y-1 overflow-y-auto break-words pl-4">
+          {change.entries.map(entry => <li key={entry.feature_key + ':' + entry.tier}>
+            {nameOfFeature(features, entry.feature_key)} · {nameOfTier(tiers, entry.tier)} · {entry.enabled ? 'Inclure' : 'Retirer'}
+          </li>)}
+        </ul>
+        {removesAccess && <p className={change.grandfather ? 'text-emerald-200' : 'text-amber-200'}>
+          {change.grandfather
+            ? 'Les entreprises déjà abonnées conservent leurs droits acquis.'
+            : 'Les entreprises déjà abonnées peuvent perdre les fonctionnalités retirées de leur offre.'}
+        </p>}
+      </>;
+      break;
+    }
+    case 'override': {
+      const company = organizations.find(item => item.organization_id === change.organization_id);
+      const effect = { allow: 'Accorder un droit individuel', deny: 'Retirer un droit individuel', reset: 'Revenir aux droits standards' }[change.effect];
+      details = <>
+        <p className="font-medium">{company ? nameOfOrganization(company) : change.organization_id} · {effect}</p>
+        <p>{change.feature_keys.map(key => nameOfFeature(features, key)).join(', ')}</p>
+        {change.effect !== 'reset' && <p><PeriodSummary period={change} /></p>}
+      </>;
+      break;
+    }
+    case 'campaign':
+      details = <>
+        <p className="font-medium">{change.name} · {campaignActionLabels[change.action]}</p>
+        {change.feature_keys.length > 0 && <p>{change.feature_keys.map(key => nameOfFeature(features, key)).join(', ')}</p>}
+        {change.upgrade_tier && <p>Offre offerte · {nameOfTier(tiers, change.upgrade_tier)}</p>}
+        {change.quota_key && <p>+{change.quota_bonus} · {snapshot.supported_quotas.find(quota => quota.key === change.quota_key)?.label ?? change.quota_key}</p>}
+        {change.tiers.length > 0 && <p>Offres ciblées · {change.tiers.map(tier => nameOfTier(tiers, tier)).join(', ')} · {change.target_mode === 'dynamic' ? 'Suivi pendant toute la période' : 'Liste arrêtée à la création'}</p>}
+        <p><PeriodSummary period={change} /></p>
+      </>;
+      break;
+    case 'campaign_revoke':
+      details = <p className="font-medium">Révoquer l’avantage « {campaigns.find(campaign => campaign.id === change.id)?.name ?? change.id} »</p>;
+      break;
+    case 'mode':
+      details = <p className="font-medium">{nameOfFeature(features, change.feature_key)} · Passage en mode {modeLabels[change.mode]}</p>;
+      break;
+  }
+
+  return <div className="space-y-2 break-words rounded-lg border border-border bg-muted/45 p-3 text-sm">
+    {details}
+    <p className="border-t border-border pt-2 font-semibold">{impact.organization_count} entreprise{impact.organization_count === 1 ? '' : 's'} concernée{impact.organization_count === 1 ? '' : 's'}</p>
+    <dl className="grid gap-1 text-muted-foreground sm:grid-cols-3">
+      <div><dt className="text-xs">Entreprises gagnant un droit</dt><dd className="font-medium text-foreground">{impact.enabled_count}</dd></div>
+      <div><dt className="text-xs">Entreprises perdant un droit</dt><dd className="font-medium text-foreground">{impact.disabled_count}</dd></div>
+      {impact.quota_changed_count > 0 && <div><dt className="text-xs">Entreprises dont le bonus change</dt><dd className="font-medium text-foreground">{impact.quota_changed_count}</dd></div>}
+    </dl>
+
+    {(impact.scheduled_upgrade_organization_count ?? 0) > 0 && <div className="space-y-1 rounded-md border border-amber-400/25 bg-amber-400/10 p-2 text-sm text-amber-100">
+      <p>Surclassements programmés · {impact.scheduled_upgrade_organization_count} entreprise(s) potentiellement concernée(s).</p>
+      <p className="text-xs">Estimation selon les entreprises éligibles aujourd’hui.</p>
+      {impact.scheduled_upgrade_campaigns?.length ? <ul className="max-h-24 list-disc space-y-0.5 overflow-y-auto pl-4 text-xs">
+        {impact.scheduled_upgrade_campaigns.map(campaign => <li key={campaign.id}>{campaign.name} · {formatParis(campaign.starts_at)} · {campaign.organization_count} entreprise(s)</li>)}
+      </ul> : null}
+    </div>}
+    {impact.organizations.length > 0 && <details>
+      <summary className="w-fit cursor-pointer text-cyan-200">Voir les entreprises</summary>
+      <ul className="mt-1 max-h-24 list-disc space-y-1 overflow-y-auto pl-4 text-muted-foreground">
+        {impact.organizations.map(company => <li key={company.organization_id}>{nameOfOrganization(company)} · {nameOfTier(tiers, company.tier)}</li>)}
+      </ul>
+      {impact.organization_count > impact.organizations.length && <p className="mt-1 text-xs text-muted-foreground">Premières entreprises affichées.</p>}
+    </details>}
+  </div>;
 }

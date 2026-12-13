@@ -150,11 +150,11 @@ export default function AdminDashboard() {
             <div className="flex items-start gap-3">
               <div className="rounded-xl bg-primary/10 p-3 text-primary"><KeyRound className="h-6 w-6" aria-hidden="true" /></div>
               <div>
-                <h2 className="text-xl font-semibold">Accès bêta</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Gérez les modes d’ouverture et les droits des entreprises pilotes.</p>
+                <h2 className="text-xl font-semibold">Centre commercial</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Gérez les fonctionnalités par offre, les droits des entreprises et les avantages commerciaux.</p>
               </div>
             </div>
-            <Button asChild className="shrink-0"><Link href="/admin/beta">Gérer les accès bêta</Link></Button>
+            <Button asChild className="shrink-0"><Link href="/admin/beta">Ouvrir le centre commercial</Link></Button>
           </CardContent>
         </Card>}
 

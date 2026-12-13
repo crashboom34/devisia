@@ -43,27 +43,18 @@ export const PLAN_PRICES = {
   pro:      { monthly: 29.99, yearly: 299, monthlyEquiv: 24.92 },
 } as const;
 
-export const PLAN_FEATURES: Record<string, string[]> = {
+// Services et volumes hors matrice. Les capacités administrables viennent de get_commercial_offers.
+export const PLAN_SERVICES: Record<string, string[]> = {
   starter: [
-    "Compréhension automatique du chantier",
-    "Estimation et scénarios de devis",
     "Jusqu'à 10 dossiers par mois",
-    "Export PDF du devis",
     "Support par email",
   ],
   business: [
-    "Tout le plan Starter",
     "Jusqu'à 30 dossiers par mois",
-    "Transformation d'un devis accepté en chantier",
-    "Suivi des achats et autres coûts réels",
-    "Pilotage du budget chantier",
+    "Support par email",
   ],
   pro: [
-    "Tout le plan Business",
     "Dossiers sans limite mensuelle annoncée",
-    "Gestion des salariés et de l'équipe",
-    "Pointage et coût horaire réel",
-    "Rentabilité et historique des chantiers",
     "Support prioritaire",
   ],
 };
