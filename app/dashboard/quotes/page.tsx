@@ -3,7 +3,6 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { FileText } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import DuplicateQuoteDialog from '@/components/DuplicateQuoteDialog';
@@ -203,7 +202,7 @@ export default function QuotesPage() {
               ) : (
                 filteredEstimates.map((estimate) => (
                   <div key={estimate.id} className="space-y-3 rounded-xl border border-slate-700/40 bg-slate-800/50 p-3.5">
-                    <Link className="block" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>
+                    <a className="block" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>
                       <div className="flex items-start justify-between mb-2">
                         <div className="min-w-0 flex-1 mr-3">
                           <p className="font-medium text-sm text-white truncate">{estimate.quote_title || estimate.projects?.title || 'Projet'}</p>
@@ -221,7 +220,7 @@ export default function QuotesPage() {
                           {euro.format(estimateTtcAfterDiscount(estimate))}
                         </span>
                       </div>
-                    </Link>
+                    </a>
                     {duplicateAction(estimate, 'w-full')}
                   </div>
                 ))
@@ -257,7 +256,7 @@ export default function QuotesPage() {
                       filteredEstimates.map((estimate) => (
                         <tr key={estimate.id} className="hover:bg-slate-900/40 transition-colors">
                           <td className="px-6 py-3.5 whitespace-nowrap">
-                            <Link className="block rounded py-1 text-sm font-semibold text-cyan-300 hover:underline focus-visible:outline focus-visible:outline-2" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>{estimate.quote_title || estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</Link>
+                            <a className="block rounded py-1 text-sm font-semibold text-cyan-300 hover:underline focus-visible:outline focus-visible:outline-2" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>{estimate.quote_title || estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</a>
                             {estimate.quote_title && estimate.estimate_number && <span className="text-xs text-slate-400">{estimate.estimate_number}</span>}
                           </td>
                           <td className="px-6 py-3.5"><span className="text-sm text-slate-300">{estimate.client_name || estimate.projects?.client_name || estimate.projects?.title || '—'}</span></td>

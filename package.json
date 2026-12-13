@@ -6,12 +6,16 @@
     "node": "^22.13.0"
   },
   "scripts": {
+    "predev": "node scripts/plans/copy-ocr-assets.mjs",
     "dev": "next dev -H 0.0.0.0 -p ${PORT:-3000}",
+    "prebuild": "node scripts/plans/copy-ocr-assets.mjs",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-3000}",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "cf:build": "opennextjs-cloudflare build && node --env-file-if-exists=.env.local scripts/cloudflare/prepare-shell.mjs",
+    "cf:preview": "npm run cf:build && opennextjs-cloudflare preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
@@ -43,6 +47,8 @@
     "@radix-ui/react-toggle": "^1.1.0",
     "@radix-ui/react-toggle-group": "^1.1.0",
     "@radix-ui/react-tooltip": "^1.1.2",
+    "@supabase/functions-js": "2.116.0",
+    "@supabase/postgrest-js": "2.116.0",
     "@supabase/supabase-js": "^2.58.0",
     "@tesseract.js-data/fra": "1.0.0",
     "@types/node": "20.19.43",
@@ -75,14 +81,22 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@playwright/test": "1.65.2",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "3.3.3",
     "tailwindcss-animate": "^1.0.7",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "wrangler": "^4.172.1"
   },
   "overrides": {
     "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "@node-minify/terser": {
+      "terser": "5.51.4"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.12"
+    }
   }
 }

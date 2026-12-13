@@ -1,4 +1,8 @@
 import type { TakeoffTextRun } from './takeoff';
+import ocrAssets from './ocr-assets.json';
+
+// Static files copied at build time by scripts/plans/copy-ocr-assets.mjs (versioned, immutable).
+export const OCR_ASSET_BASE = ocrAssets.basePath;
 
 const MAX_OCR_PIXELS = 6_000_000;
 const OCR_TIMEOUT_MS = 30_000;
@@ -65,9 +69,9 @@ export async function recognizePlanCanvas(
   const { createWorker, OEM, PSM } = await import('tesseract.js');
   const started = performance.now();
   const workerPromise = createWorker('fra', OEM.LSTM_ONLY, {
-        workerPath: '/api/plans/ocr-assets/worker.min.js',
-        corePath: '/api/plans/ocr-assets/core',
-        langPath: '/api/plans/ocr-assets',
+        workerPath: `${OCR_ASSET_BASE}/worker.min.js`,
+        corePath: `${OCR_ASSET_BASE}/core`,
+        langPath: OCR_ASSET_BASE,
         gzip: true,
         workerBlobURL: false,
         logger: (event) => {

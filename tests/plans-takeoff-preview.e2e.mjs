@@ -36,7 +36,7 @@ try {
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.protocol === 'blob:' || url.protocol === 'data:') return route.continue();
-      const localOcrAsset = url.origin === origin && url.pathname.startsWith('/api/plans/ocr-assets/');
+      const localOcrAsset = url.origin === origin && url.pathname.startsWith('/plans-ocr/');
       if (localOcrAsset) {
         ocrAssetRequests.push(url.pathname);
         return route.continue();

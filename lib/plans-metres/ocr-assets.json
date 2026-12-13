@@ -1,0 +1,35 @@
+{
+  "basePath": "/plans-ocr/tesseract-7.0.0-core-7.0.0-fra-1.0.0",
+  "files": [
+    {
+      "path": "worker.min.js",
+      "source": "node_modules/tesseract.js/dist/worker.min.js",
+      "bytes": 111307,
+      "sha256": "576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d"
+    },
+    {
+      "path": "fra.traineddata.gz",
+      "source": "node_modules/@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz",
+      "bytes": 707406,
+      "sha256": "d611139672b3752c7097e671e4a1d9209dfd37f2aeb081ef6487fba3351e9255"
+    },
+    {
+      "path": "core/tesseract-core-lstm.wasm.js",
+      "source": "node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js",
+      "bytes": 3896484,
+      "sha256": "eef5f8b2f8e20e150680b20adaec4a60babafee3adbe8a94583c81fee46e8680"
+    },
+    {
+      "path": "core/tesseract-core-simd-lstm.wasm.js",
+      "source": "node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js",
+      "bytes": 3899472,
+      "sha256": "c58b46a4c796c0b8afccf77591d5b875b6896b45d402bbce8caa6f5362447b38"
+    },
+    {
+      "path": "core/tesseract-core-relaxedsimd-lstm.wasm.js",
+      "source": "node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js",
+      "bytes": 3905767,
+      "sha256": "861a536cf9ef8e63cb644d57bab39c388f37f7d6b6f60024b741c5f6b39a59b3"
+    }
+  ]
+}
