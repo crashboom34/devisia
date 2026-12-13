@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import io
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -127,6 +129,37 @@ def queue_status(executable, config, client):
         return "broker_unavailable"
 
 
+def write_worker_state(path, state, status):
+    value = {
+        "schema": 1,
+        "state": state,
+        "status": status,
+        "observedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(
+        json.dumps(value, separators=(",", ":")), encoding="ascii"
+    )
+    try:
+        for attempt in range(20):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.01)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def read_worker_state(path):
+    return json.loads(path.read_text(encoding="ascii"))
+
+
 def consume(args, client):
     delay = MIN_POLL_DELAY
     previous = None
@@ -135,7 +168,7 @@ def consume(args, client):
             now = datetime.now(timezone.utc).isoformat(timespec="seconds")
             print(now, status, file=log, flush=True)
 
-        args.ready.write_text("ready", encoding="ascii")
+        write_worker_state(args.state, "starting", "not_polled")
         record("worker_started")
         while not args.stop.exists():
             status = queue_status(args.executable, args.config, client)
@@ -145,6 +178,10 @@ def consume(args, client):
             }
             if status not in allowed:
                 status = "broker_unavailable"
+            healthy = status == "idle" or status in TERMINAL_JOBS
+            write_worker_state(
+                args.state, "ready" if healthy else "degraded", status
+            )
             if status in TERMINAL_JOBS or status != previous:
                 record(status)
             if args.once or status == "broker_refused":
@@ -160,6 +197,7 @@ def consume(args, client):
             deadline = time.monotonic() + wait
             while time.monotonic() < deadline and not args.stop.exists():
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
+        write_worker_state(args.state, "stopped", "stop_requested")
         record("worker_stopped")
         return 0
 
@@ -170,7 +208,7 @@ def main():
     parser.add_argument("config", type=Path)
     parser.add_argument("--endpoint")
     parser.add_argument("--log", type=Path)
-    parser.add_argument("--ready", type=Path)
+    parser.add_argument("--state", type=Path)
     parser.add_argument("--stop", type=Path)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
@@ -178,7 +216,7 @@ def main():
         if not args.endpoint:
             print(*current_signature(args.executable, args.config))
             return 0
-        if not (args.ready and args.stop and args.log):
+        if not (args.state and args.stop and args.log):
             parser.error("The broker worker requires readiness, stop and log paths")
         client = QueueClient(args.endpoint, sys.stdin.readline().rstrip("\r\n"))
         return consume(args, client)

@@ -29,6 +29,7 @@ public static class ScannerFake
         if (image == "freshclam.exe")
         {
             File.WriteAllText(Path.Combine(runtime, "freshclam.called"), DateTime.UtcNow.ToString("o"));
+            if (File.Exists(Path.Combine(runtime, "freshclam.hang"))) Thread.Sleep(30000);
             return File.Exists(Path.Combine(runtime, "freshclam.fail")) ? 2 : 0;
         }
 

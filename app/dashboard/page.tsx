@@ -55,7 +55,7 @@ function Activity({ userId }: { userId: string }) {
       <div className="min-w-0 lg:ml-64">
         <header className="work-top">
           <div className="work-wrap">
-            <div className="lg:hidden"><WorkspaceBrand /></div>
+            <div className="lg:hidden"><WorkspaceBrand org={org} /></div>
             {scope?.enabled.includes('workspace_search') && org && <WorkspaceSearch key={org} org={org} />}
             <div className="work-account">
               {scope && scope.organizations.length > 1 && <select className="work-select" value={org}
@@ -74,15 +74,15 @@ function Activity({ userId }: { userId: string }) {
               <h1>Mon activité</h1>
               <p>{organization ? organization + ' · ' : ''}Mes dossiers et devis</p>
             </div>
-            <div className="work-cta">
+            {org && <div className="work-cta">
               <a className="work-secondary" href={workspaceLink('/project/new', org)}><FolderPlus size={17} aria-hidden="true" />Nouveau chantier</a>
               <a className="work-primary" href={workspaceLink('/project/new?mode=devis', org)}><Plus size={19} aria-hidden="true" />Créer un devis</a>
-            </div>
+            </div>}
           </div>
           {error ? <div role="alert" className="work-panel work-state">
             <CircleAlert aria-hidden="true" />Impossible de charger votre activité.
             <button type="button" className="work-link" onClick={refresh}>Réessayer</button>
-            {requested && <button className="work-link" onClick={() => setRequested(null)}>Revenir à mon entreprise</button>}
+            {requested !== null && <button className="work-link" onClick={() => setRequested(null)}>Revenir à mon entreprise</button>}
           </div> : !view || !scope ? <div role="status" className="work-panel work-state">Chargement des dossiers et des devis…</div> : <>
             <section aria-label="Indicateurs des devis" className="work-metrics">
               {[

@@ -66,12 +66,17 @@ begin
     if not private.has_entitlement(org,'workspace_favorites') or not exists(
       select from public.projects where id=p_project_id and organization_id=org and user_id=actor
     ) then raise insufficient_privilege; end if;
-    insert into private.workspace_settings as current_settings(organization_id,user_id,favorites)
-      values(org,actor,case when p_pinned then array[p_project_id] else '{}'::uuid[] end)
-      on conflict (organization_id,user_id) do update set favorites=
-        case when not p_pinned then array_remove(current_settings.favorites,p_project_id)
-          when p_project_id=any(current_settings.favorites) then current_settings.favorites
-          else array_append(current_settings.favorites,p_project_id) end;
+    -- Lock the user's single row before pruning orphan pointers or changing one pin.
+    -- Commercial expiration alone never touches these preferences.
+    insert into private.workspace_settings(organization_id,user_id) values(org,actor)
+      on conflict (organization_id,user_id) do nothing;
+    perform 1 from private.workspace_settings where organization_id=org and user_id=actor for update;
+    update private.workspace_settings s set favorites=
+      array(select f.id from unnest(s.favorites) with ordinality f(id,n)
+        join public.projects p on p.id=f.id and p.organization_id=org and p.user_id=actor
+        where f.id<>p_project_id order by f.n)
+      || case when p_pinned then array[p_project_id] else '{}'::uuid[] end
+      where s.organization_id=org and s.user_id=actor;
   else
     raise invalid_parameter_value;
   end if;

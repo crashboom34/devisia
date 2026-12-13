@@ -1,7 +1,9 @@
 'use client';
 /* eslint-disable react-hooks/exhaustive-deps */
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useCreationScope } from '@/components/dashboard/useWorkspace';
+import { workspaceLink } from '@/lib/workspace';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -16,7 +18,8 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 
 export default function NewClientPage() {
   const router = useRouter();
-  useAuthGuard();
+  const { user: actor } = useAuthGuard();
+  const scope = useCreationScope(actor?.id);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [formData, setFormData] = useState({
@@ -33,6 +36,7 @@ export default function NewClientPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || !scope) return;
     setError('');
 
     if (!formData.name.trim()) {
@@ -44,12 +48,13 @@ export default function NewClientPage() {
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
+      if (!user || scope.actor !== user.id) {
         router.push('/auth/login');
         return;
       }
 
       const { error } = await supabase.from('clients').insert({
+        organization_id: scope.org,
         user_id: user.id,
         name: formData.name,
         company: formData.company,
@@ -64,7 +69,7 @@ export default function NewClientPage() {
 
       if (error) throw error;
 
-      router.push('/dashboard/clients');
+      router.push(workspaceLink('/dashboard/clients', scope.org));
     } catch (err) {
       console.error('Create client Supabase error', err);
       setError('Une erreur est survenue lors de l’enregistrement du client. Veuillez vérifier les informations et réessayer.');
@@ -74,14 +79,14 @@ export default function NewClientPage() {
   };
 
   return (
-    <DashboardLayout showNewQuoteButton={false}>
+    <DashboardLayout org={scope?.org} organization={scope?.name} showNewQuoteButton={false}>
       <div className="max-w-5xl mx-auto space-y-10">
         <PageHeader
           title="Nouveau client"
           subtitle="Ajoutez un client pour suivre vos devis et factures."
           breadcrumbs={[
-            { label: 'dashboard', href: '/dashboard' },
-            { label: 'Clients', href: '/dashboard/clients' },
+            { label: 'Tableau de bord', href: workspaceLink('/dashboard', scope?.org) },
+            { label: 'Clients', href: workspaceLink('/dashboard/clients', scope?.org) },
             { label: 'Nouveau client' },
           ]}
         />
@@ -89,7 +94,8 @@ export default function NewClientPage() {
         <Card className="bg-gradient-to-br from-slate-900/70 via-slate-900/60 to-slate-900/40 border-slate-800 text-white shadow-2xl">
           <CardHeader className="border-b border-slate-800 pb-6">
             <CardTitle className="text-xl">Informations du client</CardTitle>
-            <p className="text-sm text-slate-400">Renseignez les informations clés pour ce contact.</p>
+            <p className="text-sm text-slate-400">{scope?.name ? 'Entreprise · ' + scope.name : 'Renseignez les informations clés pour ce contact.'}</p>
+            {scope === null && <p role="alert" className="text-amber-200">Entreprise inaccessible. Revenez au tableau de bord.</p>}
           </CardHeader>
           <CardContent className="pt-6">
             <form className="space-y-6" onSubmit={handleSubmit}>
@@ -203,12 +209,12 @@ export default function NewClientPage() {
               {error && <p className="text-sm text-red-400">{error}</p>}
 
               <div className="flex flex-col sm:flex-row gap-4 pt-2">
-                <Link href="/dashboard/clients" className="w-full sm:w-auto">
+                <Link href={workspaceLink('/dashboard/clients', scope?.org)} className="w-full sm:w-auto">
                   <Button type="button" variant="outline" className="w-full sm:w-auto border-slate-800" disabled={saving}>
                     Annuler
                   </Button>
                 </Link>
-                <Button type="submit" className="w-full sm:w-auto bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 text-white shadow-lg" disabled={saving}>
+                <Button type="submit" className="w-full sm:w-auto bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 text-white shadow-lg" disabled={saving || !scope}>
                   {saving ? 'Enregistrement...' : 'Enregistrer le client'}
                 </Button>
               </div>

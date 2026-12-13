@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeModelsAllowedForTier,
+  commercialReferenceFor,
+  canSelectCommercialDefault,
   policyConfigurationWarnings,
   tierConfigurationWarnings,
 } from '../lib/ai-commercial-policy';
@@ -22,6 +24,20 @@ const tier = (name: string, defaultId: string, allowed: string[], premium: strin
 });
 
 describe('commercial AI configuration warnings', () => {
+  it('identifies only the three OpenAI references, including one in need of repair', () => {
+    expect(models.map(commercialReferenceFor)).toEqual(['starter', 'business', 'pro', undefined]);
+    expect(commercialReferenceFor({ ...models[0], is_active: false })).toBe('starter');
+    expect(commercialReferenceFor({ ...models[2], provider: 'openrouter' })).toBeUndefined();
+  });
+
+  it('rejects stray entitlements and does not create Business/Sol rights', () => {
+    expect(canSelectCommercialDefault('business', models[2])).toBe(false);
+    expect(canSelectCommercialDefault('business', models[1])).toBe(true);
+    expect(canSelectCommercialDefault('starter', { ...models[0], provider: 'openrouter' })).toBe(false);
+    expect(activeModelsAllowedForTier(tier('starter', 'luna', ['luna', 'sol', 'astra']), models)).toEqual([models[0]]);
+    expect(activeModelsAllowedForTier(tier('business', 'terra', ['terra']), models)).toEqual([models[1]]);
+  });
+
   it('accepts the initial Luna, Terra and Sol subscription matrix', () => {
     expect(tierConfigurationWarnings(tier('starter', 'luna', ['luna']), models)).toEqual([]);
     expect(tierConfigurationWarnings(tier('business', 'terra', ['terra']), models)).toEqual([]);

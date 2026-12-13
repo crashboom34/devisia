@@ -14,6 +14,7 @@ import { PageHeader } from '@/components/dashboard/PageHeader';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { organizationFilter, workspaceLink } from '@/lib/workspace';
 
 interface Client {
   id: string;
@@ -37,6 +38,7 @@ export default function ClientsPage() {
   const { user, loading: authLoading } = useAuthGuard();
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<Client[]>([]);
+  const [org, setOrg] = useState<string>();
   const [filteredClients, setFilteredClients] = useState<Client[]>([]);
   const [searchValue, setSearchValue] = useState('');
   const [error, setError] = useState('');
@@ -66,11 +68,14 @@ export default function ClientsPage() {
     setError('');
 
     try {
-      const { data, error } = await supabase
+      const requested = organizationFilter(new URLSearchParams(location.search));
+      setOrg(requested);
+      let query = supabase
         .from('clients')
         .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+        .eq('user_id', userId);
+      if (requested) query = query.eq('organization_id', requested);
+      const { data, error } = await query.order('created_at', { ascending: false });
 
       if (error) throw error;
 
@@ -83,6 +88,7 @@ export default function ClientsPage() {
 
       setClients(formatted as Client[]);
     } catch (err) {
+      setClients([]);
       console.error('Error loading clients:', err);
       setError("Impossible de charger les clients.");
     } finally {
@@ -139,13 +145,13 @@ export default function ClientsPage() {
   };
 
   return (
-    <DashboardLayout showNewQuoteButton={false}>
+    <DashboardLayout org={org} showNewQuoteButton={false}>
       <div className="max-w-7xl mx-auto space-y-5 lg:space-y-8">
         <PageHeader
           title="Clients"
           subtitle={`${stats.total} client${stats.total > 1 ? 's' : ''}`}
           breadcrumbs={[
-            { label: 'dashboard', href: '/dashboard' },
+            { label: 'Tableau de bord', href: workspaceLink('/dashboard', org) },
             { label: 'Clients' },
           ]}
           actions={
@@ -153,7 +159,7 @@ export default function ClientsPage() {
               <Button variant="ghost" size="icon" onClick={handleRefresh} className="h-8 w-8 text-slate-400">
                 <RefreshCw className="h-4 w-4" />
               </Button>
-              <Link href="/dashboard/clients/new">
+              <Link href={workspaceLink('/dashboard/clients/new', org)}>
                 <Button size="xs" variant="primary">
                   <Users className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Nouveau client</span>
@@ -200,7 +206,7 @@ export default function ClientsPage() {
             description="Ajoutez votre premier client pour gerer vos relations."
             action={{
               label: 'Ajouter un client',
-              onClick: () => router.push('/dashboard/clients/new'),
+              onClick: () => router.push(workspaceLink('/dashboard/clients/new', org)),
             }}
           />
         ) : (

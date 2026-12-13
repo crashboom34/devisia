@@ -19,6 +19,15 @@ describe('AI administration security boundaries', () => {
     }
   });
 
+  it('consolidates legacy assignment and model URLs in the audited administrator centre', () => {
+    expect(legacyModels).toContain("redirect('/admin/ai#modeles')");
+    expect(legacySubscriptions).toContain('/admin/ai#abonnements');
+    expect(legacySubscriptions).not.toContain('set_subscription_tier_model');
+    expect(legacySubscriptions).not.toContain("from('ai_models')");
+    expect(legacySubscriptions).not.toContain('formData.ai_model_id');
+    expect(legacySubscriptions).not.toMatch(/\.update\(\{[^}]*ai_model_id/s);
+  });
+
   it('only adds catalog entries inactive and never exposes physical deletion', () => {
     expect(controlCenter).toContain("catalog_category: 'experimental'");
     expect(controlCenter).toContain('is_active: false');

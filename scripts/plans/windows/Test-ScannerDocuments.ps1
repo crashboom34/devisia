@@ -24,11 +24,18 @@ try {
     if (-not (Test-Path -LiteralPath $taskFile -PathType Leaf)) { throw 'Autostart XML was not prepared.' }
     $xml = Get-Content -Raw -LiteralPath $taskFile
     if ($xml -notmatch '<RunLevel>LeastPrivilege</RunLevel>' -or
+        $xml -notmatch '-WindowStyle Hidden -File' -or
         $xml -notmatch '<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>' -or
         $xml -match 'Bearer|scanner-token|SecureString') {
         throw 'Autostart XML is unsafe or incomplete.'
     }
     if (($prepared -join "`n") -notmatch 'prepared_not_installed') { throw 'Preparation did not state its non-installed status.' }
+    try {
+        & $script -Action Plan -Profile Production -NoPopup
+        throw 'Production accepted disabled local alerts.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'garde-fous de supervision') { throw }
+    }
     try {
         & $script -Action Start -Profile Qualification -KitRoot $testRoot
         throw 'Start accepted an incomplete kit.'
@@ -46,7 +53,10 @@ try {
         Set-Content -LiteralPath (Join-Path $vendor $name) -Value '' -Encoding ascii
     }
     Set-Content -LiteralPath (Join-Path $testRoot 'worker-portable.py') -Value '' -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value '' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value @(
+        'TCPSocket 23312'
+        'TCPAddr 127.0.0.1'
+    ) -Encoding ascii
     Set-Content -LiteralPath (Join-Path $runtime 'freshclam.conf') -Value '' -Encoding ascii
     @{
         projectRef = 'vibvekzkhadsiabfvhkp'
@@ -54,6 +64,21 @@ try {
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runtime '.env.scanner.local') -Encoding utf8NoBOM
     ConvertTo-SecureString ('T' * 43) -AsPlainText -Force |
         Export-Clixml -LiteralPath (Join-Path $runtime 'scanner-token.dpapi')
+
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value @(
+        'TCPSocket 23312'
+        'TCPAddr 0.0.0.0'
+    ) -Encoding ascii
+    try {
+        & $script -Action Start -Profile Qualification -KitRoot $testRoot -NoPopup
+        throw 'Start accepted a non-loopback ClamAV configuration.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'uniquement sur 127\.0\.0\.1') { throw }
+    }
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value @(
+        'TCPSocket 23312'
+        'TCPAddr 127.0.0.1'
+    ) -Encoding ascii
 
     $mutexHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
         [Text.Encoding]::UTF8.GetBytes("$([IO.Path]::GetFullPath($testRoot))|Qualification"))).Substring(0, 24)
@@ -81,7 +106,7 @@ Start-Sleep -Seconds 30
     $supervisorError = Join-Path $testRoot 'supervisor.error.log'
     $supervisor = Start-Process -FilePath $pwsh -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput $supervisorOut -RedirectStandardError $supervisorError -ArgumentList @(
-        "-NoProfile -NonInteractive -File `"$script`" -Action RunSupervisor -Profile Qualification -KitRoot `"$testRoot`""
+        "-NoProfile -NonInteractive -File `"$script`" -Action RunSupervisor -Profile Qualification -KitRoot `"$testRoot`" -NoPopup"
     )
     Start-Sleep -Milliseconds 750
     if ($supervisor.HasExited) {

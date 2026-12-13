@@ -56,6 +56,12 @@ select pg_temp.verify(public.workspace_context(:'actor')->'favorites'='[]'::json
   (select count(*)=0 from public.search_workspace(:'actor','Chantier') where kind='project'), 'Préférences et dossiers personnels cloisonnés');
 select set_config('request.jwt.claims',jsonb_build_object('sub',:'actor','role','authenticated')::text,true);
 reset role;
+-- Occupied slots whose documents are no longer visible must not saturate the limit.
+update private.workspace_settings set favorites=array(select gen_random_uuid() from generate_series(1,40)) where user_id=:'actor';
+set local role authenticated;
+select pg_temp.verify(public.save_workspace(:'actor',:'project',true,null)->'favorites'=jsonb_build_array(:'project'::text),
+ 'Les favoris inaccessibles ne bloquent pas les quarante emplacements');
+reset role;
 update private.beta_features set mode='closed' where feature_key like 'workspace\_%';
 set local role authenticated;
 select pg_temp.verify(public.workspace_context(null)->'favorites'='[]'::jsonb

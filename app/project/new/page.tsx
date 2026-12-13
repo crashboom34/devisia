@@ -1,8 +1,9 @@
 'use client';
 import { openProject } from '@/lib/project-navigation';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { organizationFilter, parseWorkspace } from '@/lib/workspace';
+import { useState, type FormEvent } from 'react';
+import { useCreationScope } from '@/components/dashboard/useWorkspace';
+import { workspaceLink } from '@/lib/workspace';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, FileText, Keyboard, Mic, Loader2 } from 'lucide-react';
@@ -25,27 +26,8 @@ export default function NewProjectPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
-  const [quoteMode, setQuoteMode] = useState(false);
-  const [scope, setScope] = useState<{ actor: string; org?: string; name?: string } | null>();
-
-  useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController();
-    const actor = user.id;
-    async function read() {
-      const params = new URLSearchParams(location.search);
-      setQuoteMode(params.get('mode') === 'devis');
-      const org = organizationFilter(params);
-      if (!org) { setScope({ actor }); return; }
-      const { data, error } = await supabase.rpc('workspace_context', { p_organization_id: org }).abortSignal(controller.signal);
-      if (error) throw error;
-      const workspace = parseWorkspace(data, org);
-      const name = workspace.organizations.find(item => item.id === org)?.name;
-      if (!controller.signal.aborted) setScope({ actor, org, name });
-    }
-    void read().catch(() => { if (!controller.signal.aborted) setScope(null); });
-    return () => controller.abort();
-  }, [user]);
+  const scope = useCreationScope(user?.id);
+  const quoteMode = scope?.quote ?? false;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -59,7 +41,7 @@ export default function NewProjectPage() {
         return;
       }
       const { data, error } = await supabase.from('projects').insert({
-        ...(scope.org ? { organization_id: scope.org } : {}),
+        organization_id: scope.org,
         user_id: user.id, title: title.trim(), description: description.trim(), status: 'draft',
       }).select('id').single();
       if (error) throw error;
@@ -72,9 +54,9 @@ export default function NewProjectPage() {
   }
 
   return (
-    <DashboardLayout showNewQuoteButton={false}>
+    <DashboardLayout org={scope?.org} organization={scope?.name} showNewQuoteButton={false}>
       <div className="mx-auto max-w-3xl px-1 pb-12">
-        <Link href="/dashboard" className="mb-7 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white">
+        <Link href={workspaceLink('/dashboard', scope?.org)} className="mb-7 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white">
           <ArrowLeft className="h-4 w-4" /> Retour aux projets
         </Link>
         <div className="mb-7 max-w-xl">
@@ -120,7 +102,7 @@ export default function NewProjectPage() {
                 <p className="text-xs text-slate-400">Vous pourrez compléter et corriger les informations avant de créer un devis.</p>
               </div>
               <div className="flex flex-col-reverse gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <Button asChild variant="ghost" className="w-full text-slate-300 sm:w-auto"><Link href="/dashboard">Annuler</Link></Button>
+                <Button asChild variant="ghost" className="w-full text-slate-300 sm:w-auto"><Link href={workspaceLink('/dashboard', scope?.org)}>Annuler</Link></Button>
                 <Button type="submit" disabled={authLoading || loading || !scope || scope.actor !== user?.id || !title.trim() || !description.trim()}
                   className="w-full bg-none bg-cyan-800 text-white hover:bg-cyan-700 sm:w-auto">
                   {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}

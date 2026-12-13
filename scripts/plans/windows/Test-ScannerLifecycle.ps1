@@ -31,7 +31,8 @@ function Wait-State([scriptblock] $Condition, [int] $Seconds = 12) {
 }
 
 function Invoke-Scanner([string] $Action) {
-    $output = & $scanner -Action $Action -Profile Qualification -KitRoot $kit
+    $output = & $scanner -Action $Action -Profile Qualification -KitRoot $kit `
+        -FreshClamTimeoutSeconds 2 -WorkerSignalTimeoutSeconds 3 -NoPopup
     if ($LASTEXITCODE) { throw "Scanner action $Action failed with $LASTEXITCODE" }
     return @($output)
 }
@@ -46,7 +47,10 @@ try {
         Copy-Item -LiteralPath $fake -Destination (Join-Path $vendor $name)
     }
     Copy-Item -LiteralPath (Join-Path $fixtureRoot 'worker-fake.py') -Destination (Join-Path $kit 'worker-portable.py')
-    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value 'TCPSocket 23312' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Value @(
+        'TCPSocket 23312'
+        'TCPAddr 127.0.0.1'
+    ) -Encoding ascii
     Set-Content -LiteralPath (Join-Path $runtime 'freshclam.conf') -Value '# offline fixture' -Encoding ascii
     [datetime]::UtcNow.ToString('yyyy-MM-dd') | Set-Content -LiteralPath (Join-Path $runtime 'freshclam-utc.txt') -Encoding ascii
     @{
@@ -83,34 +87,63 @@ try {
         throw 'More than one managed engine is running.'
     }
 
+    # A living worker reporting a broker outage must degrade the supervisor,
+    # alert once, keep its PID and recover after the next healthy local poll.
+    Set-Content -LiteralPath (Join-Path $runtime 'worker.poll-status') -Value broker_rate_limited -Encoding ascii
+    [void](Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'WORKER_BROKER_RATE_LIMITED' })
+    $workerDuringOutage = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json).Id
+    if ($workerDuringOutage -ne $firstWorker -or -not (Get-Process -Id $firstWorker -ErrorAction SilentlyContinue)) {
+        throw 'A broker outage restarted or stopped the living consumer.'
+    }
+    Remove-Item -LiteralPath (Join-Path $runtime 'worker.poll-status') -Force
+    [void](Wait-State { param($value) $value.state -eq 'running' -and $value.code -eq 'READY' })
+
+    # A stale worker signal is fail-closed, alerts locally, then restarts only
+    # the owned local stack and recovers after the cooperative stop.
+    Set-Content -LiteralPath (Join-Path $runtime 'worker.freeze-state') -Value freeze -Encoding ascii
+    [void](Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'WORKER_SIGNAL_STALE' } 10)
+    Remove-Item -LiteralPath (Join-Path $runtime 'worker.freeze-state') -Force
+    [void](Wait-State { param($value) $value.state -eq 'running' -and $value.code -eq 'READY' } 15)
+    $workerAfterStale = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json).Id
+    if ($workerAfterStale -eq $firstWorker) { throw 'A stale worker signal did not trigger a supervised recovery.' }
+
     # Crash a running consumer once. The supervisor must replace only that
     # managed process and keep the stack available.
     Set-Content -LiteralPath (Join-Path $runtime 'worker.crash-running') -Value crash -Encoding ascii
-    $deadline = [datetime]::UtcNow.AddSeconds(12)
+    $deadline = [datetime]::UtcNow.AddSeconds(25)
     do {
         Start-Sleep -Milliseconds 100
         $workerRecord = Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json
-    } while ($workerRecord.Id -eq $firstWorker -and [datetime]::UtcNow -lt $deadline)
-    if ($workerRecord.Id -eq $firstWorker -or -not (Get-Process -Id $workerRecord.Id -ErrorAction SilentlyContinue)) {
+    } while ($workerRecord.Id -eq $workerAfterStale -and [datetime]::UtcNow -lt $deadline)
+    if ($workerRecord.Id -eq $workerAfterStale -or -not (Get-Process -Id $workerRecord.Id -ErrorAction SilentlyContinue)) {
         throw 'The consumer did not recover after its simulated crash.'
     }
     [void](Wait-State { param($value) $value.state -eq 'running' })
+    $clamdBeforeUpdate = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'clamd.json') | ConvertFrom-Json).Id
+    $workerBeforeUpdate = $workerRecord.Id
 
-    # A failed daily update must alert locally, keep the old fresh signatures
-    # under verification and expose a degraded state instead of claiming READY.
-    Set-Content -LiteralPath (Join-Path $runtime 'freshclam.fail') -Value fail -Encoding ascii
+    # A hung daily update must be killed by its watchdog, alert locally, keep
+    # the old fresh signatures under verification and expose a degraded state
+    # instead of claiming READY.
+    Set-Content -LiteralPath (Join-Path $runtime 'freshclam.hang') -Value hang -Encoding ascii
     [void](Invoke-Scanner Update)
-    $degraded = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'SIGNATURE_UPDATE_RETRY_PENDING' }
+    $degraded = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'SIGNATURE_UPDATE_RETRY_PENDING' } 45
     $alertPath = Join-Path $runtime 'scanner-alert.log'
     if (-not (Test-Path -LiteralPath $alertPath -PathType Leaf)) {
         throw 'The failed update did not create a local alert record.'
     }
-    if ((Get-Content -Raw -LiteralPath $alertPath) -notmatch 'FreshClam') {
+    $alerts = Get-Content -Raw -LiteralPath $alertPath
+    if ($alerts -notmatch 'WORKER_BROKER_RATE_LIMITED' -or $alerts -notmatch 'WORKER_SIGNAL_STALE' -or
+        $alerts -notmatch 'WORKER_EXITED' -or $alerts -notmatch 'FreshClam') {
         throw 'The failed signature update was hidden by an earlier process alert.'
+    }
+    if (Get-Process -Name freshclam -ErrorAction SilentlyContinue |
+        Where-Object Path -CEQ (Join-Path $vendor 'freshclam.exe')) {
+        throw 'FreshClam watchdog left its owned process running.'
     }
     $currentClamd = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'clamd.json') | ConvertFrom-Json).Id
     $currentWorker = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json).Id
-    if ($currentClamd -eq $firstClamd -or $currentWorker -eq $firstWorker) {
+    if ($currentClamd -eq $clamdBeforeUpdate -or $currentWorker -eq $workerBeforeUpdate) {
         throw 'Update did not restart the managed stack.'
     }
 
@@ -121,7 +154,7 @@ try {
 
     # A foreign listener must remain untouched. RunSupervisor stays degraded
     # until Stop and records the refusal without starting the fake engine.
-    Remove-Item -LiteralPath (Join-Path $runtime 'freshclam.fail') -Force
+    Remove-Item -LiteralPath (Join-Path $runtime 'freshclam.hang') -Force
     [datetime]::UtcNow.ToString('yyyy-MM-dd') | Set-Content -LiteralPath (Join-Path $runtime 'freshclam-utc.txt') -Encoding ascii
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 23312)
     $listener.Start()
@@ -131,7 +164,7 @@ try {
         $err = Join-Path $kit 'port-occupied.error.log'
         $arguments = "-NoProfile -NonInteractive -File `"$scanner`" -Action RunSupervisor -Profile Qualification -KitRoot `"$kit`""
         $portSupervisor = Start-Process -FilePath $pwsh -WindowStyle Hidden -PassThru `
-            -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList $arguments
+            -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList ($arguments + ' -FreshClamTimeoutSeconds 2 -WorkerSignalTimeoutSeconds 3 -NoPopup')
         [void](Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -like 'Port_local_occup*' })
         if ($portSupervisor.HasExited) { throw 'Port conflict terminated supervision instead of staying safely degraded.' }
         Set-Content -LiteralPath (Join-Path $runtime 'supervisor.stop') -Value stop -Encoding ascii
@@ -150,7 +183,7 @@ try {
         Network = 'loopback_only'
         PermanentInstallation = $false
         ExternalService = $false
-        Scenarios = @('stale_start','single_instance','worker_crash','update_failure','alert','clean_stop','port_occupied')
+        Scenarios = @('stale_start','single_instance','worker_poll_degraded','worker_poll_recovery','worker_signal_stale','worker_signal_recovery','worker_crash','update_watchdog','distinct_alerts','clean_stop','port_occupied')
     }
 } finally {
     try { & $scanner -Action Stop -Profile Qualification -KitRoot $kit | Out-Null } catch {}

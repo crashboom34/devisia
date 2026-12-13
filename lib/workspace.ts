@@ -56,6 +56,13 @@ export function workspaceLink(path: string, org?: string) {
   return path + (path.includes('?') ? '&' : '?') + 'entreprise=' + org;
 }
 
+/** Navigation only. New-site CTAs deliberately use workspaceLink without quote mode. */
+export function workspaceDestination(path: string, org?: string) {
+  if (path === '/project/new') return workspaceLink('/project/new?mode=devis', org);
+  return ['/dashboard', '/dashboard/quotes', '/dashboard/jobs', '/dashboard/team', '/dashboard/clients'].includes(path)
+    ? workspaceLink(path, org) : path;
+}
+
 export function projectLink(id: string, action?: PlanAction) {
   return '/project/' + encodeURIComponent(id) + (action ? '?atelier=' + action : '');
 }

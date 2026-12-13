@@ -220,6 +220,7 @@ describe('catalogue administrateur IA', () => {
 
   it('expose les cinq fragments de navigation sans ajouter de route', () => {
     expect(AI_ADMIN_HASH_TARGETS).toEqual({
+      abonnements: { tab: 'plans', sectionId: 'abonnements' },
       modeles: { tab: 'models', sectionId: 'modeles' },
       consommation: { tab: 'usage', sectionId: 'consommation' },
       budgets: { tab: 'budgets', sectionId: 'budgets' },

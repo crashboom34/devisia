@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ArrowRight, ArrowUp, Box, BriefcaseBusiness, Check, FileText, LockKeyhole, Ruler, Settings,
   ShoppingCart, SlidersHorizontal, UploadCloud, Users, UsersRound } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { actionLabels, defaultActions, folded, projectLink, workspaceActions, workspaceLink,
+import { actionLabels, defaultActions, folded, projectLink, workspaceActions, workspaceDestination, workspaceLink,
   type ActionKey, type PlanAction, type ProjectSummary, type Workspace } from '@/lib/workspace';
 
 const icons = { import: UploadCloud, measures: Ruler, volume: Box, purchases: ShoppingCart,
@@ -73,8 +73,8 @@ export function WorkspaceActions({ scope, projects, saving, onSave, saveError }:
           const locked = !workspaceActions(key, scope.enabled);
           const content = <><Icon size={20} aria-hidden="true" /><span>{actionLabels[key]}</span>
             {locked && <><LockKeyhole size={13} aria-hidden="true" /><span className="sr-only">Accès requis</span></>}</>;
-          if (!locked && key in destinations) return <a key={key} href={key === 'quotes'
-            ? workspaceLink(destinations.quotes, scope.organization_id) : destinations[key as keyof typeof destinations]}>{content}</a>;
+          if (!locked && key in destinations) return <a key={key} href={workspaceDestination(
+            destinations[key as keyof typeof destinations], scope.organization_id)}>{content}</a>;
           return <button type="button" key={key} aria-haspopup="dialog"
             onClick={() => { setQuery(''); setLimit(10); setAction(key); }}>{content}</button>;
         })}

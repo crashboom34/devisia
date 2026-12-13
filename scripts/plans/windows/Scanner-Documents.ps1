@@ -5,7 +5,12 @@ param(
     [ValidateSet('Qualification','Production')]
     [string] $Profile = 'Qualification',
     [string] $ProductionRelease,
-    [string] $KitRoot = $PSScriptRoot
+    [string] $KitRoot = $PSScriptRoot,
+    [ValidateRange(1, 900)]
+    [int] $FreshClamTimeoutSeconds = 300,
+    [ValidateRange(3, 600)]
+    [int] $WorkerSignalTimeoutSeconds = 150,
+    [switch] $NoPopup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +50,10 @@ $releaseAllowed = $Profile -ne 'Production' -or $ProductionRelease -ceq $referen
 $mutexHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
     [Text.Encoding]::UTF8.GetBytes("$KitRoot|$Profile"))).Substring(0, 24)
 $supervisorMutexName = "Local\DevisiaScanner-$mutexHash"
+if ($Profile -eq 'Production' -and
+    ($NoPopup -or $FreshClamTimeoutSeconds -ne 300 -or $WorkerSignalTimeoutSeconds -ne 150)) {
+    throw 'Les garde-fous de supervision de production ne peuvent pas être relâchés.'
+}
 
 function Write-AtomicJson([string] $Path, [hashtable] $Value) {
     $temporary = "$Path.$PID.tmp"
@@ -93,11 +102,35 @@ function Set-ScannerStatus([string] $State, [string] $Code, [hashtable] $Extra =
 function Notify-LocalProblem([string] $Code) {
     $line = "{0} {1}" -f [datetime]::UtcNow.ToString('o'), $Code
     Add-Content -LiteralPath $alertFile -Value $line -Encoding ascii
+    if ((Get-Item -LiteralPath $alertFile).Length -gt 65536) {
+        @(Get-Content -LiteralPath $alertFile -Tail 200) |
+            Set-Content -LiteralPath $alertFile -Encoding ascii
+    }
+    if ($NoPopup) { return }
     $messenger = Get-Command msg.exe -CommandType Application -ErrorAction SilentlyContinue
     if ($messenger) {
         Start-Process -FilePath $messenger.Source -WindowStyle Hidden -ArgumentList @(
             $env:USERNAME, '/TIME:30', "Devisia : scanner indisponible ($Code). Consultez Status."
         ) | Out-Null
+    }
+}
+
+function Assert-LoopbackConfiguration {
+    if (-not (Test-Path -LiteralPath $profileConfig -PathType Leaf)) {
+        throw 'Profil local du scanner absent.'
+    }
+    $directives = @(Get-Content -LiteralPath $config | ForEach-Object {
+        ($_ -replace '#.*$','').Trim()
+    } | Where-Object { $_ })
+    $sockets = @($directives | Where-Object { $_ -match '^TCPSocket\s+' } |
+        ForEach-Object { ($_ -split '\s+', 2)[1] })
+    $addresses = @($directives | Where-Object { $_ -match '^TCPAddr\s+' } |
+        ForEach-Object { ($_ -split '\s+', 2)[1] })
+    if ($sockets.Count -ne 1 -or $sockets[0] -cne [string]$port) {
+        throw 'Port ClamAV du profil local refusé.'
+    }
+    if ($addresses.Count -ne 1 -or $addresses[0] -cne '127.0.0.1') {
+        throw 'ClamAV doit écouter uniquement sur 127.0.0.1.'
     }
 }
 
@@ -113,6 +146,7 @@ function Assert-Dependencies {
     if ($organization -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
         throw 'Identifiant entreprise absent ou invalide.'
     }
+    Assert-LoopbackConfiguration
 }
 
 function Get-Python {
@@ -135,8 +169,19 @@ function Update-Signatures {
     if ((Get-OwnedProcess 'worker' (Get-Python)) -or (Get-OwnedProcess 'clamd' $engine)) {
         throw 'Le scanner doit être arrêté avant FreshClam.'
     }
-    & $fresh "--config-file=$updateConfig"
-    if ($LASTEXITCODE -ne 0) { throw "FreshClam a renvoyé le code $LASTEXITCODE." }
+    $run = [guid]::NewGuid().ToString('N')
+    $process = Start-Process -FilePath $fresh -WindowStyle Hidden -PassThru `
+        -ArgumentList ('--config-file="' + $updateConfig + '"') -WorkingDirectory $vendor `
+        -RedirectStandardOutput (Join-Path $runtime "freshclam-$run.log") `
+        -RedirectStandardError (Join-Path $runtime "freshclam-$run-error.log")
+    if (-not $process.WaitForExit($FreshClamTimeoutSeconds * 1000)) {
+        try { if (-not $process.HasExited) { $process.Kill() } }
+        catch [InvalidOperationException] {}
+        if (-not $process.WaitForExit(15000)) { throw 'FreshClam reste actif après son watchdog.' }
+        throw "FreshClam watchdog timeout after $FreshClamTimeoutSeconds seconds."
+    }
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { throw "FreshClam a renvoyé le code $($process.ExitCode)." }
     [datetime]::UtcNow.ToString('yyyy-MM-dd') | Set-Content -LiteralPath $updateStamp -Encoding ascii
 }
 
@@ -170,9 +215,9 @@ function Start-DocumentWorker([switch] $Single) {
     if ($secret -isnot [securestring]) { throw 'Format du coffre machine inattendu.' }
     $token = [Net.NetworkCredential]::new('', $secret).Password
     $run = [guid]::NewGuid().ToString('N')
-    $ready = Join-Path $runtime "worker-$run.ready"
+    $state = Join-Path $runtime "worker-$run.status.json"
     $stop = Join-Path $runtime "worker-$run.stop"
-    $arguments = @($adapter,$client,$config,'--endpoint',$endpoint,'--ready',$ready,'--stop',$stop,'--log',$workLog)
+    $arguments = @($adapter,$client,$config,'--endpoint',$endpoint,'--state',$state,'--stop',$stop,'--log',$workLog)
     if ($Single) { $arguments += '--once' }
     $start = [Diagnostics.ProcessStartInfo]::new($python)
     $start.WorkingDirectory = $KitRoot
@@ -195,12 +240,46 @@ function Start-DocumentWorker([switch] $Single) {
         if ($process.ExitCode -ne 0) { throw "Lecture de file en échec : $result" }
         return $result
     }
+    $launchedAt = [datetime]::UtcNow.AddSeconds(-1)
     $deadline = [datetime]::UtcNow.AddSeconds(15)
     while (-not $process.HasExited -and [datetime]::UtcNow -lt $deadline) {
-        if (Test-Path -LiteralPath $ready -PathType Leaf) { return $process.Id }
+        $signal = Read-Json $state
+        try {
+            $observed = [DateTimeOffset]::Parse(
+                [string]$signal.observedAt,
+                [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::RoundtripKind
+            ).UtcDateTime
+            if ($signal.schema -eq 1 -and $signal.state -in @('ready','degraded') -and
+                $observed -ge $launchedAt) { return $process.Id }
+        } catch {}
         Start-Sleep -Milliseconds 250
     }
     throw "Le consommateur n'est pas devenu prêt."
+}
+
+function Get-WorkerSignal([pscustomobject] $OwnedWorker) {
+    $state = Read-Json (Join-Path $runtime "worker-$($OwnedWorker.Run).status.json")
+    if (-not $state -or $state.schema -ne 1 -or $state.state -notin @('ready','degraded')) {
+        return [pscustomobject]@{ State = 'stale'; Code = 'WORKER_SIGNAL_MISSING'; Status = '' }
+    }
+    try {
+        $observed = [DateTimeOffset]::Parse(
+            [string]$state.observedAt,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind
+        ).UtcDateTime
+    } catch {
+        return [pscustomobject]@{ State = 'stale'; Code = 'WORKER_SIGNAL_INVALID'; Status = '' }
+    }
+    if ($observed -lt [datetime]::UtcNow.AddSeconds(-$WorkerSignalTimeoutSeconds)) {
+        return [pscustomobject]@{ State = 'stale'; Code = 'WORKER_SIGNAL_STALE'; Status = [string]$state.status }
+    }
+    if ($state.state -eq 'ready') {
+        return [pscustomobject]@{ State = 'ready'; Code = 'READY'; Status = [string]$state.status }
+    }
+    $status = ([string]$state.status -replace '[^A-Za-z0-9_.-]','_').ToUpperInvariant()
+    return [pscustomobject]@{ State = 'degraded'; Code = "WORKER_$status"; Status = [string]$state.status }
 }
 
 function Stop-Worker {
@@ -255,6 +334,8 @@ function Run-Supervisor {
     $failureCount = 0
     $nextUpdateAttempt = [datetime]::MinValue
     $signatureUpdateFailed = $false
+    $activeProblemCode = ''
+    $lastAlertAt = [datetime]::MinValue
     try {
         Set-ScannerStatus starting STARTING
         while (-not (Test-Path -LiteralPath $stopRequest)) {
@@ -273,11 +354,6 @@ function Run-Supervisor {
                 $signature = Start-Clam
                 $worker = Get-OwnedProcess 'worker' (Get-Python)
                 if (-not $worker) { [void](Start-DocumentWorker) }
-                if ($signatureUpdateFailed) {
-                    Set-ScannerStatus degraded SIGNATURE_UPDATE_RETRY_PENDING @{ signature = $signature }
-                } else {
-                    Set-ScannerStatus running READY @{ signature = $signature }
-                }
                 $stableSince = [datetime]::UtcNow
                 do {
                     if (Test-Path -LiteralPath $stopRequest) { break }
@@ -287,7 +363,27 @@ function Run-Supervisor {
                     if ($stamp -ne [datetime]::UtcNow.ToString('yyyy-MM-dd') -and
                         [datetime]::UtcNow -ge $nextUpdateAttempt) { break }
                     if (-not (Get-OwnedProcess 'clamd' $engine)) { throw 'CLAMD_EXITED' }
-                    if (-not (Get-OwnedProcess 'worker' (Get-Python))) { throw 'WORKER_EXITED' }
+                    $worker = Get-OwnedProcess 'worker' (Get-Python)
+                    if (-not $worker) { throw 'WORKER_EXITED' }
+                    $workerSignal = Get-WorkerSignal $worker
+                    if ($workerSignal.State -eq 'stale') { throw $workerSignal.Code }
+                    if ($workerSignal.State -eq 'degraded') {
+                        Set-ScannerStatus degraded $workerSignal.Code @{
+                            signature = $signature; pollStatus = $workerSignal.Status
+                        }
+                        $now = [datetime]::UtcNow
+                        if ($activeProblemCode -cne $workerSignal.Code -or
+                            $now -ge $lastAlertAt.AddMinutes(30)) {
+                            Notify-LocalProblem $workerSignal.Code
+                            $lastAlertAt = $now
+                        }
+                        $activeProblemCode = $workerSignal.Code
+                    } elseif ($signatureUpdateFailed) {
+                        Set-ScannerStatus degraded SIGNATURE_UPDATE_RETRY_PENDING @{ signature = $signature }
+                    } else {
+                        Set-ScannerStatus running READY @{ signature = $signature; pollStatus = $workerSignal.Status }
+                        $activeProblemCode = ''
+                    }
                     if ($failureCount -gt 0 -and [datetime]::UtcNow -ge $stableSince.AddMinutes(5)) {
                         $failureCount = 0
                     }
@@ -307,7 +403,12 @@ function Run-Supervisor {
                 }
                 try { [void](Stop-Stack) } catch { $code = 'STOP_FAILED' }
                 Set-ScannerStatus degraded $code @{ failures = $failureCount }
-                if ($failureCount -eq 1 -or $failureCount % 5 -eq 0) { Notify-LocalProblem $code }
+                $now = [datetime]::UtcNow
+                if ($activeProblemCode -cne $code -or $now -ge $lastAlertAt.AddMinutes(30)) {
+                    Notify-LocalProblem $code
+                    $lastAlertAt = $now
+                }
+                $activeProblemCode = $code
                 $delay = [Math]::Min(300, [Math]::Pow(2, [Math]::Min($failureCount, 8)))
                 $deadline = [datetime]::UtcNow.AddSeconds($delay)
                 while ([datetime]::UtcNow -lt $deadline -and -not (Test-Path -LiteralPath $stopRequest)) {
@@ -350,7 +451,7 @@ switch ($Action) {
         $pwsh = (Get-Process -Id $PID).Path
         $script = [Security.SecurityElement]::Escape($PSCommandPath)
         $command = [Security.SecurityElement]::Escape($pwsh)
-        $argument = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`""
+        $argument = "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`" -FreshClamTimeoutSeconds $FreshClamTimeoutSeconds -WorkerSignalTimeoutSeconds $WorkerSignalTimeoutSeconds"
         if ($Profile -eq 'Production') { $argument += " -ProductionRelease $reference" }
         $argument = [Security.SecurityElement]::Escape($argument)
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -376,7 +477,8 @@ switch ($Action) {
         $existing = Get-Supervisor
         if ($existing) { Write-Output "supervisor_running $($existing.Id)"; break }
         Remove-Item -LiteralPath $stopRequest -Force -ErrorAction SilentlyContinue
-        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`""
+        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`" -FreshClamTimeoutSeconds $FreshClamTimeoutSeconds -WorkerSignalTimeoutSeconds $WorkerSignalTimeoutSeconds"
+        if ($NoPopup) { $arguments += ' -NoPopup' }
         if ($Profile -eq 'Production') { $arguments += " -ProductionRelease $reference" }
         $launchedAt = [datetime]::UtcNow
         $run = [guid]::NewGuid().ToString('N')
@@ -399,9 +501,13 @@ switch ($Action) {
                         [Globalization.DateTimeStyles]::RoundtripKind
                     ).UtcDateTime
                 }
-                $confirmed = $status.state -eq 'running' -and $observedAt -ge $launchedAt
+                $confirmed = $status.state -in @('running','degraded') -and $observedAt -ge $launchedAt
             } catch { $confirmed = $false }
-            if ($confirmed) { Write-Output "supervisor_started $($process.Id)"; break }
+            if ($confirmed) {
+                if ($status.state -eq 'running') { Write-Output "supervisor_started $($process.Id)" }
+                else { Write-Output "supervisor_started_degraded $($process.Id) $($status.code)" }
+                break
+            }
             if ($process.HasExited) { throw 'Le superviseur a quitté pendant le démarrage.' }
             Start-Sleep -Seconds 1
         } while ([datetime]::UtcNow -lt $deadline)

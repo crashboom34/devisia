@@ -3,7 +3,11 @@
 begin;
 do $$
 begin
-  if current_database() not in ('devisia_v136_queue_qa','devisia_v136_queue_qa_atomic') then
+  if current_database() not in ('devisia_v136_queue_qa','devisia_v136_queue_qa_atomic')
+    and not (current_database() ~ '^devisia137_[a-z][a-z0-9_]{0,40}_queue$'
+      and inet_server_addr() is not distinct from '127.0.0.1'::inet
+      and exists(select from auth.users where id='13700000-0000-4000-8000-000000000001'
+        and email='commercial-super-admin@example.test')) then
     raise exception 'Plan scan fixtures require the disposable queue database';
   end if;
 end;

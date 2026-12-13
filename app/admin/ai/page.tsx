@@ -47,6 +47,8 @@ import {
 } from '@/lib/ai-control-center';
 import {
   activeModelsAllowedForTier,
+  canSelectCommercialDefault,
+  commercialReferenceFor,
   policyConfigurationWarnings,
   tierConfigurationWarnings,
 } from '@/lib/ai-commercial-policy';
@@ -262,6 +264,8 @@ export default function AiControlCenterPage() {
   const { loading } = useAuthGuard({ requireSuperAdmin: true });
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [models, setModels] = useState<AiModel[]>([]);
+  const [savedModels, setSavedModels] = useState<AiModel[]>([]);
+  const [catalogPage, setCatalogPage] = useState(0);
   const [tiers, setTiers] = useState<SubscriptionTier[]>([]);
   const [policies, setPolicies] = useState<PlanAiPolicy[]>([]);
   const [usage, setUsage] = useState<AiUsageEvent[]>([]);
@@ -342,6 +346,7 @@ export default function AiControlCenterPage() {
     const loadedModels = (results[1].data ?? []) as AiModel[];
     setProviders(loadedProviders);
     setModels(loadedModels);
+    setSavedModels(loadedModels);
     setPersistedActiveModelIds(new Set(loadedModels.filter((model) => model.is_active).map((model) => model.id)));
     setTiers(((results[2].data ?? []) as TierEntitlementResult[]).map((tier) => ({
       ...tier,
@@ -424,7 +429,7 @@ export default function AiControlCenterPage() {
   useEffect(() => {
     const activateHashTarget = () => {
       const key = window.location.hash.slice(1) as keyof typeof AI_ADMIN_HASH_TARGETS;
-      const target = AI_ADMIN_HASH_TARGETS[key];
+      const target = Object.hasOwn(AI_ADMIN_HASH_TARGETS, key) && AI_ADMIN_HASH_TARGETS[key];
       if (target) setActiveTab(target.tab);
     };
     activateHashTarget();
@@ -435,7 +440,7 @@ export default function AiControlCenterPage() {
   useEffect(() => {
     if (loading) return;
     const key = window.location.hash.slice(1) as keyof typeof AI_ADMIN_HASH_TARGETS;
-    const target = AI_ADMIN_HASH_TARGETS[key];
+    const target = Object.hasOwn(AI_ADMIN_HASH_TARGETS, key) && AI_ADMIN_HASH_TARGETS[key];
     if (!target || target.tab !== activeTab) return;
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(target.sectionId)?.scrollIntoView({ block: 'start' });
@@ -444,24 +449,29 @@ export default function AiControlCenterPage() {
   }, [activeTab, loading]);
 
   const activeModels = useMemo(
-    () => models.filter((model) => model.is_active && model.availability === 'available'),
-    [models],
+    () => savedModels.filter((model) => model.is_active && model.availability === 'available'),
+    [savedModels],
   );
-  const visibleModels = useMemo(() => {
+  const matchingModels = useMemo(() => {
     const query = modelSearch.trim().toLocaleLowerCase('fr-FR');
-    return models.filter((model) => {
+    // Keep an edited model visible until the persisted category or name actually changes.
+    return savedModels.filter((model) => {
       const categoryMatches = modelCategoryFilter === 'relevant'
-        ? model.catalog_category !== 'archived'
+        ? Boolean(commercialReferenceFor(model)) && model.catalog_category !== 'archived'
         : model.catalog_category === modelCategoryFilter;
       const searchMatches = !query || [model.display_name, model.model_id, model.provider]
         .some((value) => value.toLocaleLowerCase('fr-FR').includes(query));
       return categoryMatches && searchMatches;
     });
-  }, [modelCategoryFilter, modelSearch, models]);
+  }, [modelCategoryFilter, modelSearch, savedModels]);
+  const catalogPages = Math.max(1, Math.ceil(matchingModels.length / 6));
+  const pageIndex = Math.min(catalogPage, catalogPages - 1);
+  const visibleModels = matchingModels.slice(pageIndex * 6, (pageIndex + 1) * 6)
+    .map((saved) => models.find((draft) => draft.id === saved.id) ?? saved);
   const catalogCounts = useMemo(() => Object.fromEntries(
     (Object.keys(AI_CATALOG_CATEGORY_LABELS) as AiCatalogCategory[])
-      .map((category) => [category, models.filter((model) => model.catalog_category === category).length]),
-  ) as Record<AiCatalogCategory, number>, [models]);
+      .map((category) => [category, savedModels.filter((model) => model.catalog_category === category).length]),
+  ) as Record<AiCatalogCategory, number>, [savedModels]);
   const preparationModel = models.find((model) => model.id === preparationModelId) ?? null;
   const preparationResult = preparationModel
     ? simulateModelPreparation({
@@ -630,6 +640,7 @@ export default function AiControlCenterPage() {
         ? 'Activation refusée par le serveur : vérifiez la disponibilité, les métadonnées, les tarifs et les capacités.'
         : 'Modèle non enregistré');
     } else {
+      setSavedModels((current) => current.map((item) => item.id === model.id ? model : item));
       setPersistedActiveModelIds((current) => {
         const next = new Set(current);
         if (model.is_active) next.add(model.id);
@@ -924,7 +935,7 @@ export default function AiControlCenterPage() {
 
   return (
     <div className="workspace min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
+      <header className="top-0 z-20 border-b bg-card/95 backdrop-blur lg:sticky">
         <div className="container mx-auto max-w-7xl space-y-3 px-4 py-3">
           <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
             <WorkspaceHeader space="ai" />
@@ -935,7 +946,7 @@ export default function AiControlCenterPage() {
                 <Sparkles className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-lg font-bold leading-tight text-foreground sm:text-2xl">
+                <h1 aria-label="Intelligence artificielle" className="text-lg font-bold leading-tight text-foreground sm:text-2xl">
                   <span className="sm:hidden">Centre IA</span>
                   <span className="hidden sm:inline">Intelligence artificielle</span>
                 </h1>
@@ -1031,7 +1042,22 @@ export default function AiControlCenterPage() {
           </TabsContent>
 
           <TabsContent id="modeles" value="models" className="scroll-mt-32 space-y-4">
-            <SectionHeading title="Catalogue des modèles" description="Disponibilité découverte automatiquement. Tarifs et capacités restent des métadonnées administrées et datées." />
+            <SectionHeading title="Catalogue des modèles" description="Le modèle par défaut de chaque offre est lu dans sa configuration enregistrée. La disponibilité du fournisseur est contrôlée séparément." />
+            <div className="grid gap-3 sm:grid-cols-3" aria-label="Modèles par défaut">
+              {['starter', 'business', 'pro'].map((name) => {
+                const tier = tiers.find((item) => item.name === name);
+                const model = savedModels.find((item) => item.id === tier?.ai_model_id);
+                const valid = model && canSelectCommercialDefault(name, model) && tier?.ai_allowed_model_ids.includes(model.id);
+                return (
+                  <div key={name} className="rounded-xl border bg-card p-4">
+                    <span className="text-sm font-medium capitalize text-muted-foreground">{tier?.display_name || name}</span>
+                    <p className="mt-1 break-words text-lg font-semibold">{model?.display_name ?? 'Non configuré'}</p>
+                    <p className="break-all font-mono text-xs text-muted-foreground">{model?.model_id}</p>
+                    {!valid && <p className="mt-1 text-sm font-medium text-destructive">Configuration à vérifier</p>}
+                  </div>
+                );
+              })}
+            </div>
             <Alert>
               <Archive className="h-4 w-4" />
               <AlertTitle>Classement sans suppression</AlertTitle>
@@ -1039,20 +1065,20 @@ export default function AiControlCenterPage() {
             </Alert>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {(Object.entries(AI_CATALOG_CATEGORY_LABELS) as Array<[AiCatalogCategory, string]>).map(([category, label]) => (
-                <MetricCard key={category} label={label} value={String(catalogCounts[category])} detail={category === 'archived' ? 'Masqués par défaut' : 'Visibles par défaut'} />
+                <MetricCard key={category} label={label} value={String(catalogCounts[category])} detail={category === 'archived' ? 'Historique conservé' : 'Dans le catalogue'} />
               ))}
             </div>
             <Card>
-              <CardHeader><CardTitle>Rechercher et filtrer</CardTitle><CardDescription>La vue initiale masque les archives, sans retirer aucune référence historique.</CardDescription></CardHeader>
+              <CardHeader><CardTitle>Rechercher et filtrer</CardTitle><CardDescription>Les références commerciales apparaissent en premier. Choisissez une catégorie pour rechercher parmi les autres modèles ou les archives.</CardDescription></CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="model-search">Recherche</Label>
-                  <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="model-search" className="pl-9" value={modelSearch} placeholder="Nom, identifiant ou fournisseur" onChange={(event) => setModelSearch(event.target.value)} /></div>
+                  <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="model-search" className="pl-9" value={modelSearch} placeholder="Nom, identifiant ou fournisseur" onChange={(event) => { setCatalogPage(0); setModelSearch(event.target.value); }} /></div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Catégorie</Label>
-                  <Select value={modelCategoryFilter} onValueChange={(value) => setModelCategoryFilter(value as 'relevant' | AiCatalogCategory)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                  <Label htmlFor="model-category">Catégorie du catalogue</Label>
+                  <Select value={modelCategoryFilter} onValueChange={(value) => { setCatalogPage(0); setModelCategoryFilter(value as 'relevant' | AiCatalogCategory); }}>
+                    <SelectTrigger id="model-category"><SelectValue /></SelectTrigger>
                     <SelectContent><SelectItem value="relevant">Modèles pertinents</SelectItem>{(Object.entries(AI_CATALOG_CATEGORY_LABELS) as Array<[AiCatalogCategory, string]>).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
@@ -1082,6 +1108,15 @@ export default function AiControlCenterPage() {
               </CardContent>
             </Card>
             <div className="space-y-4">
+              {matchingModels.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm text-muted-foreground" aria-live="polite">{matchingModels.length} modèle(s) · page {pageIndex + 1} sur {catalogPages}</span>
+                  {catalogPages > 1 && <div className="flex gap-2">
+                    <Button variant="outline" disabled={!pageIndex} onClick={() => setCatalogPage(pageIndex - 1)}>Précédent</Button>
+                    <Button variant="outline" disabled={pageIndex >= catalogPages - 1} onClick={() => setCatalogPage(pageIndex + 1)}>Suivant</Button>
+                  </div>}
+                </div>
+              )}
               {visibleModels.map((model) => (
                 <Card key={model.id}>
                   <CardContent className="space-y-4 pt-6">
@@ -1114,7 +1149,7 @@ export default function AiControlCenterPage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="plans" className="space-y-4">
+          <TabsContent id="abonnements" value="plans" className="scroll-mt-32 space-y-4">
             <PlanAnalysisEntitlements tiers={tiers} />
             <SectionHeading title="Droits IA par abonnement" description="Les prix commerciaux restent hors de ce panneau. Les droits sont contrôlés côté serveur." />
             <div className="grid gap-4 lg:grid-cols-3">
@@ -1126,14 +1161,14 @@ export default function AiControlCenterPage() {
                       <ConfigurationWarnings warnings={tierWarnings.get(tier.id) ?? []} />
                     )}
                     <PlanQuotaSummary tier={tier} events={monthlyUsage.filter((event) => event.tier_id === tier.id)} reservations={reservations.filter((reservation) => reservation.tier_id === tier.id && reservation.status === 'reserved')} />
-                    <ModelSelect label="Modèle par défaut" value={tier.ai_model_id} models={activeModels} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_model_id: value } : item))} />
-                    <ModelSelect label="Modèle premium" value={tier.ai_premium_model_id} models={activeModels} allowNone onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_premium_model_id: value } : item))} />
+                    <ModelSelect label="Modèle par défaut" value={tier.ai_model_id} models={activeModels.filter((model) => canSelectCommercialDefault(tier.name, model))} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_model_id: value } : item))} />
+                    <ModelSelect label="Modèle premium" value={tier.ai_premium_model_id} models={activeModels.filter((model) => model.id === tier.ai_premium_model_id)} allowNone onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_premium_model_id: value } : item))} />
                     <div className="space-y-2"><Label>Effort maximal</Label><ReasoningSelect value={tier.ai_max_reasoning_effort} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_max_reasoning_effort: value } : item))} /></div>
                     <NumberField label="Requêtes mensuelles" value={tier.ai_monthly_request_limit} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_monthly_request_limit: value } : item))} />
                     <NumberField label="Tokens mensuels" value={tier.ai_monthly_token_limit} onChange={(value) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_monthly_token_limit: value } : item))} />
                     <div className="space-y-2"><Label>Budget mensuel (USD)</Label><Input inputMode="decimal" value={usdMicrosToInput(tier.ai_monthly_budget_usd_micros)} onChange={(event) => { const micros = usdInputToMicros(event.target.value); if (micros !== null) setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_monthly_budget_usd_micros: micros } : item)); }} /></div>
                     <div className="flex items-center justify-between gap-3 rounded-lg border p-3"><Label>Choix manuel autorisé</Label><Switch checked={tier.ai_allow_manual_model} onCheckedChange={(checked) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_allow_manual_model: checked } : item))} /></div>
-                    <div className="space-y-2"><Label>Modèles autorisés</Label><div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border p-3">{activeModels.map((model) => <label key={model.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tier.ai_allowed_model_ids?.includes(model.id) ?? false} onChange={(event) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_allowed_model_ids: event.target.checked ? [...(item.ai_allowed_model_ids ?? []), model.id] : (item.ai_allowed_model_ids ?? []).filter((id) => id !== model.id) } : item))} />{model.display_name}</label>)}</div></div>
+                    <div className="space-y-2"><Label>Modèles autorisés</Label><div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border p-3">{activeModels.map((model) => <label key={model.id} className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={model.id === tier.ai_model_id || !canSelectCommercialDefault(tier.name, model)} checked={tier.ai_allowed_model_ids?.includes(model.id) ?? false} onChange={(event) => setTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ai_allowed_model_ids: event.target.checked ? [...(item.ai_allowed_model_ids ?? []), model.id] : (item.ai_allowed_model_ids ?? []).filter((id) => id !== model.id) } : item))} />{model.display_name}</label>)}</div></div>
                     <Button className="w-full" onClick={() => void saveTier(tier)} disabled={busyAction === `tier:${tier.id}`}><Save className="mr-2 h-4 w-4" />Enregistrer le plan</Button>
                   </CardContent>
                 </Card>
@@ -1143,7 +1178,7 @@ export default function AiControlCenterPage() {
 
           <TabsContent value="routing" className="space-y-4">
             <SectionHeading title="Routage par fonctionnalité" description="La passerelle applique ensuite les droits, capacités, quotas et budgets les plus restrictifs." />
-            <Card><CardHeader><CardTitle>Ajouter une règle</CardTitle><CardDescription>Crée une route manquante pour un abonnement et une fonctionnalité.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><div className="space-y-2"><Label>Abonnement</Label><Select value={policyDraft.tierId} onValueChange={(tierId) => setPolicyDraft((current) => ({ ...current, tierId, primaryModelId: '', fallbackModelId: '' }))}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{tiers.map((tier) => <SelectItem key={tier.id} value={tier.id}>{tier.display_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="new-feature">Fonctionnalité</Label><Input id="new-feature" list="ai-feature-keys" value={policyDraft.taskType} onChange={(event) => setPolicyDraft((current) => ({ ...current, taskType: event.target.value }))} /><datalist id="ai-feature-keys">{Object.entries(AI_FEATURE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</datalist></div><ModelSelect label="Modèle principal" value={policyDraft.primaryModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels)} onChange={(primaryModelId) => setPolicyDraft((current) => ({ ...current, primaryModelId: primaryModelId ?? '' }))} /><ModelSelect label="Modèle de secours" value={policyDraft.fallbackModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels)} allowNone onChange={(fallbackModelId) => setPolicyDraft((current) => ({ ...current, fallbackModelId: fallbackModelId ?? '' }))} /><div className="space-y-2"><Label>Mode</Label><Select value={policyDraft.routingMode} onValueChange={(routingMode) => setPolicyDraft((current) => ({ ...current, routingMode: routingMode as RoutingMode }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policyDraft.reasoningEffort} onChange={(reasoningEffort) => setPolicyDraft((current) => ({ ...current, reasoningEffort }))} /></div><NumberField label="Tokens sortie" value={policyDraft.maxOutputTokens} onChange={(maxOutputTokens) => setPolicyDraft((current) => ({ ...current, maxOutputTokens: maxOutputTokens ?? 0 }))} /><div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={policyDraft.maxCostUsd} onChange={(event) => setPolicyDraft((current) => ({ ...current, maxCostUsd: event.target.value }))} /></div><Button onClick={() => void createPolicy()} disabled={busyAction === 'create-policy'}>Ajouter la règle</Button></CardContent></Card>
+            <Card><CardHeader><CardTitle>Ajouter une règle</CardTitle><CardDescription>Crée une route manquante pour un abonnement et une fonctionnalité.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><div className="space-y-2"><Label>Abonnement</Label><Select value={policyDraft.tierId} onValueChange={(tierId) => setPolicyDraft((current) => ({ ...current, tierId, primaryModelId: '', fallbackModelId: '' }))}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{tiers.map((tier) => <SelectItem key={tier.id} value={tier.id}>{tier.display_name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="new-feature">Fonctionnalité</Label><Input id="new-feature" list="ai-feature-keys" value={policyDraft.taskType} onChange={(event) => setPolicyDraft((current) => ({ ...current, taskType: event.target.value }))} /><datalist id="ai-feature-keys">{Object.entries(AI_FEATURE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</datalist></div><ModelSelect label="Modèle principal" value={policyDraft.primaryModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels)} onChange={(primaryModelId) => setPolicyDraft((current) => ({ ...current, primaryModelId: primaryModelId ?? '' }))} /><ModelSelect label="Modèle de secours" value={policyDraft.fallbackModelId || null} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policyDraft.tierId), activeModels).filter((model) => model.id !== policyDraft.primaryModelId)} allowNone onChange={(fallbackModelId) => setPolicyDraft((current) => ({ ...current, fallbackModelId: fallbackModelId ?? '' }))} /><div className="space-y-2"><Label>Mode</Label><Select value={policyDraft.routingMode} onValueChange={(routingMode) => setPolicyDraft((current) => ({ ...current, routingMode: routingMode as RoutingMode }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policyDraft.reasoningEffort} onChange={(reasoningEffort) => setPolicyDraft((current) => ({ ...current, reasoningEffort }))} /></div><NumberField label="Tokens sortie" value={policyDraft.maxOutputTokens} onChange={(maxOutputTokens) => setPolicyDraft((current) => ({ ...current, maxOutputTokens: maxOutputTokens ?? 0 }))} /><div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={policyDraft.maxCostUsd} onChange={(event) => setPolicyDraft((current) => ({ ...current, maxCostUsd: event.target.value }))} /></div><Button onClick={() => void createPolicy()} disabled={busyAction === 'create-policy'}>Ajouter la règle</Button></CardContent></Card>
             <div className="space-y-4">
               {policies.map((policy, index) => (
                 <Card key={policy.id}>
@@ -1155,7 +1190,7 @@ export default function AiControlCenterPage() {
                     <div><p className="font-semibold">{AI_FEATURE_LABELS[policy.task_type] ?? policy.task_type}</p><p className="text-xs text-muted-foreground">{tiers.find((tier) => tier.id === policy.tier_id)?.display_name ?? 'Plan'}</p></div>
                     <div className="space-y-2"><Label>Mode</Label><Select value={policy.routing_mode} onValueChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, routing_mode: value as RoutingMode } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
                     <ModelSelect label="Principal" value={policy.primary_model_id} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policy.tier_id), activeModels)} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, primary_model_id: value ?? '' } : item))} />
-                    <ModelSelect label="Secours" value={policy.fallback_model_id} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policy.tier_id), activeModels)} allowNone onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fallback_model_id: value } : item))} />
+                    <ModelSelect label="Secours" value={policy.fallback_model_id} models={activeModelsAllowedForTier(tiers.find((tier) => tier.id === policy.tier_id), activeModels).filter((model) => model.id !== policy.primary_model_id)} allowNone onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, fallback_model_id: value } : item))} />
                     <div className="space-y-2"><Label>Raisonnement</Label><ReasoningSelect value={policy.reasoning_effort} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reasoning_effort: value } : item))} /></div>
                     <NumberField label="Tokens sortie" value={policy.max_output_tokens} onChange={(value) => setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, max_output_tokens: value ?? 0 } : item))} />
                     <div className="space-y-2"><Label>Max / appel (USD)</Label><Input inputMode="decimal" value={usdMicrosToInput(policy.max_cost_usd_micros)} onChange={(event) => { const micros = usdInputToMicros(event.target.value); if (micros !== null) setPolicies((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, max_cost_usd_micros: micros } : item)); }} /></div>
@@ -1317,5 +1352,5 @@ function ReasoningSelect({ value, onChange }: { value: string; onChange: (value:
 
 function ModelSelect({ label, value, models, allowNone = false, onChange }: { label: string; value: string | null; models: AiModel[]; allowNone?: boolean; onChange: (value: string | null) => void }) {
   const selectValue = value ?? (allowNone ? 'none' : undefined);
-  return <div className="space-y-2"><Label>{label}</Label><Select value={selectValue} onValueChange={(selected) => onChange(selected === 'none' ? null : selected)}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{allowNone && <SelectItem value="none">Aucun</SelectItem>}{models.map((model) => <SelectItem key={model.id} value={model.id}>{model.display_name}</SelectItem>)}</SelectContent></Select></div>;
+  return <div className="space-y-2"><Label>{label}</Label><Select value={selectValue} onValueChange={(selected) => onChange(selected === 'none' ? null : selected)}><SelectTrigger aria-label={label}><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{allowNone && <SelectItem value="none">Aucun</SelectItem>}{models.map((model) => <SelectItem key={model.id} value={model.id}>{model.display_name}</SelectItem>)}</SelectContent></Select></div>;
 }

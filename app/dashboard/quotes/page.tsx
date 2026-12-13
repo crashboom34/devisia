@@ -12,7 +12,7 @@ import { FilterBar } from '@/components/dashboard/FilterBar';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
-import { pageRows, organizationFilter } from '@/lib/workspace';
+import { pageRows, organizationFilter, workspaceLink } from '@/lib/workspace';
 
 interface Estimate {
   id: string;
@@ -56,7 +56,7 @@ export default function QuotesPage() {
   const [searchValue, setSearchValue] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [loadError, setLoadError] = useState(false);
-  const [scoped, setScoped] = useState(false);
+  const [scoped, setScoped] = useState<string>();
 
   useEffect(() => {
     const statuses = new URLSearchParams(location.search).getAll('statut');
@@ -78,7 +78,7 @@ export default function QuotesPage() {
     setLoadError(false);
     try {
       const org = organizationFilter(new URLSearchParams(location.search));
-      setScoped(!!org);
+      setScoped(org);
       const [data, memberships] = await Promise.all([
         pageRows<Estimate>(async (lo, hi) => {
           let query = supabase.from('estimates')
@@ -88,13 +88,17 @@ export default function QuotesPage() {
           const result = await query.order('created_at', { ascending: false }).order('id').range(lo, hi);
           return { error: result.error, data: result.data as unknown as Estimate[] | null };
         }),
-        supabase.from('organization_members').select('organization_id')
-          .eq('user_id', user.id).in('role', ['owner', 'admin']),
+        supabase.from('organization_members').select('organization_id,role').eq('user_id', user.id),
       ]);
+      if (org && (memberships.error || !memberships.data?.some(row => row.organization_id === org))) {
+        throw new Error('Entreprise inaccessible');
+      }
       setEstimates(data);
-      setAdminOrganizations(new Set(memberships.error ? [] : memberships.data?.map((row) => row.organization_id)));
+      setAdminOrganizations(new Set(memberships.error ? [] : memberships.data
+        ?.filter(row => ['owner', 'admin'].includes(row.role)).map(row => row.organization_id)));
     } catch {
       setEstimates([]);
+      setAdminOrganizations(new Set());
       setLoadError(true);
     } finally {
       setLoading(false);
@@ -156,12 +160,12 @@ export default function QuotesPage() {
   };
 
   return (
-    <DashboardLayout>
+    <DashboardLayout org={scoped}>
       <div className="max-w-7xl mx-auto space-y-5 lg:space-y-8">
         <PageHeader
           title="Devis"
           breadcrumbs={[
-            { label: 'Tableau de bord', href: '/dashboard' },
+            { label: 'Tableau de bord', href: workspaceLink('/dashboard', scoped) },
             { label: 'Devis' },
           ]}
         />
@@ -205,8 +209,8 @@ export default function QuotesPage() {
             title="Aucun devis"
             description="Créez un dossier de chantier pour préparer votre premier devis."
             action={{
-              label: 'Créer un chantier',
-              onClick: () => router.push('/project/new'),
+              label: 'Créer un devis',
+              onClick: () => router.push(workspaceLink('/project/new?mode=devis', scoped)),
             }}
           />
         ) : (

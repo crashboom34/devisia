@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ShieldAlert, UserRoundPlus, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
+import { organizationFilter, workspaceLink } from '@/lib/workspace';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -54,7 +55,10 @@ export default function TeamPage() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const membership = await supabase.from('organization_members').select('organization_id').eq('user_id', user.id).in('role', ['owner', 'admin']).limit(1).maybeSingle();
+    const requested = organizationFilter(new URLSearchParams(location.search));
+    let query = supabase.from('organization_members').select('organization_id').eq('user_id', user.id).in('role', ['owner', 'admin']);
+    if (requested) query = query.eq('organization_id', requested);
+    const membership = await query.limit(1).maybeSingle();
     if (membership.error) throw membership.error;
     const orgId = membership.data?.organization_id || '';
     setOrganizationId(orgId);
@@ -73,7 +77,7 @@ export default function TeamPage() {
 
   useEffect(() => {
     if (authLoading || !user) return;
-    load().catch(() => { console.error('[team] loading failed'); toast.error('Chargement de l’équipe impossible'); setLoading(false); });
+    load().catch(() => { setEmployees([]); setAllowed(false); setOrganizationId(''); console.error('[team] loading failed'); toast.error('Chargement de l’équipe impossible'); setLoading(false); });
   }, [authLoading, user, load]);
 
   const grossCents = eurosToCents(grossSalary);
@@ -159,9 +163,9 @@ export default function TeamPage() {
   };
 
   return (
-    <DashboardLayout>
+    <DashboardLayout org={organizationId || undefined}>
       <div className="max-w-6xl mx-auto space-y-5 min-w-0">
-        <PageHeader title="Équipe" subtitle="Salaires et coûts internes. Ces données ne figurent jamais sur le devis client." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Équipe' }]} />
+        <PageHeader title="Équipe" subtitle="Salaires et coûts internes. Ces données ne figurent jamais sur le devis client." breadcrumbs={[{ label: 'Tableau de bord', href: workspaceLink('/dashboard', organizationId || undefined) }, { label: 'Équipe' }]} />
         {!loading && allowed === false ? (
           <Card className="bg-slate-800/40 border-slate-700/40"><CardContent className="p-8 text-center"><ShieldAlert className="h-10 w-10 text-amber-400 mx-auto mb-3" /><h2 className="text-lg font-semibold text-white">Gestion d’équipe réservée à Pro</h2><p className="text-sm text-slate-400 mt-2">La restriction est appliquée dans l’interface et dans les politiques RLS.</p></CardContent></Card>
         ) : loading ? <div className="py-16 text-center text-slate-400">Chargement…</div> : (<>

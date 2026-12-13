@@ -43,6 +43,7 @@ export const AI_CATALOG_CATEGORY_LABELS: Record<AiCatalogCategory, string> = {
 };
 
 export const AI_ADMIN_HASH_TARGETS = {
+  abonnements: { tab: 'plans', sectionId: 'abonnements' },
   modeles: { tab: 'models', sectionId: 'modeles' },
   consommation: { tab: 'usage', sectionId: 'consommation' },
   budgets: { tab: 'budgets', sectionId: 'budgets' },

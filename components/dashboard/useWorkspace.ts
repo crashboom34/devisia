@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { checkProjectLimit, type ProjectLimitInfo } from '@/lib/subscription-helper';
 import {
-  pageRows, parseWorkspace, type ActionKey, type ProjectSummary, type QuoteSummary, type Workspace,
+  organizationFilter, pageRows, parseWorkspace, workspaceLink, type ActionKey, type ProjectSummary, type QuoteSummary, type Workspace,
 } from '@/lib/workspace';
 
 interface Overview {
@@ -20,6 +20,27 @@ async function readScope(organization: string | null, signal: AbortSignal) {
   const { data, error } = await supabase.rpc('workspace_context', { p_organization_id: organization }).abortSignal(signal);
   if (error) throw error;
   return parseWorkspace(data, organization);
+}
+
+export async function resolveWorkspace(signal: AbortSignal) {
+  const requested = organizationFilter(new URLSearchParams(location.search));
+  const scope = await readScope(requested ?? null, signal);
+  const org = scope.organization_id;
+  return { org, name: scope.organizations.find(item => item.id === org)?.name, enabled: scope.enabled };
+}
+
+export function useCreationScope(userId: string | undefined) {
+  const [scope, setScope] = useState<{ actor: string; org: string; name?: string; quote: boolean } | null>();
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    const quote = new URLSearchParams(location.search).get('mode') === 'devis';
+    void resolveWorkspace(controller.signal).then(({ org, name }) => {
+      if (!controller.signal.aborted) setScope({ actor: userId, org, name, quote });
+    }).catch(() => { if (!controller.signal.aborted) setScope(null); });
+    return () => controller.abort();
+  }, [userId]);
+  return scope && scope.actor !== userId ? undefined : scope;
 }
 
 async function loadOverview(userId: string, organization: string | null, signal: AbortSignal): Promise<Overview> {
@@ -43,7 +64,15 @@ async function loadOverview(userId: string, organization: string | null, signal:
 }
 
 export function useWorkspace(userId: string) {
-  const [requested, setRequested] = useState<string | null>(null);
+  const [requested, selectOrganization] = useState<string | null | undefined>(() => {
+    if (typeof location === 'undefined') return null;
+    try { return organizationFilter(new URLSearchParams(location.search)) ?? null; }
+    catch { return undefined; }
+  });
+  const setRequested = useCallback((org: string | null) => {
+    history.replaceState(null, '', workspaceLink('/dashboard', org ?? undefined));
+    selectOrganization(org);
+  }, []);
   const [version, setVersion] = useState(0);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState(false);
@@ -59,6 +88,7 @@ export function useWorkspace(userId: string) {
     setError(false);
     setSaveError('');
     setData(null);
+    if (requested === undefined) { setError(true); return; }
     void loadOverview(userId, requested, controller.signal).then(result => {
       if (!controller.signal.aborted) setData(result);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });

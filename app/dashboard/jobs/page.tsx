@@ -8,7 +8,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
+import { resolveWorkspace } from '@/components/dashboard/useWorkspace';
+import { workspaceLink } from '@/lib/workspace';
 import { formatCurrencyEUR } from '@/lib/pricing/engine';
 import { supabase } from '@/lib/supabase';
 
@@ -37,28 +38,35 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
+  const [org, setOrg] = useState<string>();
   useEffect(() => {
     if (authLoading || !user) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
     setLoadError(false);
-    Promise.all([
-      supabase.from('organization_members').select('organization_id').eq('user_id', user.id).limit(1).maybeSingle(),
-      supabase.from('jobs').select('id, name, client_name, status, sold_total_ht_cents, initial_budget_cents, created_at, job_budget_snapshots(sold_total_ht_cents, material_cents, labor_cents, subcontract_cents, equipment_cents, other_cents)').eq('job_budget_snapshots.version', 1).order('created_at', { ascending: false }),
-    ]).then(async ([membership, result]) => {
-      if (membership.error) throw membership.error;
-      const access = membership.data?.organization_id
-        ? await getOrganizationEntitlements(membership.data.organization_id)
-        : { tier: 'starter', entitlements: [] };
-      const canUseJobs = hasEntitlement(access.entitlements, 'job_management');
+    setJobs([]);
+    void resolveWorkspace(signal).then(async (scope) => {
+      if (signal.aborted) return;
+      setOrg(scope.org);
+      const canUseJobs = scope.enabled.includes('job_management');
       setAllowed(canUseJobs);
-      if (result.error && canUseJobs) throw result.error;
-      setJobs((result.data || []) as JobRow[]);
-    }).catch((error) => { console.error('[jobs] loading failed', error); setLoadError(true); }).finally(() => setLoading(false));
+      if (!canUseJobs) return;
+      const result = await supabase.from('jobs')
+        .select('id, name, client_name, status, sold_total_ht_cents, initial_budget_cents, created_at, job_budget_snapshots(sold_total_ht_cents, material_cents, labor_cents, subcontract_cents, equipment_cents, other_cents)')
+        .eq('organization_id', scope.org).eq('job_budget_snapshots.version', 1)
+        .order('created_at', { ascending: false }).abortSignal(signal);
+      if (result.error) throw result.error;
+      if (!signal.aborted) setJobs((result.data || []) as JobRow[]);
+    }).catch(() => { if (!signal.aborted) setLoadError(true); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [authLoading, user]);
 
   return (
-    <DashboardLayout>
+    <DashboardLayout org={org}>
       <div className="max-w-7xl mx-auto space-y-6">
-        <PageHeader title="Chantiers" subtitle="Du budget accepté aux coûts réellement engagés." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Chantiers' }]} />
+        <PageHeader title="Chantiers" subtitle="Du budget accepté aux coûts réellement engagés." breadcrumbs={[{ label: 'Tableau de bord', href: workspaceLink('/dashboard', org) }, { label: 'Chantiers' }]} />
 
         {loadError ? (
           <div role="alert" className="py-16 text-center text-slate-400">Les chantiers sont indisponibles.</div>

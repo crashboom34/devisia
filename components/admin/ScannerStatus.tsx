@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock3, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/lib/supabase';
@@ -66,34 +66,53 @@ export function parseScannerStatus(value: unknown): ScannerStatusRow[] | null {
 }
 
 const labels = {
-  reachable: { label: 'Joignable', detail: 'Un passage complet a réussi il y a moins de 3 minutes.', tone: 'positive' as const },
+  reachable: { label: 'File interrogée', detail: 'Le consommateur a consulté la file il y a moins de 3 minutes.', tone: 'positive' as const },
   stale: { label: 'À vérifier', detail: 'Le dernier passage remonte à plus de 3 minutes.', tone: 'warning' as const },
-  offline: { label: 'Hors ligne', detail: 'Aucun passage réussi depuis au moins 10 minutes.', tone: 'warning' as const },
+  offline: { label: 'Sans signal', detail: 'Aucune consultation de la file depuis au moins 10 minutes.', tone: 'warning' as const },
 };
 
 export default function ScannerStatus() {
   const [rows, setRows] = useState<ScannerStatusRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const active = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
+    active.current?.abort();
+    const request = new AbortController();
+    active.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 12_000);
     setLoading(true);
     setError(false);
     try {
-      const { data, error: rpcError } = await supabase.rpc('get_plan_scanner_status');
+      const { data, error: rpcError } = await supabase.rpc('get_plan_scanner_status').abortSignal(request.signal);
+      if (request !== active.current) return;
       const parsed = parseScannerStatus(data);
-      if (rpcError || !parsed) throw new Error('Invalid scanner status');
+      if (rpcError || !parsed || request.signal.aborted) throw new Error('Invalid scanner status');
       setRows(parsed);
     } catch {
+      if (request !== active.current) return;
       // An unreadable heartbeat is unknown, never healthy.
       setRows(null);
       setError(true);
     } finally {
-      setLoading(false);
+      clearTimeout(timeout);
+      if (active.current === request) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const reload = () => { if (!document.hidden) void refresh(); };
+    reload();
+    const timer = window.setInterval(reload, 60_000);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', reload);
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [refresh]);
 
   return (
     <section className={cn(surfaceClass, 'space-y-4 p-4 sm:p-5')} aria-labelledby="scanner-status-title">
@@ -104,7 +123,7 @@ export default function ScannerStatus() {
             Scanner documentaire
           </h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Dernier passage fiable du consommateur local. Cet état ne donne accès ni au jeton machine ni aux baux de scan.
+            Dernier contact avec la file. Seul le verdict de chaque fichier confirme son analyse.
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
@@ -134,7 +153,7 @@ export default function ScannerStatus() {
               <li key={row.organization_id} className="rounded-lg border border-border bg-background/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">Entreprise {row.organization_id.slice(0, 8)}</p>
-                  <Chip tone={state.tone}>{state.label}</Chip>
+                  <Chip tone={row.failed_jobs ? 'warning' : state.tone}>{state.label}</Chip>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">{state.detail}</p>
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">

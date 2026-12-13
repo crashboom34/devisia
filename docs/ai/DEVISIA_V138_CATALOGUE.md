@@ -21,7 +21,7 @@ Le champ additif `ai_models.catalog_category` classe les modèles en quatre grou
 3. `experimental` : modèles inactifs en préversion et nouveaux modèles découverts ;
 4. `archived` : autres modèles inactifs conservés pour l’historique.
 
-Le classement initial ne change pas `is_active`. Le panneau affiche les trois premières catégories par défaut et permet une recherche ainsi qu’un accès explicite aux archives. Un modèle archivé reste lisible par ses références historiques.
+Le classement initial ne change pas `is_active`. Le panneau affiche initialement les trois références commerciales OpenAI et les défauts réellement enregistrés par abonnement. La recherche et les quatre filtres donnent accès au reste du catalogue, six fiches par page. Le classement enregistré détermine les résultats jusqu’à la sauvegarde de la fiche. Un modèle archivé reste lisible par ses références historiques.
 
 Le trigger `guard_ai_model_activation` ne réécrit aucun modèle déjà actif. Pour une nouvelle ligne active ou un passage explicite d’inactif à actif, il exige côté serveur :
 
@@ -56,13 +56,20 @@ La simulation n’appelle aucun fournisseur, n’active aucun modèle, ne modifi
 
 Un Super Administrateur peut aussi ajouter une entrée manuelle à qualifier. Elle est créée avec `is_active = false`, une disponibilité inconnue et la catégorie `experimental`. Son ajout ne crée aucune politique, liste autorisée ou activation fournisseur. La suppression physique n’est pas proposée.
 
-Les métadonnées publiques de GPT-6.3 Astra ont été vérifiées séparément. L’accès du projet et l’existence d’une entrée correspondante dans la base ne sont pas établis. Le candidat ne crée donc pas GPT-6.3 Astra et ne l’active nulle part.
+La [fiche publique GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) ne prouve aucun accès de ce projet. L’inventaire du 13 décembre ne contenait aucune entrée correspondante. Le candidat ne crée donc pas GPT-6.3 Astra et ne l’active nulle part.
+
+## Protection du routage
+
+La migration `20261214103000` contrôle les trois modèles par offre, les listes, les politiques et les nouvelles réservations. Elle s’arrête si les droits initiaux ont évolué. Les deux inventaires ont donné un seul modèle par offre, zéro premium, zéro secours et zéro autorisation Sol sur Business. Une exception Business future exige une décision commerciale distincte. La migration ne modifie aucun droit existant. Les ajustements d’abonnement passent par la RPC auditée, la sélection historique depuis la page Abonnements renvoie au centre IA.
+
+Les contrôles ont relevé en production une fonction Edge `get-user-ai-model` v6 absente du dépôt initial et de l’isolat. Sur erreur du RPC, elle pouvait retourner le modèle actif le moins cher, y compris un ancien fournisseur. Elle présentait aussi des noms obsolètes codés en dur. Aucun appel n’a été trouvé dans le client courant. La relève candidate authentifie la session, limite la RPC à l’utilisateur connecté, exige une réponse unique conforme et refuse le service en cas d’ambiguïté. Elle n’utilise aucune clé privilégiée. **Avant toute désactivation, prouver le remplacement de la v6 ou sa mise hors service sur la cible autorisée et vérifier les consommateurs externes.** La version de production est inchangée.
 
 ## Accès directs
 
 La page conserve la route `/admin/ai`. Les liens redondants dans son en-tête ont été retirés ; les accès de la Super Administration continuent d’utiliser les fragments suivants :
 
 - `/admin/ai#modeles` ;
+- `/admin/ai#abonnements` ;
 - `/admin/ai#consommation` ;
 - `/admin/ai#budgets` ;
 - `/admin/ai#securite` ;
@@ -91,6 +98,8 @@ Les six modèles OpenRouter suivants restent actifs dans ce candidat :
 
 Les lectures de préparation n’ont identifié ni politique active, ni préférence active, ni modèle par défaut, ni droit de plan actif, ni événement ou réservation en cours pour ces entrées. Des références historiques existent toutefois dans les devis, journaux d’API, régénérations, audits et anciennes listes de modèles aujourd’hui désactivées. Elles imposent l’archivage, jamais la suppression physique.
 
+Les six recherches cumulées ont compté 11 lignes de listes désactivées, 40 correspondances dans les anciens journaux API, 45 dans les devis, 6 dans les régénérations et 62 dans les audits. Ces sommes de correspondances ne représentent pas des utilisateurs ou des documents distincts. La répétition PGlite `tests/ai-archive-rehearsal-db.test.ts` vérifie le refus avec un lien actif, le classement des six références synthétiques, la préservation des trois modèles commerciaux et des historiques, la résistance à une redécouverte, puis le retour par annulation de la transaction.
+
 Avant toute désactivation effective, répéter sur la cible autorisée et dans une même fenêtre en lecture seule :
 
 1. rechercher les identifiants et libellés dans `plan_ai_policies`, `subscription_tiers`, `subscription_tier_ai_models`, `ai_user_preferences` et les modèles par défaut ;
@@ -106,7 +115,7 @@ Si et seulement si ces contrôles restent conformes et qu’une autorisation dis
 
 - Avant application : une migration en échec doit laisser la transaction inchangée.
 - Après application du catalogue : conserver les colonnes et le trigger additifs. En cas de défaut UI, revenir au code précédent ; les données historiques restent compatibles. Pour annuler un classement, restaurer uniquement `catalog_category` depuis l’état avant intervention.
-- Après une désactivation autorisée ultérieure : le repli consiste à restaurer dans une transaction les couples `catalog_category` / `is_active` capturés avant intervention, puis à recontrôler les politiques et le routage. Ne jamais recréer une ligne supprimée : aucune suppression n’est prévue.
+- Tant que la transaction d’archivage est ouverte, exécuter `ROLLBACK` à la moindre anomalie. Après validation, conserver le modèle inactif si le fournisseur est arrêté ou les métadonnées sont insuffisantes. Une réactivation impose les vérifications courantes et une autorisation séparée. Ne jamais désarmer le trigger ou supposer qu’une ancienne paire de valeurs est restaurable.
 - Pour le rapprochement : ne pas réinstaller la définition incompatible. Si une anomalie est constatée, bloquer l’usage du panneau et remplacer la fonction par une définition contrôlée qui conserve l’appel `is_super_admin()` et ses droits actuels.
 
 ## Validation attendue
@@ -117,4 +126,4 @@ Si et seulement si ces contrôles restent conformes et qu’une autorisation dis
 - tests de sécurité du panneau et de la synchronisation ;
 - typecheck et lint ciblés ;
 - contrôle navigateur desktop et mobile des cinq fragments, filtres, archives, simulation et fonctions historiques ;
-- aucune publication, migration distante, désactivation ou appel fournisseur dans cette étape.
+- aucune suppression physique, désactivation de production ou requête fournisseur. Le journal de qualification distingue les essais locaux, le déploiement sur isolat et les décisions de production.

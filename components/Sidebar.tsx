@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { workspaceLink } from '@/lib/workspace';
+import { workspaceDestination } from '@/lib/workspace';
 import { BriefcaseBusiness, Building2, ContactRound, CreditCard, FilePlus2, FileText,
   LayoutDashboard, LayoutGrid, Receipt, Settings, ShieldCheck, UsersRound } from 'lucide-react';
 
@@ -21,17 +21,17 @@ export const personalLinks = [
 export const adminLinks = [
   { label: 'Administration', href: '/admin', Icon: ShieldCheck },
 ];
-export function WorkspaceBrand() {
-  return <Link href="/dashboard" prefetch={false} aria-label="Devisia · Accueil" className="work-brand">
+export function WorkspaceBrand({ org }: { org?: string }) {
+  return <Link href={workspaceDestination('/dashboard', org)} prefetch={false} aria-label="Devisia · Accueil" className="work-brand">
     <span className="work-logo"><LayoutGrid aria-hidden="true" size={19} /></span>Devisia
   </Link>;
 }
-export function NavLinks({ admin, mobile = false }: { admin: boolean; mobile?: boolean }) {
+export function NavLinks({ admin, mobile = false, org }: { admin: boolean; mobile?: boolean; org?: string }) {
   const path = usePathname();
   function render(entries: typeof mainLinks) {
     return entries.map(({ href, label, badge, Icon }) => {
       const current = path === href || (href !== '/dashboard' && path.startsWith(href + '/'));
-      return <Link key={href} href={href} prefetch={false} aria-current={current ? 'page' : undefined}>
+      return <Link key={href} href={workspaceDestination(href, org)} prefetch={false} aria-current={current ? 'page' : undefined}>
         <Icon size={18} aria-hidden="true" /><span>{label}</span>
         {badge && <small>{badge}</small>}
       </Link>;
@@ -46,10 +46,10 @@ export function NavLinks({ admin, mobile = false }: { admin: boolean; mobile?: b
 export function Sidebar({ admin = false, organization, org }: { admin?: boolean; organization?: string; org?: string }) {
   return (
     <aside className="work-sidebar hidden lg:flex">
-      <WorkspaceBrand />
+      <WorkspaceBrand org={org} />
       <nav aria-label="Navigation principale">
-        <NavLinks admin={admin} />
-        <Link prefetch={false} className="work-new" href={workspaceLink('/project/new?mode=devis', org)}><FilePlus2 aria-hidden="true" size={17} />Créer un devis</Link>
+        <NavLinks admin={admin} org={org} />
+        <Link prefetch={false} className="work-new" href={workspaceDestination('/project/new', org)}><FilePlus2 aria-hidden="true" size={17} />Créer un devis</Link>
       </nav>
       {organization && <div className="work-org"><Building2 size={17} aria-hidden="true" />
         <span><small>Entreprise</small><strong>{organization}</strong></span></div>}

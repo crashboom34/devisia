@@ -51,17 +51,24 @@ try {
   proxy.listen(0, loopback);
   await once(proxy, 'listening');
   const origin = `http://${loopback}:${proxy.address().port}`;
-  for (const [label, build, adminStatus] of [
-    ['candidate', builds[1], 200], ['rollback', builds[0], 404], ['recovery', builds[1], 200],
+  for (const [label, build, legacyStatus] of [
+    ['candidate', builds[1], 307], ['rollback', builds[0], 200], ['recovery', builds[1], 307],
   ]) {
     active = build;
     const login = await fetch(origin + '/auth/login');
     assert.equal(login.status, 200);
     assert.match(await login.text(), /Connexion/i);
     const admin = await fetch(origin + '/admin/ai', { redirect: 'manual' });
-    assert.equal(admin.status, adminStatus);
-    console.log(JSON.stringify({ label, buildId: build.id, login: login.status, admin: admin.status }));
+    assert.equal(admin.status, 200);
     await admin.arrayBuffer();
+    const legacy = await fetch(origin + '/admin/models', { redirect: 'manual' });
+    assert.equal(legacy.status, legacyStatus);
+    if (legacyStatus === 307) {
+      const target = new URL(legacy.headers.get('location'), origin);
+      assert.equal(target.pathname + target.hash, '/admin/ai#modeles');
+    }
+    await legacy.arrayBuffer();
+    console.log(JSON.stringify({ label, buildId: build.id, login: login.status, admin: admin.status, legacy: legacy.status }));
   }
 } finally {
   if (proxy.listening) {

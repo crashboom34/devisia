@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { filterProjects, parseWorkspace, projectLink, resultLink, workspaceActions, pageRows, workspaceLink, organizationFilter } from '../lib/workspace';
+import { filterProjects, parseWorkspace, projectLink, resultLink, workspaceActions, pageRows, workspaceLink, organizationFilter, workspaceDestination } from '../lib/workspace';
 
 const id = '13700000-0000-4000-8000-000000000002';
 const other = '13700000-0000-4000-8000-000000000003';
 const context = { organization_id: id, organizations: [{ id, name: 'Atelier' }], favorites: [other], enabled: ['workspace_favorites'], shortcuts: [] };
 
 describe('Espace de travail', () => {
+  it('propage le périmètre aux parcours métier sans l’ajouter aux pages personnelles ou administratives', () => {
+    for (const href of ['/dashboard', '/dashboard/quotes', '/dashboard/clients', '/dashboard/jobs', '/dashboard/team']) {
+      expect(workspaceDestination(href, id)).toBe(href + '?entreprise=' + id);
+    }
+    expect(workspaceDestination('/project/new', id)).toBe('/project/new?mode=devis&entreprise=' + id);
+    expect(workspaceDestination('/project/new')).toBe('/project/new?mode=devis');
+    expect(workspaceDestination('/admin', id)).toBe('/admin');
+    expect(workspaceDestination('/settings/parametres', id)).toBe('/settings/parametres');
+    expect(() => workspaceDestination('/dashboard/jobs', 'autre')).toThrow();
+  });
   it('porte une seule entreprise vers la création et les listes sans repli sur un autre compte', () => {
     expect(workspaceLink('/project/new?mode=devis', id)).toBe('/project/new?mode=devis&entreprise=' + id);
     expect(workspaceLink('/dashboard/quotes', id)).toBe('/dashboard/quotes?entreprise=' + id);

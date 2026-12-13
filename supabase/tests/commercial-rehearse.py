@@ -16,7 +16,7 @@ MIGRATIONS = TESTS.parent / 'migrations'
 HISTORICAL_GAPS = ['20251024111843', '20251025091431']
 BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
-WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000']
+WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000', '20261214103000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -117,7 +117,7 @@ def rehearse_workspace(pg, database, sources):
     if profiles['candidate_workspace_v1_3_8']['versions'] != versions or set(versions) & set(EXCLUDED):
         raise RuntimeError('Unexpected V1.3.8 workspace profile')
     workspace = database + '_workspace'
-    queue = 'devisia_v136_queue_qa'
+    queue = database + '_queue'
     pg.clone(workspace, database)
     before = historical_fingerprints(pg, workspace)
     contract = commercial_contract(pg, workspace)
@@ -128,6 +128,8 @@ def rehearse_workspace(pg, database, sources):
       select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.ai_usage_events p;
       select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.ai_system_settings p;
       select md5(string_agg(to_jsonb(p)::text,'' order by feature_key,tier_id)) from public.feature_entitlements p;
+      select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.plan_ai_policies p;
+      select md5(string_agg(to_jsonb(p)::text,'' order by tier_id,model_id)) from public.subscription_tier_ai_models p;
     """
     guards = pg.run(workspace, sql=check, capture=True).stdout
     for version in WORKSPACE_VERSIONS:
@@ -140,9 +142,10 @@ def rehearse_workspace(pg, database, sources):
     if (historical_fingerprints(pg, workspace) != before or commercial_contract(pg, workspace) != contract
             or pg.run(workspace, sql=check, capture=True).stdout != guards):
         raise RuntimeError('Unexpected historical, commercial or AI mutation')
-    print('OK V1.3.8 Four migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
+    print('OK V1.3.8 Five migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
     pg.run(workspace, path=TESTS / 'workspace-tools.sql')
     pg.run(workspace, path=TESTS / 'workspace-guards.sql')
+    pg.run(workspace, path=TESTS / 'workspace-routing.sql')
     pg.clone(queue, workspace)
     pg.run(queue, path=REPO / 'tests/sql/plan-scan-jobs.sql')
     print('OK V1.3.8 Scanner queue, ownership, leases, quarantine and heartbeat.', flush=True)

@@ -1,7 +1,6 @@
--- A successful empty claim is the scanner heartbeat. It proves that the
--- dedicated broker credential, target guard, ClamAV health/signature check in
--- the worker and the database call all succeeded. It does not expose a worker
--- token or a lease to the browser.
+-- A heartbeat records a queue poll, including an empty one. It does not prove
+-- that a subsequent Storage signature, download or ClamAV scan succeeded.
+-- No credential, document name, signed URL or lease reaches the browser.
 create table private.plan_scanner_heartbeats (
   organization_id uuid primary key references public.organizations(id) on delete cascade,
   first_poll_at timestamptz not null,
