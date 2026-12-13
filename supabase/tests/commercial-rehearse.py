@@ -16,6 +16,7 @@ MIGRATIONS = TESTS.parent / 'migrations'
 HISTORICAL_GAPS = ['20251024111843', '20251025091431']
 BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
+WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -109,6 +110,44 @@ def commercial_contract(pg, database):
     """).stdout
 
 
+def rehearse_workspace(pg, database, sources):
+    """Clone the exact synthetic V1.3.7 schema, preserving its original test oracles."""
+    profiles = json.loads((REPO / 'scripts/backup/migration_profiles.json').read_text(encoding='utf-8'))['profiles']
+    versions = profiles['candidate_commercial_v1_3_7_batch']['versions'] + WORKSPACE_VERSIONS
+    if profiles['candidate_workspace_v1_3_8']['versions'] != versions or set(versions) & set(EXCLUDED):
+        raise RuntimeError('Unexpected V1.3.8 workspace profile')
+    workspace = database + '_workspace'
+    queue = 'devisia_v136_queue_qa'
+    pg.clone(workspace, database)
+    before = historical_fingerprints(pg, workspace)
+    contract = commercial_contract(pg, workspace)
+    check = """
+      select md5(string_agg((to_jsonb(m)-'catalog_category'-'updated_at')::text,'' order by id))
+        from public.ai_models m;
+      select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.ai_budget_reservations p;
+      select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.ai_usage_events p;
+      select md5(string_agg(to_jsonb(p)::text,'' order by id)) from public.ai_system_settings p;
+      select md5(string_agg(to_jsonb(p)::text,'' order by feature_key,tier_id)) from public.feature_entitlements p;
+    """
+    guards = pg.run(workspace, sql=check, capture=True).stdout
+    for version in WORKSPACE_VERSIONS:
+        source = sources[version]
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        pg.run(workspace, sql='begin;\n' + source.read_text(encoding='utf-8') + '\ncommit;')
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f'Migration {version} changed during qualification')
+        print(f'Applied {version} SHA-256 {digest}', flush=True)
+    if (historical_fingerprints(pg, workspace) != before or commercial_contract(pg, workspace) != contract
+            or pg.run(workspace, sql=check, capture=True).stdout != guards):
+        raise RuntimeError('Unexpected historical, commercial or AI mutation')
+    print('OK V1.3.8 Four migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
+    pg.run(workspace, path=TESTS / 'workspace-tools.sql')
+    pg.run(workspace, path=TESTS / 'workspace-guards.sql')
+    pg.clone(queue, workspace)
+    pg.run(queue, path=REPO / 'tests/sql/plan-scan-jobs.sql')
+    print('OK V1.3.8 Scanner queue, ownership, leases, quarantine and heartbeat.', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
@@ -117,6 +156,7 @@ def main():
     parser.add_argument('--name', default='devisia137_ci', help='Fresh database name, starting with devisia137_')
     parser.add_argument('--prepare-only', action='store_true', help='Prepare a synthetic database for browser qualification')
     parser.add_argument('--with-browser', action='store_true', help='Also prepare separate desktop and mobile browser databases')
+    parser.add_argument('--workspace', action='store_true', help='Test the additive V1.3.8 migrations on separate, fresh clones')
     parser.add_argument('--browser-name', default='devisia137_ui', help='Fresh desktop database name; mobile adds _mobile')
     options = parser.parse_args()
     database_name = r'devisia137_[a-z][a-z0-9_]{0,40}'
@@ -160,6 +200,9 @@ def main():
     if historical_fingerprints(pg, options.name) != before:
         raise RuntimeError('The candidate changed historical quotes, subscriptions, tiers or budget limits')
     print('OK Historical quotes, subscriptions, tier prices and AI limits unchanged by the candidate migrations.', flush=True)
+
+    if options.workspace:
+        rehearse_workspace(pg, options.name, sources)
 
     if options.with_browser:
         for browser_db in browser_databases:

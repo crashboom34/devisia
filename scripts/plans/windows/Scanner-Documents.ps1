@@ -1,0 +1,452 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Plan','Start','RunSupervisor','Status','Update','Once','Stop','PrepareAutostart')]
+    [string] $Action = 'Status',
+    [ValidateSet('Qualification','Production')]
+    [string] $Profile = 'Qualification',
+    [string] $ProductionRelease,
+    [string] $KitRoot = $PSScriptRoot
+)
+
+$ErrorActionPreference = 'Stop'
+$env:TZ = 'UTC'
+$KitRoot = [IO.Path]::GetFullPath($KitRoot)
+$runtime = Join-Path $KitRoot "runtime/$Profile"
+$vendor = Join-Path $KitRoot 'clamav-1.5.5.win.x64'
+$engine = Join-Path $vendor 'clamd.exe'
+$client = Join-Path $vendor 'clamdscan.exe'
+$fresh = Join-Path $vendor 'freshclam.exe'
+$adapter = Join-Path $KitRoot 'worker-portable.py'
+$config = Join-Path $runtime 'clamd.conf'
+$updateConfig = Join-Path $runtime 'freshclam.conf'
+$updateStamp = Join-Path $runtime 'freshclam-utc.txt'
+$workLog = Join-Path $runtime 'worker.log'
+$stateFile = Join-Path $runtime 'status.json'
+$alertFile = Join-Path $runtime 'scanner-alert.log'
+$stopRequest = Join-Path $runtime 'supervisor.stop'
+$updateRequest = Join-Path $runtime 'supervisor.update'
+$reference = 'vibvekzkhadsiabfvhkp'
+$port = 23312
+$tokenFile = Join-Path $runtime 'scanner-token.dpapi'
+$organization = 'not-configured'
+if ($Profile -eq 'Production') {
+    $reference = 'fwuwzoxanrmsobwfnbxe'
+    $port = 23313
+}
+$profileConfig = Join-Path $runtime '.env.scanner.local'
+if (Test-Path -LiteralPath $profileConfig -PathType Leaf) {
+    $localProfile = Get-Content -Raw -LiteralPath $profileConfig | ConvertFrom-Json
+    if ($localProfile.projectRef -cne $reference) { throw 'Référence du profil local refusée.' }
+    $organization = [string]$localProfile.organizationId
+    if ($localProfile.tokenFile) { $tokenFile = [IO.Path]::GetFullPath([string]$localProfile.tokenFile) }
+}
+$endpoint = "https://$reference.supabase.co/functions/v1/process-plan-scan-job"
+$releaseAllowed = $Profile -ne 'Production' -or $ProductionRelease -ceq $reference
+$mutexHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+    [Text.Encoding]::UTF8.GetBytes("$KitRoot|$Profile"))).Substring(0, 24)
+$supervisorMutexName = "Local\DevisiaScanner-$mutexHash"
+
+function Write-AtomicJson([string] $Path, [hashtable] $Value) {
+    $temporary = "$Path.$PID.tmp"
+    $Value | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $temporary -Encoding utf8NoBOM
+    Move-Item -LiteralPath $temporary -Destination $Path -Force
+}
+
+function Read-Json([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    try { return Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json } catch { return $null }
+}
+
+function Get-OwnedProcess([string] $Name, [string] $Image) {
+    $record = Read-Json (Join-Path $runtime "$Name.json")
+    if (-not $record -or $record.Id -isnot [long] -or $record.StartTicks -notmatch '^\d+$') { return $null }
+    $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
+    if ($process -and -not $process.HasExited -and $process.Path -ceq $Image -and
+        [string]$process.StartTime.ToUniversalTime().Ticks -ceq [string]$record.StartTicks) {
+        return [pscustomobject]@{ Process = $process; Run = [string]$record.Run }
+    }
+    return $null
+}
+
+function Save-Process([string] $Name, [Diagnostics.Process] $Process, [string] $Run) {
+    Write-AtomicJson (Join-Path $runtime "$Name.json") @{
+        Id = [long]$Process.Id
+        StartTicks = [string]$Process.StartTime.ToUniversalTime().Ticks
+        Run = $Run
+    }
+}
+
+function Set-ScannerStatus([string] $State, [string] $Code, [hashtable] $Extra = @{}) {
+    $value = @{
+        schema = 1
+        profile = $Profile
+        projectRef = $reference
+        organization = $organization
+        state = $State
+        code = $Code
+        observedAt = [datetime]::UtcNow.ToString('o')
+    }
+    foreach ($entry in $Extra.GetEnumerator()) { $value[$entry.Key] = $entry.Value }
+    Write-AtomicJson $stateFile $value
+}
+
+function Notify-LocalProblem([string] $Code) {
+    $line = "{0} {1}" -f [datetime]::UtcNow.ToString('o'), $Code
+    Add-Content -LiteralPath $alertFile -Value $line -Encoding ascii
+    $messenger = Get-Command msg.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($messenger) {
+        Start-Process -FilePath $messenger.Source -WindowStyle Hidden -ArgumentList @(
+            $env:USERNAME, '/TIME:30', "Devisia : scanner indisponible ($Code). Consultez Status."
+        ) | Out-Null
+    }
+}
+
+function Assert-Dependencies {
+    foreach ($file in $engine,$client,$fresh,$adapter,$config,$updateConfig) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Dépendance du scanner absente : $file"
+        }
+    }
+    if (-not (Test-Path -LiteralPath $tokenFile -PathType Leaf)) {
+        throw "Coffre machine absent : $tokenFile"
+    }
+    if ($organization -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
+        throw 'Identifiant entreprise absent ou invalide.'
+    }
+}
+
+function Get-Python {
+    $command = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    return $command.Source
+}
+
+function Get-ReadyClam {
+    $owned = Get-OwnedProcess 'clamd' $engine
+    if (-not $owned) { return $null }
+    $listeners = @(Get-NetTCPConnection -State Listen -OwningProcess $owned.Process.Id -ErrorAction SilentlyContinue)
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or
+        $listeners[0].LocalPort -ne $port) { return $null }
+    $version = & (Get-Python) $adapter $client $config
+    if ($LASTEXITCODE -eq 0 -and $version) { return [string]$version }
+    return $null
+}
+
+function Update-Signatures {
+    if ((Get-OwnedProcess 'worker' (Get-Python)) -or (Get-OwnedProcess 'clamd' $engine)) {
+        throw 'Le scanner doit être arrêté avant FreshClam.'
+    }
+    & $fresh "--config-file=$updateConfig"
+    if ($LASTEXITCODE -ne 0) { throw "FreshClam a renvoyé le code $LASTEXITCODE." }
+    [datetime]::UtcNow.ToString('yyyy-MM-dd') | Set-Content -LiteralPath $updateStamp -Encoding ascii
+}
+
+function Start-Clam {
+    $owned = Get-OwnedProcess 'clamd' $engine
+    if (-not $owned) {
+        if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+            throw 'Port local occupé par un processus non géré.'
+        }
+        $run = [guid]::NewGuid().ToString('N')
+        $started = Start-Process -FilePath $engine -WindowStyle Hidden -PassThru `
+            -ArgumentList ('--config-file="' + $config + '"') -WorkingDirectory $vendor `
+            -RedirectStandardOutput (Join-Path $runtime "clamd-$run.log") `
+            -RedirectStandardError (Join-Path $runtime "clamd-$run-error.log")
+        Save-Process 'clamd' $started $run
+    }
+    $deadline = [datetime]::UtcNow.AddMinutes(6)
+    do {
+        if (-not (Get-OwnedProcess 'clamd' $engine)) { throw 'ClamAV a quitté le processus.' }
+        $health = Get-ReadyClam
+        if ($health) { return $health }
+        Start-Sleep -Seconds 2
+    } while ([datetime]::UtcNow -lt $deadline)
+    throw 'ClamAV indisponible ou signatures hors fenêtre de fraîcheur.'
+}
+
+function Start-DocumentWorker([switch] $Single) {
+    $python = Get-Python
+    if (Get-OwnedProcess 'worker' $python) { throw 'Consommateur déjà actif.' }
+    $secret = Import-Clixml -LiteralPath $tokenFile
+    if ($secret -isnot [securestring]) { throw 'Format du coffre machine inattendu.' }
+    $token = [Net.NetworkCredential]::new('', $secret).Password
+    $run = [guid]::NewGuid().ToString('N')
+    $ready = Join-Path $runtime "worker-$run.ready"
+    $stop = Join-Path $runtime "worker-$run.stop"
+    $arguments = @($adapter,$client,$config,'--endpoint',$endpoint,'--ready',$ready,'--stop',$stop,'--log',$workLog)
+    if ($Single) { $arguments += '--once' }
+    $start = [Diagnostics.ProcessStartInfo]::new($python)
+    $start.WorkingDirectory = $KitRoot
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
+    $process = [Diagnostics.Process]::Start($start)
+    try { $process.StandardInput.WriteLine($token) } finally {
+        $process.StandardInput.Close()
+        $token = $null
+        $secret.Dispose()
+    }
+    Save-Process 'worker' $process $run
+    if ($Single) {
+        if (-not $process.WaitForExit(130000)) { throw 'Travail encore en cours.' }
+        $result = $process.StandardOutput.ReadToEnd().Trim()
+        if ($process.ExitCode -ne 0) { throw "Lecture de file en échec : $result" }
+        return $result
+    }
+    $deadline = [datetime]::UtcNow.AddSeconds(15)
+    while (-not $process.HasExited -and [datetime]::UtcNow -lt $deadline) {
+        if (Test-Path -LiteralPath $ready -PathType Leaf) { return $process.Id }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Le consommateur n'est pas devenu prêt."
+}
+
+function Stop-Worker {
+    $python = Get-Python
+    $owned = Get-OwnedProcess 'worker' $python
+    if (-not $owned) { return }
+    Set-Content -LiteralPath (Join-Path $runtime "worker-$($owned.Run).stop") -Value stop -Encoding ascii
+    if (-not $owned.Process.WaitForExit(130000)) {
+        throw 'Un document est encore en cours. Relancez Stop après sa fin.'
+    }
+}
+
+function Stop-Clam {
+    $owned = Get-OwnedProcess 'clamd' $engine
+    if (-not $owned) { return $false }
+    $forced = $false
+    try {
+        $tcp = [Net.Sockets.TcpClient]::new()
+        $tcp.Connect('127.0.0.1', $port)
+        $bytes = [Text.Encoding]::ASCII.GetBytes("SHUTDOWN`n")
+        $tcp.GetStream().Write($bytes, 0, $bytes.Length)
+        $tcp.Dispose()
+    } catch { $forced = $true }
+    if (-not $owned.Process.WaitForExit(15000)) {
+        $forced = $true
+        $owned.Process.Kill()
+        if (-not $owned.Process.WaitForExit(15000)) { throw 'ClamAV reste actif.' }
+    }
+    return $forced
+}
+
+function Stop-Stack {
+    Stop-Worker
+    return Stop-Clam
+}
+
+function Run-Supervisor {
+    if (-not $releaseAllowed) { throw 'La référence exacte de production doit accompagner ce démarrage.' }
+    Assert-Dependencies
+    $created = $false
+    $mutex = [Threading.Mutex]::new($false, $supervisorMutexName, [ref]$created)
+    $mutexOwned = $false
+    try {
+        $mutexOwned = $mutex.WaitOne(0)
+    } catch [Threading.AbandonedMutexException] {
+        # Windows transfers an abandoned mutex to the next waiter by throwing.
+        # Owning it here is the expected recovery path after a hard crash.
+        $mutexOwned = $true
+    }
+    if (-not $mutexOwned) { $mutex.Dispose(); throw 'Un superviseur est déjà actif.' }
+    $env:PLAN_MEASUREMENTS_PRODUCTION_RELEASE = if ($Profile -eq 'Production') { $reference } else { $null }
+    $failureCount = 0
+    $nextUpdateAttempt = [datetime]::MinValue
+    $signatureUpdateFailed = $false
+    try {
+        Set-ScannerStatus starting STARTING
+        while (-not (Test-Path -LiteralPath $stopRequest)) {
+            try {
+                $today = [datetime]::UtcNow.ToString('yyyy-MM-dd')
+                $needsUpdate = (Test-Path -LiteralPath $updateRequest) -or
+                    -not (Test-Path -LiteralPath $updateStamp) -or
+                    (Get-Content -Raw -LiteralPath $updateStamp).Trim() -ne $today
+                if ($needsUpdate -and [datetime]::UtcNow -ge $nextUpdateAttempt) {
+                    [void](Stop-Stack)
+                    Update-Signatures
+                    Remove-Item -LiteralPath $updateRequest -Force -ErrorAction SilentlyContinue
+                    $nextUpdateAttempt = [datetime]::MinValue
+                    $signatureUpdateFailed = $false
+                }
+                $signature = Start-Clam
+                $worker = Get-OwnedProcess 'worker' (Get-Python)
+                if (-not $worker) { [void](Start-DocumentWorker) }
+                if ($signatureUpdateFailed) {
+                    Set-ScannerStatus degraded SIGNATURE_UPDATE_RETRY_PENDING @{ signature = $signature }
+                } else {
+                    Set-ScannerStatus running READY @{ signature = $signature }
+                }
+                $stableSince = [datetime]::UtcNow
+                do {
+                    if (Test-Path -LiteralPath $stopRequest) { break }
+                    if ((Test-Path -LiteralPath $updateRequest) -and
+                        [datetime]::UtcNow -ge $nextUpdateAttempt) { break }
+                    $stamp = if (Test-Path -LiteralPath $updateStamp) { (Get-Content -Raw -LiteralPath $updateStamp).Trim() } else { '' }
+                    if ($stamp -ne [datetime]::UtcNow.ToString('yyyy-MM-dd') -and
+                        [datetime]::UtcNow -ge $nextUpdateAttempt) { break }
+                    if (-not (Get-OwnedProcess 'clamd' $engine)) { throw 'CLAMD_EXITED' }
+                    if (-not (Get-OwnedProcess 'worker' (Get-Python))) { throw 'WORKER_EXITED' }
+                    if ($failureCount -gt 0 -and [datetime]::UtcNow -ge $stableSince.AddMinutes(5)) {
+                        $failureCount = 0
+                    }
+                    Start-Sleep -Seconds 2
+                } while ($true)
+            } catch {
+                $failureCount += 1
+                $sanitized = $_.Exception.Message -replace '[^A-Za-z0-9_.-]','_'
+                $code = $sanitized.Substring(0, [Math]::Min(80, $sanitized.Length))
+                if ($_.Exception.Message -like 'FreshClam*') {
+                    $signatureUpdateFailed = $true
+                    $nextUpdateAttempt = [datetime]::UtcNow.AddMinutes(30)
+                } else {
+                    # A process crash must not postpone an explicit signature
+                    # update. Only FreshClam failures use the 30-minute gate.
+                    $nextUpdateAttempt = [datetime]::MinValue
+                }
+                try { [void](Stop-Stack) } catch { $code = 'STOP_FAILED' }
+                Set-ScannerStatus degraded $code @{ failures = $failureCount }
+                if ($failureCount -eq 1 -or $failureCount % 5 -eq 0) { Notify-LocalProblem $code }
+                $delay = [Math]::Min(300, [Math]::Pow(2, [Math]::Min($failureCount, 8)))
+                $deadline = [datetime]::UtcNow.AddSeconds($delay)
+                while ([datetime]::UtcNow -lt $deadline -and -not (Test-Path -LiteralPath $stopRequest)) {
+                    Start-Sleep -Seconds 1
+                }
+            }
+        }
+        $forced = Stop-Stack
+        Set-ScannerStatus stopped $(if ($forced) { 'STOPPED_FORCED_CLAMD' } else { 'STOPPED_CLEAN' })
+    } finally {
+        Remove-Item -LiteralPath $stopRequest -Force -ErrorAction SilentlyContinue
+        if ($mutexOwned) { try { $mutex.ReleaseMutex() } catch {} }
+        $mutex.Dispose()
+    }
+}
+
+function Get-Supervisor {
+    $record = Read-Json (Join-Path $runtime 'supervisor.json')
+    $pwsh = (Get-Process -Id $PID).Path
+    if (-not $record) { return $null }
+    $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
+    if ($process -and -not $process.HasExited -and $process.Path -ceq $pwsh -and
+        [string]$process.StartTime.ToUniversalTime().Ticks -ceq [string]$record.StartTicks) { return $process }
+    return $null
+}
+
+if ($Action -eq 'Plan') {
+    [pscustomobject]@{
+        Profile=$Profile; ProjectRef=$reference; Endpoint=$endpoint; Organization=$organization
+        Port=$port; TokenFile=$tokenFile; KitRoot=$KitRoot; InstallsNothing=$true
+    }
+    return
+}
+
+New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+
+switch ($Action) {
+    'PrepareAutostart' {
+        if (-not $releaseAllowed) { throw 'La référence exacte de production est requise dans la préparation.' }
+        $pwsh = (Get-Process -Id $PID).Path
+        $script = [Security.SecurityElement]::Escape($PSCommandPath)
+        $command = [Security.SecurityElement]::Escape($pwsh)
+        $argument = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`""
+        if ($Profile -eq 'Production') { $argument += " -ProductionRelease $reference" }
+        $argument = [Security.SecurityElement]::Escape($argument)
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Supervision locale du scanner Devisia ($Profile).</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>$sid</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>$sid</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT5M</Interval><Count>3</Count></RestartOnFailure></Settings>
+  <Actions Context="Author"><Exec><Command>$command</Command><Arguments>$argument</Arguments><WorkingDirectory>$([Security.SecurityElement]::Escape($KitRoot))</WorkingDirectory></Exec></Actions>
+</Task>
+"@
+        $taskFile = Join-Path $runtime "Devisia-Scanner-$Profile.xml"
+        $xml.TrimStart() | Set-Content -LiteralPath $taskFile -Encoding unicode
+        Write-Output "prepared_not_installed $taskFile"
+        Write-Output "Après autorisation distincte seulement : schtasks.exe /Create /TN Devisia-Scanner-$Profile /XML `"$taskFile`""
+    }
+    'RunSupervisor' { Run-Supervisor }
+    'Start' {
+        if (-not $releaseAllowed) { throw 'La référence exacte de production doit accompagner ce démarrage.' }
+        Assert-Dependencies
+        $existing = Get-Supervisor
+        if ($existing) { Write-Output "supervisor_running $($existing.Id)"; break }
+        Remove-Item -LiteralPath $stopRequest -Force -ErrorAction SilentlyContinue
+        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Action RunSupervisor -Profile $Profile -KitRoot `"$KitRoot`""
+        if ($Profile -eq 'Production') { $arguments += " -ProductionRelease $reference" }
+        $launchedAt = [datetime]::UtcNow
+        $run = [guid]::NewGuid().ToString('N')
+        $process = Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -PassThru `
+            -ArgumentList $arguments `
+            -RedirectStandardOutput (Join-Path $runtime "supervisor-$run.log") `
+            -RedirectStandardError (Join-Path $runtime "supervisor-$run-error.log")
+        Save-Process 'supervisor' $process $run
+        $deadline = [datetime]::UtcNow.AddMinutes(7)
+        $confirmed = $false
+        do {
+            $status = Read-Json $stateFile
+            try {
+                $observedAt = if ($status.observedAt -is [datetime]) {
+                    $status.observedAt.ToUniversalTime()
+                } else {
+                    [DateTimeOffset]::Parse(
+                        [string]$status.observedAt,
+                        [Globalization.CultureInfo]::InvariantCulture,
+                        [Globalization.DateTimeStyles]::RoundtripKind
+                    ).UtcDateTime
+                }
+                $confirmed = $status.state -eq 'running' -and $observedAt -ge $launchedAt
+            } catch { $confirmed = $false }
+            if ($confirmed) { Write-Output "supervisor_started $($process.Id)"; break }
+            if ($process.HasExited) { throw 'Le superviseur a quitté pendant le démarrage.' }
+            Start-Sleep -Seconds 1
+        } while ([datetime]::UtcNow -lt $deadline)
+        if (-not $confirmed) { throw 'Le scanner ne confirme pas son démarrage.' }
+    }
+    'Status' {
+        $supervisor = Get-Supervisor
+        if ($supervisor) { Write-Output "supervisor_running $($supervisor.Id)" } else { Write-Output 'supervisor_stopped' }
+        $status = Read-Json $stateFile
+        if ($status) { $status | ConvertTo-Json -Depth 4 }
+        $health = Get-ReadyClam
+        if ($health) { Write-Output "clamd_ready 127.0.0.1:$port $health" } else { Write-Output 'clamd_unavailable' }
+        $python = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($python -and (Get-OwnedProcess 'worker' $python.Source)) { Write-Output 'worker_running' } else { Write-Output 'worker_stopped' }
+        if (Test-Path -LiteralPath $workLog) { Get-Content -LiteralPath $workLog -Tail 8 }
+    }
+    'Update' {
+        if (Get-Supervisor) {
+            Set-Content -LiteralPath $updateRequest -Value update -Encoding ascii
+            Write-Output 'update_requested'
+        } else {
+            Assert-Dependencies
+            Update-Signatures
+            Write-Output 'signatures_updated'
+        }
+    }
+    'Once' {
+        if (-not $releaseAllowed) { throw 'La référence exacte de production doit accompagner cette lecture.' }
+        Assert-Dependencies
+        if (Get-Supervisor) { throw 'Arrêtez le superviseur avant Once.' }
+        $env:PLAN_MEASUREMENTS_PRODUCTION_RELEASE = if ($Profile -eq 'Production') { $reference } else { $null }
+        $signature = Start-Clam
+        try { Write-Output $signature; Write-Output (Start-DocumentWorker -Single) }
+        finally { [void](Stop-Clam) }
+    }
+    'Stop' {
+        $supervisor = Get-Supervisor
+        if ($supervisor) {
+            Set-Content -LiteralPath $stopRequest -Value stop -Encoding ascii
+            if (-not $supervisor.WaitForExit(160000)) { throw 'Le superviseur attend encore la fin du document actif.' }
+            Write-Output 'supervisor_stopped'
+        } else {
+            $forced = Stop-Stack
+            Set-ScannerStatus stopped $(if ($forced) { 'STOPPED_FORCED_CLAMD' } else { 'STOPPED_CLEAN' })
+            Write-Output 'worker_stopped clamd_stopped'
+        }
+    }
+}

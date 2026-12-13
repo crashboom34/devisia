@@ -61,6 +61,7 @@ function model(apiId = 'gpt-6.2-sol') {
     is_active: true,
     availability: 'available',
     lifecycle_status: 'current',
+    catalog_category: 'operational',
     input_cost_usd_per_million: 1,
     cached_input_cost_usd_per_million: 0.1,
     output_cost_usd_per_million: 4,
@@ -72,7 +73,7 @@ function model(apiId = 'gpt-6.2-sol') {
     context_window_tokens: 128000,
     max_output_tokens: 16384,
     pricing_verified_at: new Date().toISOString(),
-    metadata_source: 'fixture',
+    metadata_source: 'https://example.test/fixture',
     last_discovered_at: new Date().toISOString(),
   };
 }
@@ -325,6 +326,9 @@ try {
   const metadataLabels = superPage.getByText('Source des métadonnées', { exact: true });
   await metadataLabels.first().waitFor();
   assert(await metadataLabels.count() === 4, 'Expected one metadata source per catalogue model.');
+  await superPage.getByLabel('Modèle à vérifier').click();
+  await superPage.getByRole('option', { name: /GPT-6\.2 Sol/ }).click();
+  await superPage.getByText('Prêt pour une validation administrative', { exact: true }).waitFor();
   await superPage.getByRole('tab', { name: 'Consommation' }).click();
   await superPage.getByText('Coût facturé vérifié : indisponible', { exact: true }).waitFor();
   await superPage.getByLabel('Taux manuel : 1 EUR en USD').waitFor();

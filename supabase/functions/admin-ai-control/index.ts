@@ -101,7 +101,7 @@ Deno.serve(async (request: Request) => {
     }
 
     const { data: existing, error: readError } = await supabase.from("ai_models")
-      .select("id, model_id, is_active").eq("provider", "openai");
+      .select("id, model_id, is_active, catalog_category").eq("provider", "openai");
     if (readError) throw readError;
     const accessibleSet = new Set(accessible);
     const existingById = new Map((existing || []).map((model) => [model.model_id, model]));
@@ -118,6 +118,7 @@ Deno.serve(async (request: Request) => {
           provider: "openai", model_id: modelId, display_name: displayName(modelId),
           description: "Modèle découvert via l’API OpenAI. Capacités et tarifs à vérifier avant activation.",
           availability: "available", last_discovered_at: checkedAt, is_active: false,
+          catalog_category: "experimental",
           input_cost_usd_per_million: null, cached_input_cost_usd_per_million: null,
           output_cost_usd_per_million: null,
         });
@@ -141,6 +142,7 @@ Deno.serve(async (request: Request) => {
       discovered: accessible.length, updated,
       checkedAt, latencyMs: Date.now() - startedAt,
       models: accessible.map((modelId) => ({ modelId, available: true })),
+      archivedProtected: (existing || []).filter((model) => model.catalog_category === "archived").length,
     });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number(error.status) : undefined;

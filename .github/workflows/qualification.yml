@@ -1,7 +1,7 @@
 name: Qualification Devizia
 on:
   pull_request:
-    branches: [main, codex/v13-plans-metres]
+    branches: [main, codex/v13-plans-metres, codex/v137-commercial-control-center, codex/v138-atelier]
   push:
     branches: [main]
   workflow_dispatch:
@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scanner-windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python -B -m unittest -v scripts/plans/windows/test_worker_portable.py
+      - run: ./scripts/plans/windows/Test-ScannerDocuments.ps1
+      - run: ./scripts/plans/windows/Test-ScannerLifecycle.ps1
   qualification:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -82,7 +92,7 @@ jobs:
             pg_isready -h 127.0.0.1 -p 55457 -U postgres && break
             sleep 1
           done
-          python3 supabase/tests/commercial-rehearse.py --port 55457 --user postgres --with-browser
+          python3 supabase/tests/commercial-rehearse.py --port 55457 --user postgres --with-browser --workspace
           next_log="$RUNNER_TEMP/beta-next.log"
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!

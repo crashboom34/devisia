@@ -52,6 +52,7 @@ import { PlanPurchasingList } from './PlanPurchasingList';
 import type { KnownPurchasePrice } from '@/lib/plans-metres/purchasing';
 import { PlanVolumeView } from './PlanVolumeView';
 import { ProjectPlanVolume } from './ProjectPlanVolume';
+import type { PlanAction } from '@/lib/workspace';
 import { ProjectKnowledgeDemoRefinement } from './ProjectKnowledgeDemoRefinement';
 import { currentKnowledgeFacts, draftFromPlanFact, sameKnowledgeSubject, type KnowledgeDraft, type KnowledgeFact } from '@/lib/plans-metres/project-knowledge';
 import {
@@ -143,6 +144,7 @@ interface WorkspaceMeasurement extends PlanMeasurement {
 
 interface PlansMetresWorkspaceProps {
   projectId: string;
+  intent?: PlanAction;
   mode?: 'project' | 'demo';
   initialSampleUrl?: string;
   additionalSampleUrl?: string;
@@ -234,7 +236,7 @@ function scanInstructions(status: PlanScanStatus) {
   return 'L’aperçu sera disponible après validation. Vous pouvez continuer à travailler sur le chantier.';
 }
 
-export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl, liveCapability }: PlansMetresWorkspaceProps) {
+export default function PlansMetresWorkspace({ projectId, mode = 'project', initialSampleUrl, additionalSampleUrl, liveCapability, intent }: PlansMetresWorkspaceProps) {
   const [documents, setDocuments] = useState<LocalPlanDocument[]>([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>();
   const [page, setPage] = useState(1);
@@ -311,6 +313,24 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const hasPendingScan = documents.some(hasActivePlanScan);
   const selectedFile = selectedDocument?.file;
   const selectedPreviewUrl = selectedDocument?.previewUrl;
+  const visited = useRef(false);
+  const volumeReady = !!(localCapabilities.volumeView && selectedDocument
+    && ['floor_plan', 'architectural_plan'].includes(selectedDocument.classification)
+    && !documents.some(item => item.id === selectedDocument.id && item.version > selectedDocument.version && item.status === 'ready'));
+  const guide = !intent || intent === 'import' ? null
+    : intent === 'purchases' && !purchasingEnabled ? 'Les achats ne sont pas ouverts pour cette entreprise.'
+    : intent === 'volume' && !localCapabilities.volumeView ? 'La maquette 3D n’est pas ouverte pour cette entreprise.'
+    : !selectedDocument ? 'Importez ou sélectionnez un document validé pour continuer.'
+    : intent === 'volume' && !volumeReady ? 'Pour ouvrir la maquette 3D, choisissez la dernière version validée d’un plan d’étage ou d’architecture.'
+    : null;
+  useEffect(() => {
+    if (!intent || visited.current || !capabilityEnabled || !loadedCapabilities.loaded) return;
+    const target = document.getElementById(guide ? 'atelier-guide' : 'atelier-' + intent);
+    if (!target) return;
+    visited.current = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  }, [intent, capabilityEnabled, loadedCapabilities.loaded, guide]);
   const selectedVersionId = selectedDocument?.versionId;
   const selectedName = selectedDocument?.name;
   const pageKey = selectedDocument ? `${selectedDocument.versionId}:${page}` : '';
@@ -1414,7 +1434,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           Démonstration locale. Les documents restent dans ce navigateur et aucun service IA n’est appelé.
         </div>
       )}
-      {mode === 'project' && !capabilityEnabled && (
+      {mode === 'project' && !loadedCapabilities.loaded && !notice && <p role="status">Vérification des documents…</p>}
+      {guide && capabilityEnabled && <p id="atelier-guide" tabIndex={-1} role="status" className="scroll-mt-24 rounded-lg bg-slate-800 p-4 text-slate-100">{guide}</p>}
+      {mode === 'project' && loadedCapabilities.loaded && !capabilityEnabled && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
           Plans & métrés reste désactivé pour cette entreprise. Aucun import ni appel IA ne peut partir.
         </div>
@@ -1436,6 +1458,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         </CardHeader>
         <CardContent className="space-y-4">
           <div
+            id="atelier-import" tabIndex={-1} style={{ scrollMarginTop: '6rem' }}
             onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
             onDragOver={(event) => event.preventDefault()}
             onDragLeave={() => setDragging(false)}
@@ -1530,14 +1553,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           setSelectedMeasurementId(id);
           goToPlan(measurement.documentVersionId, measurement.pageNumber);
         }} />}
-      {mode === 'project' && localCapabilities.volumeView && selectedDocument?.status === 'ready'
-        && ['floor_plan', 'architectural_plan'].includes(selectedDocument.classification)
-        && !documents.some((document) => document.id === selectedDocument.id && document.version > selectedDocument.version && document.status === 'ready')
-        && <ProjectPlanVolume key={pageKey} versionId={selectedDocument.versionId} page={page}
+      {mode === 'project' && volumeReady && selectedDocument?.status === 'ready'
+        && <div id="atelier-volume" tabIndex={-1} className="scroll-mt-24"><ProjectPlanVolume key={pageKey} versionId={selectedDocument.versionId} page={page}
           sourceLabel={`${selectedDocument.name} · v${selectedDocument.version} · p. ${page}`}
           facts={activeKnowledge} measurements={measurements} saving={knowledgeWorking || saving}
           selectedMeasurementId={selectedMeasurementId} onSave={writeKnowledge}
-          onSelect={(id) => { setSelectedMeasurementId(id); goToPlan(selectedDocument.versionId, page); }} />}
+          onSelect={(id) => { setSelectedMeasurementId(id); goToPlan(selectedDocument.versionId, page); }} /></div>}
       {selectedDocument && (
         <div ref={planViewRef} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
           <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
@@ -1800,7 +1821,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               </CardContent>
             </Card>
 
-            <Card className="border-slate-800 bg-brand-darkCard">
+            <Card id="atelier-measures" tabIndex={-1} className="scroll-mt-24 border-slate-800 bg-brand-darkCard">
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Métrés du dossier</CardTitle></CardHeader>
               <CardContent className="space-y-2">
                 {!measurements.length && <p className="text-sm text-slate-400">Aucun métré. Choisissez un outil sur le plan.</p>}
@@ -1833,7 +1854,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Proposition de devis</CardTitle></CardHeader>
               <CardContent>
                 <p className="text-sm text-slate-400">{validatedMeasurements.length} métré(s) validé(s). Le devis existant ne sera pas modifié.</p>
-                {purchasingEnabled && <div className="mt-3">
+                {purchasingEnabled && <div id="atelier-purchases" tabIndex={-1} className="mt-3 scroll-mt-24">
                   <PlanPricingBasis measurements={pricingMeasurements} pricingInputs={pricingInputs} onPricingInputsChange={setPricingInputs} disabled={saving || proposalCreated} />
                   <PlanPurchasingList measurements={pricingMeasurements} pricingInputs={pricingInputs} knownPrices={knownPrices} />
                 </div>}

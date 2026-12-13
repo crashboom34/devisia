@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   AI_FEATURE_LABELS,
+  AI_ADMIN_HASH_TARGETS,
   createAiUsageCsv,
   estimateAiMargin,
   groupAiUsage,
+  modelActivationBlockers,
   parseAiFailureDiagnostic,
+  simulateModelPreparation,
   summarizeAiUsage,
   usdInputToMicros,
   usdMicrosToInput,
@@ -135,5 +138,93 @@ describe('estimateAiMargin', () => {
 describe('identifiants de fonctionnalités métier', () => {
   it('propose la clé réellement utilisée par le classement BTP', () => {
     expect(AI_FEATURE_LABELS.classification).toBe('Classification des travaux');
+  });
+});
+
+describe('catalogue administrateur IA', () => {
+  const readyModel = {
+    model_id: 'gpt-test-ready',
+    display_name: 'GPT Test Ready',
+    availability: 'available',
+    catalog_category: 'experimental' as const,
+    input_cost_usd_per_million: 1,
+    output_cost_usd_per_million: 5,
+    pricing_verified_at: '2026-12-13T00:00:00Z',
+    metadata_source: 'https://example.test/model',
+    context_window_tokens: 128_000,
+    max_output_tokens: 16_000,
+    supports_structured_outputs: true,
+    supports_tools: true,
+    supports_vision: false,
+    supports_audio: false,
+    reasoning_efforts: ['medium'],
+    last_discovered_at: '2026-12-13T00:00:00Z',
+    provider_connection_status: 'connected',
+  };
+
+  it('simule une préparation sans activer ni modifier le modèle', () => {
+    const snapshot = structuredClone(readyModel);
+    const result = simulateModelPreparation(readyModel, {
+      structuredOutputs: true,
+      tools: true,
+      vision: false,
+      audio: false,
+    });
+
+    expect(result.ready).toBe(true);
+    expect(result.blockers).toEqual([]);
+    expect(readyModel).toEqual(snapshot);
+  });
+
+  it('refuse en simulation les archives, métadonnées incomplètes et capacités absentes', () => {
+    const result = simulateModelPreparation({
+      ...readyModel,
+      catalog_category: 'archived',
+      metadata_source: null,
+    }, {
+      structuredOutputs: true,
+      tools: true,
+      vision: true,
+      audio: false,
+    });
+
+    expect(result.ready).toBe(false);
+    expect(result.blockers).toEqual(expect.arrayContaining([
+      expect.stringContaining('archivé'),
+      expect.stringContaining('Tarifs'),
+      expect.stringContaining('vision'),
+    ]));
+  });
+
+  it('refuse l’activation tant que le classement ou l’attestation fournisseur manque', () => {
+    expect(modelActivationBlockers(readyModel)).toContain('Classez le modèle comme opérationnel avant de l’activer.');
+    expect(modelActivationBlockers({
+      ...readyModel,
+      catalog_category: 'operational',
+      provider_connection_status: 'unknown',
+    })).toContain('La disponibilité fournisseur n’est pas attestée par une synchronisation connectée.');
+    expect(modelActivationBlockers({ ...readyModel, catalog_category: 'operational' })).toEqual([]);
+  });
+
+  it('ne prépare jamais GPT-6.3 Astra', () => {
+    const result = simulateModelPreparation({
+      ...readyModel,
+      model_id: 'gpt-6.3-astra',
+      display_name: 'GPT-6.3 Astra',
+      catalog_category: 'operational',
+    }, { structuredOutputs: true, tools: false, vision: false, audio: false });
+
+    expect(result.ready).toBe(false);
+    expect(result.blockers).toContain('GPT-6.3 Astra n’est pas autorisé dans ce candidat.');
+  });
+
+  it('expose les cinq fragments de navigation sans ajouter de route', () => {
+    expect(AI_ADMIN_HASH_TARGETS).toEqual({
+      modeles: { tab: 'models', sectionId: 'modeles' },
+      consommation: { tab: 'usage', sectionId: 'consommation' },
+      budgets: { tab: 'budgets', sectionId: 'budgets' },
+      securite: { tab: 'budgets', sectionId: 'securite' },
+      parametres: { tab: 'modes', sectionId: 'parametres' },
+    });
   });
 });

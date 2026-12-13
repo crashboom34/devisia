@@ -27,6 +27,7 @@ interface Props {
   projectId: string;
   organizationId: string;
   planKnowledgeEnabled?: boolean;
+  deferInitialAnalysis?: boolean;
   onEstimateCreated: () => void;
   onStateChanged?: (version: number) => void;
 }
@@ -38,7 +39,7 @@ const knowledgeLabels: Record<string, string> = {
   'hauteur-sous-plafond-m': 'Hauteur sous plafond à l’échelle du projet',
 };
 
-export default function ProjectRefinement({ projectId, organizationId, planKnowledgeEnabled, onEstimateCreated, onStateChanged }: Props) {
+export default function ProjectRefinement({ projectId, organizationId, planKnowledgeEnabled, deferInitialAnalysis, onEstimateCreated, onStateChanged }: Props) {
   const [state, setState] = useState<RefinementState | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<'questions' | 'estimate' | 'correction' | 'plans' | null>(null);
@@ -184,13 +185,13 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
   }
 
   useEffect(() => {
-    if (!loading && aiPreference && !state && !error && !started.current) {
+    if (!deferInitialAnalysis && !loading && aiPreference && !state && !error && !started.current) {
       started.current = true;
       void ask();
     }
   // The initial analysis runs once after the saved dossier has loaded.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, aiPreference, state, error]);
+  }, [loading, aiPreference, state, error, deferInitialAnalysis]);
 
   async function createPreliminary() {
     if (!state) return;

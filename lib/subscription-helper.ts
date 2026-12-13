@@ -96,10 +96,10 @@ export async function isUserAdmin(userId: string): Promise<boolean> {
  * Uses database function for secure calculation
  * Admins see their simulated plan limits OR unlimited if no plan simulation
  */
-export async function checkProjectLimit(userId: string): Promise<ProjectLimitInfo> {
+export async function checkProjectLimit(userId: string, strict = false): Promise<ProjectLimitInfo> {
   try {
     // First, check if admin has a simulated plan (active subscription)
-    const { data: subscription } = await supabase
+    const { data: subscription, error: subscriptionError } = await supabase
       .from('user_subscriptions')
       .select(`
         *,
@@ -114,11 +114,13 @@ export async function checkProjectLimit(userId: string): Promise<ProjectLimitInf
       .maybeSingle();
 
     // If admin is simulating a plan, use the RPC to get real limits
+    if (strict && subscriptionError) throw subscriptionError;
     if (subscription) {
       const { data, error } = await supabase.rpc('check_project_limit', {
         p_user_id: userId,
       });
 
+      if (strict && (error || !data)) throw new Error('Limites indisponibles');
       if (error) {
         console.error('Error checking project limit:', error);
         return {
@@ -150,6 +152,7 @@ export async function checkProjectLimit(userId: string): Promise<ProjectLimitInf
       p_user_id: userId,
     });
 
+    if (strict && (error || !data)) throw new Error('Limites indisponibles');
     if (error) {
       console.error('Error checking project limit:', error);
       return {
@@ -163,6 +166,7 @@ export async function checkProjectLimit(userId: string): Promise<ProjectLimitInf
 
     return data;
   } catch (error) {
+    if (strict) throw error;
     console.error('Error in checkProjectLimit:', error);
     return {
       limit: 5,

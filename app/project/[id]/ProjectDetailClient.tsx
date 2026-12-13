@@ -60,13 +60,15 @@ const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/Pla
   loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
 import type { Project } from '@/lib/supabase';
+import type { PlanAction } from '@/lib/workspace';
 
 interface ProjectDetailClientProps {
   projectId: string;
   focusedQuoteId?: string;
+  intent?: PlanAction | 'cadrage';
 }
 
-export default function ProjectDetailClient({ projectId, focusedQuoteId }: ProjectDetailClientProps) {
+export default function ProjectDetailClient({ projectId, focusedQuoteId, intent }: ProjectDetailClientProps) {
   const [plansAccess, setPlansAccess] = useState<{ projectId: string; capability: PlanCapability | null }>();
   const plansCapability = plansAccess?.projectId === projectId ? plansAccess.capability : null;
   const plansEnabled = plansCapability?.enabled === true;
@@ -74,7 +76,10 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   const { user, loading: authLoading } = useAuthGuard();
   const [project, setProject] = useState<Project | null>(null);
   const [estimates, setEstimates] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState(focusedQuoteId ? 'devis' : 'infos');
+  const plansIntent = intent !== 'cadrage' ? intent : undefined;
+  const plansAvailable = process.env.NEXT_PUBLIC_PLANS_METRES_ENABLED === 'true';
+  const [activeTab, setActiveTab] = useState(focusedQuoteId ? 'devis' : intent === 'cadrage' ? 'cadrage'
+    : plansIntent && plansAvailable ? 'plans' : 'infos');
   const [refinementVersion, setRefinementVersion] = useState<number | undefined>();
   const onRefinementChanged = useCallback((version: number) => setRefinementVersion(version), []);
   const [loading, setLoading] = useState(true);
@@ -390,6 +395,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
 
         <div className="space-y-4 sm:space-y-6">
           <div className="space-y-4 sm:space-y-6">
+            {plansIntent && !plansEnabled && <p role="status" className="rounded-lg border border-slate-700 p-3 text-sm text-slate-300">
+              {plansAvailable && !plansAccess ? 'Vérification de l’accès aux plans…' : 'Accès aux plans indisponible pour ce dossier. Le reste du chantier reste consultable.'}
+            </p>}
             <Tabs value={activeTab} onValueChange={(value) => {
               setActiveTab(value);
               if (value === 'devis') {
@@ -422,7 +430,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
-                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} planKnowledgeEnabled={plansEnabled && plansCapability?.refinement === true} onEstimateCreated={() => {
+                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} deferInitialAnalysis={intent === 'cadrage'} planKnowledgeEnabled={plansEnabled && plansCapability?.refinement === true} onEstimateCreated={() => {
                   if (user) void loadProject();
                   setActiveTab('chiffrage');
                 }} onStateChanged={onRefinementChanged} />
@@ -590,7 +598,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 <ProjectRoomsPhotos projectId={projectId} />
               </TabsContent>
               {plansEnabled && <TabsContent value="plans">
-                <PlansMetresWorkspace key={projectId} projectId={projectId} liveCapability={plansCapability ?? undefined} />
+                <PlansMetresWorkspace key={projectId} projectId={projectId} intent={plansIntent} liveCapability={plansCapability ?? undefined} />
               </TabsContent>}
             </Tabs>
           </div>

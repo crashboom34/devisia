@@ -7,7 +7,12 @@ describe('calculateDashboardEstimateMetrics', () => {
       { quote_status: 'draft', total_ttc: 100 },
       { quote_status: 'sent', total_ttc: 200 },
       { quote_status: 'accepted', total_ttc: 300 },
-    ])).toEqual({ total: 3, drafts: 1, accepted: 1, acceptedValueCents: 30_000 });
+    ])).toEqual({ total: 3, drafts: 1, sent: 1, accepted: 1, acceptedValueCents: 30_000 });
+  });
+
+  it('ne reclassifie pas les refus ni les devis expirés comme envoyés ou acceptés', () => {
+    expect(calculateDashboardEstimateMetrics(['rejected', 'expired', null].map(quote_status =>
+      ({ quote_status, total_ttc: 500 })))).toEqual({ total: 3, drafts: 0, sent: 0, accepted: 0, acceptedValueCents: 0 });
   });
 
   it('sums accepted amounts in cents without producing NaN', () => {

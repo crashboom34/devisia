@@ -65,12 +65,12 @@ export default function CommercialOverview({
 
   return <section className="space-y-5">
     <SectionTitle title="Vue d’ensemble" description="Suivez les droits commerciaux, les avantages en cours et les prochaines expirations." />
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
       {metrics.map(({ label, count, text, Icon }) => (
-        <article className={cn(surfaceClass, 'p-4')} key={label}>
+        <article className={cn(surfaceClass, 'min-w-0 p-3 sm:p-4')} key={label}>
           <div className="flex items-start justify-between gap-2">
             <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>
-            <Icon className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+            <Icon className="hidden h-4 w-4 shrink-0 text-cyan-300 sm:block" aria-hidden="true" />
           </div>
           <p className="mt-2 text-3xl font-semibold tabular-nums">{numberFormat.format(count)}</p>
           <p className="mt-2 text-xs text-muted-foreground">{text}</p>

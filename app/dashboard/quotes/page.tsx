@@ -12,6 +12,7 @@ import { FilterBar } from '@/components/dashboard/FilterBar';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
+import { pageRows, organizationFilter } from '@/lib/workspace';
 
 interface Estimate {
   id: string;
@@ -54,6 +55,13 @@ export default function QuotesPage() {
   const [loading, setLoading] = useState(true);
   const [searchValue, setSearchValue] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [loadError, setLoadError] = useState(false);
+  const [scoped, setScoped] = useState(false);
+
+  useEffect(() => {
+    const statuses = new URLSearchParams(location.search).getAll('statut');
+    if (statuses.length === 1 && ['draft', 'sent', 'accepted'].includes(statuses[0])) setStatusFilter(statuses[0]);
+  }, []);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -66,21 +74,28 @@ export default function QuotesPage() {
 
   const loadEstimates = async () => {
     if (!user) return;
+    setLoading(true);
+    setLoadError(false);
     try {
-      const [{ data, error }, memberships] = await Promise.all([
-        supabase.from('estimates')
-          .select('id, project_id, organization_id, quote_title, client_name, estimate_number, scenario_type, total_ttc, discount_amount, created_at, estimate_date, validity_days, quote_status, projects(title, client_name)')
-          .eq('user_id', user.id)
-          .eq('estimate_kind', 'quote')
-          .order('created_at', { ascending: false }),
+      const org = organizationFilter(new URLSearchParams(location.search));
+      setScoped(!!org);
+      const [data, memberships] = await Promise.all([
+        pageRows<Estimate>(async (lo, hi) => {
+          let query = supabase.from('estimates')
+            .select('id, project_id, organization_id, quote_title, client_name, estimate_number, scenario_type, total_ttc, discount_amount, created_at, estimate_date, validity_days, quote_status, projects(title, client_name)')
+            .eq('user_id', user.id).eq('estimate_kind', 'quote');
+          if (org) query = query.eq('organization_id', org);
+          const result = await query.order('created_at', { ascending: false }).order('id').range(lo, hi);
+          return { error: result.error, data: result.data as unknown as Estimate[] | null };
+        }),
         supabase.from('organization_members').select('organization_id')
           .eq('user_id', user.id).in('role', ['owner', 'admin']),
       ]);
-      if (error) throw error;
-      setEstimates((data ?? []) as unknown as Estimate[]);
+      setEstimates(data);
       setAdminOrganizations(new Set(memberships.error ? [] : memberships.data?.map((row) => row.organization_id)));
-    } catch (err) {
-      console.error('Error loading estimates:', err);
+    } catch {
+      setEstimates([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -151,7 +166,8 @@ export default function QuotesPage() {
           ]}
         />
 
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-slate-700/70 py-4 sm:grid-cols-4">
+        {scoped && <a className="text-sm text-cyan-200 underline" href="/dashboard/quotes">Afficher mes devis de toutes les entreprises</a>}
+        {!loadError && !loading && <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-slate-700/70 py-4 sm:grid-cols-4">
           {[
             ['Devis', stats.total],
             ['Montant total TTC', euro.format(stats.totalValue)],
@@ -163,7 +179,7 @@ export default function QuotesPage() {
               <dd className="mt-1 text-lg font-semibold tabular-nums text-white">{value}</dd>
             </div>
           ))}
-        </dl>
+        </dl>}
 
         <FilterBar
           searchValue={searchValue}
@@ -179,7 +195,7 @@ export default function QuotesPage() {
           onRefresh={loadEstimates}
         />
 
-        {loading ? (
+        {loadError ? <p role="alert" className="text-amber-200">Liste indisponible. Actualisez pour réessayer.</p> : loading ? (
           <div className="flex justify-center items-center py-16">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-cyan-600"></div>
           </div>

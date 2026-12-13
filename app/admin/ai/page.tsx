@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { PlanAnalysisEntitlements } from '@/components/PlanAnalysisEntitlements';
+import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
+  Archive,
   Bot,
+  CheckCircle2,
   CircleDollarSign,
   CloudCog,
   Download,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Route,
   Save,
+  Search,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
@@ -23,18 +25,24 @@ import { toast } from 'sonner';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { supabase } from '@/lib/supabase';
 import {
+  AI_ADMIN_HASH_TARGETS,
+  AI_CATALOG_CATEGORY_LABELS,
   AI_FEATURE_LABELS,
   ROUTING_MODE_LABELS,
   createAiUsageCsv,
   estimateAiMargin,
   groupAiUsage,
+  modelActivationBlockers,
   parseAiFailureDiagnostic,
+  simulateModelPreparation,
   summarizeAiUsage,
   usdInputToMicros,
   usdMicrosToInput,
   type AiUsageEvent,
   type AiUsageBreakdown,
   type AiFailureDiagnostic,
+  type AiCatalogCategory,
+  type AiModelPreparationRequest,
   type RoutingMode,
 } from '@/lib/ai-control-center';
 import {
@@ -73,6 +81,7 @@ interface AiModel {
   is_active: boolean;
   availability: string;
   lifecycle_status: string;
+  catalog_category: AiCatalogCategory;
   input_cost_usd_per_million: number;
   output_cost_usd_per_million: number;
   cached_input_cost_usd_per_million: number | null;
@@ -85,6 +94,7 @@ interface AiModel {
   max_output_tokens: number | null;
   pricing_verified_at: string | null;
   metadata_source: string | null;
+  last_discovered_at: string | null;
 }
 
 interface SubscriptionTier {
@@ -289,13 +299,29 @@ export default function AiControlCenterPage() {
   const [usageReferenceTime, setUsageReferenceTime] = useState(0);
   const [fxUsdPerEurInput, setFxUsdPerEurInput] = useState('');
   const [fxDate, setFxDate] = useState('');
+  const [activeTab, setActiveTab] = useState('connections');
+  const [modelSearch, setModelSearch] = useState('');
+  const [modelCategoryFilter, setModelCategoryFilter] = useState<'relevant' | AiCatalogCategory>('relevant');
+  const [preparationModelId, setPreparationModelId] = useState('');
+  const [preparationRequest, setPreparationRequest] = useState<AiModelPreparationRequest>({
+    structuredOutputs: true,
+    tools: false,
+    vision: false,
+    audio: false,
+  });
+  const [newModelDraft, setNewModelDraft] = useState({
+    provider: 'openai' as 'openai' | 'openrouter' | 'anthropic',
+    modelId: '',
+    displayName: '',
+  });
+  const [persistedActiveModelIds, setPersistedActiveModelIds] = useState<Set<string>>(new Set());
 
   const loadData = useCallback(async () => {
     setLoadError(null);
     const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
     const results = await Promise.all([
       supabase.from('ai_providers').select('key,display_name,is_active,connection_status,last_checked_at,last_latency_ms,last_error_code').order('display_name'),
-      supabase.from('ai_models').select('id,provider,model_id,display_name,description,is_active,availability,lifecycle_status,input_cost_usd_per_million,cached_input_cost_usd_per_million,output_cost_usd_per_million,supports_structured_outputs,supports_tools,supports_vision,supports_audio,reasoning_efforts,context_window_tokens,max_output_tokens,pricing_verified_at,metadata_source,last_discovered_at').order('display_name'),
+      supabase.from('ai_models').select('id,provider,model_id,display_name,description,is_active,availability,lifecycle_status,catalog_category,input_cost_usd_per_million,cached_input_cost_usd_per_million,output_cost_usd_per_million,supports_structured_outputs,supports_tools,supports_vision,supports_audio,reasoning_efforts,context_window_tokens,max_output_tokens,pricing_verified_at,metadata_source,last_discovered_at').order('display_name'),
       supabase.rpc('admin_list_ai_tier_entitlements'),
       supabase.from('plan_ai_policies').select('id,tier_id,task_type,routing_mode,primary_model_id,fallback_model_id,reasoning_effort,max_output_tokens,max_cost_usd_micros,enabled').order('task_type'),
       supabase.from('ai_system_settings').select('id,emergency_stop,expose_model_names_to_clients,default_routing_mode,updated_at').eq('id', true).maybeSingle(),
@@ -312,8 +338,11 @@ export default function AiControlCenterPage() {
       return;
     }
 
-    setProviders((results[0].data ?? []) as AiProvider[]);
-    setModels((results[1].data ?? []) as AiModel[]);
+    const loadedProviders = (results[0].data ?? []) as AiProvider[];
+    const loadedModels = (results[1].data ?? []) as AiModel[];
+    setProviders(loadedProviders);
+    setModels(loadedModels);
+    setPersistedActiveModelIds(new Set(loadedModels.filter((model) => model.is_active).map((model) => model.id)));
     setTiers(((results[2].data ?? []) as TierEntitlementResult[]).map((tier) => ({
       ...tier,
       ai_model_id: tier.ai_default_model_id,
@@ -392,10 +421,54 @@ export default function AiControlCenterPage() {
     if (!loading) void loadData();
   }, [loadData, loading]);
 
+  useEffect(() => {
+    const activateHashTarget = () => {
+      const key = window.location.hash.slice(1) as keyof typeof AI_ADMIN_HASH_TARGETS;
+      const target = AI_ADMIN_HASH_TARGETS[key];
+      if (target) setActiveTab(target.tab);
+    };
+    activateHashTarget();
+    window.addEventListener('hashchange', activateHashTarget);
+    return () => window.removeEventListener('hashchange', activateHashTarget);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const key = window.location.hash.slice(1) as keyof typeof AI_ADMIN_HASH_TARGETS;
+    const target = AI_ADMIN_HASH_TARGETS[key];
+    if (!target || target.tab !== activeTab) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(target.sectionId)?.scrollIntoView({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, loading]);
+
   const activeModels = useMemo(
     () => models.filter((model) => model.is_active && model.availability === 'available'),
     [models],
   );
+  const visibleModels = useMemo(() => {
+    const query = modelSearch.trim().toLocaleLowerCase('fr-FR');
+    return models.filter((model) => {
+      const categoryMatches = modelCategoryFilter === 'relevant'
+        ? model.catalog_category !== 'archived'
+        : model.catalog_category === modelCategoryFilter;
+      const searchMatches = !query || [model.display_name, model.model_id, model.provider]
+        .some((value) => value.toLocaleLowerCase('fr-FR').includes(query));
+      return categoryMatches && searchMatches;
+    });
+  }, [modelCategoryFilter, modelSearch, models]);
+  const catalogCounts = useMemo(() => Object.fromEntries(
+    (Object.keys(AI_CATALOG_CATEGORY_LABELS) as AiCatalogCategory[])
+      .map((category) => [category, models.filter((model) => model.catalog_category === category).length]),
+  ) as Record<AiCatalogCategory, number>, [models]);
+  const preparationModel = models.find((model) => model.id === preparationModelId) ?? null;
+  const preparationResult = preparationModel
+    ? simulateModelPreparation({
+        ...preparationModel,
+        provider_connection_status: providers.find((provider) => provider.key === preparationModel.provider)?.connection_status ?? null,
+      }, preparationRequest)
+    : null;
   const tierWarnings = useMemo(
     () => new Map(tiers.map((tier) => [tier.id, tierConfigurationWarnings(tier, models)])),
     [models, tiers],
@@ -515,9 +588,21 @@ export default function AiControlCenterPage() {
   }
 
   async function saveModel(model: AiModel) {
-    if (model.is_active && (!model.pricing_verified_at || !model.metadata_source || !model.context_window_tokens || !model.max_output_tokens)) {
-      toast.error('Renseignez la source, la date des tarifs et les limites avant d’activer ce modèle');
+    if (model.catalog_category === 'archived' && model.is_active) {
+      toast.error('Désactivez explicitement le modèle avant de l’archiver. Aucun changement automatique n’a été appliqué.');
       return;
+    }
+    const isActivation = model.is_active && !persistedActiveModelIds.has(model.id);
+    if (isActivation) {
+      const blockers = modelActivationBlockers({
+        ...model,
+        provider_connection_status: providers.find((provider) => provider.key === model.provider)?.connection_status ?? null,
+      });
+      if (blockers.length > 0) {
+        setPreparationModelId(model.id);
+        toast.error(blockers[0]);
+        return;
+      }
     }
     setBusyAction(`model:${model.id}`);
     const { error } = await supabase.from('ai_models').update({
@@ -529,6 +614,7 @@ export default function AiControlCenterPage() {
       display_name: model.display_name,
       description: model.description,
       lifecycle_status: model.lifecycle_status,
+      catalog_category: model.catalog_category,
       supports_structured_outputs: model.supports_structured_outputs,
       supports_tools: model.supports_tools,
       supports_vision: model.supports_vision,
@@ -539,8 +625,67 @@ export default function AiControlCenterPage() {
       metadata_source: model.metadata_source,
     }).eq('id', model.id);
     setBusyAction(null);
-    if (error) toast.error('Modèle non enregistré');
-    else toast.success('Modèle enregistré');
+    if (error) {
+      toast.error(error.code === '23514'
+        ? 'Activation refusée par le serveur : vérifiez la disponibilité, les métadonnées, les tarifs et les capacités.'
+        : 'Modèle non enregistré');
+    } else {
+      setPersistedActiveModelIds((current) => {
+        const next = new Set(current);
+        if (model.is_active) next.add(model.id);
+        else next.delete(model.id);
+        return next;
+      });
+      toast.success('Modèle enregistré');
+    }
+  }
+
+  function patchModel(modelId: string, patch: Partial<AiModel>) {
+    setModels((current) => current.map((item) => item.id === modelId ? { ...item, ...patch } : item));
+  }
+
+  function changeModelActivity(model: AiModel, checked: boolean) {
+    if (!checked || persistedActiveModelIds.has(model.id)) {
+      patchModel(model.id, { is_active: checked });
+      return;
+    }
+    const blockers = modelActivationBlockers({
+      ...model,
+      provider_connection_status: providers.find((provider) => provider.key === model.provider)?.connection_status ?? null,
+    });
+    if (blockers.length > 0) {
+      setPreparationModelId(model.id);
+      toast.error(blockers[0]);
+      return;
+    }
+    patchModel(model.id, { is_active: true });
+  }
+
+  async function createCatalogModel() {
+    const modelId = newModelDraft.modelId.trim();
+    const displayName = newModelDraft.displayName.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,199}$/.test(modelId) || displayName.length < 2 || displayName.length > 100) {
+      toast.error('Renseignez un identifiant fournisseur sûr et un nom de 2 à 100 caractères.');
+      return;
+    }
+    setBusyAction('create-model');
+    const { error } = await supabase.from('ai_models').insert({
+      provider: newModelDraft.provider,
+      model_id: modelId,
+      display_name: displayName,
+      description: 'Entrée administrateur à qualifier avant toute activation.',
+      is_active: false,
+      lifecycle_status: 'stable',
+      catalog_category: 'experimental',
+    });
+    setBusyAction(null);
+    if (error) {
+      toast.error(error.code === '23505' ? 'Ce modèle existe déjà dans le catalogue.' : 'Le modèle n’a pas été ajouté.');
+      return;
+    }
+    setNewModelDraft((current) => ({ ...current, modelId: '', displayName: '' }));
+    toast.success('Modèle ajouté inactif au catalogue expérimental');
+    await loadData();
   }
 
   async function toggleProvider(provider: AiProvider, isActive: boolean) {
@@ -778,24 +923,29 @@ export default function AiControlCenterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
-        <div className="container mx-auto flex max-w-7xl items-center gap-3 px-4 py-4">
-          <Button asChild variant="ghost" size="icon" aria-label="Retour à l’administration">
-            <Link href="/admin"><ArrowLeft className="h-5 w-5" /></Link>
-          </Button>
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-bold sm:text-2xl">Intelligence artificielle</h1>
-              <p className="hidden text-sm text-muted-foreground sm:block">Connexions, routage, droits et maîtrise des coûts</p>
-            </div>
+    <div className="workspace min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
+        <div className="container mx-auto max-w-7xl space-y-3 px-4 py-3">
+          <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
+            <WorkspaceHeader space="ai" />
           </div>
-          <Button variant="outline" size="sm" onClick={() => void loadData()}>
-            <RefreshCw className="mr-2 h-4 w-4" /> Actualiser
-          </Button>
+          <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg font-bold leading-tight text-foreground sm:text-2xl">
+                  <span className="sm:hidden">Centre IA</span>
+                  <span className="hidden sm:inline">Intelligence artificielle</span>
+                </h1>
+                <p className="hidden text-sm text-muted-foreground sm:block">Connexions, routage, droits et maîtrise des coûts</p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" aria-label="Actualiser le centre IA" onClick={() => void loadData()}>
+              <RefreshCw className="h-4 w-4 sm:mr-2" /> <span className="hidden sm:inline">Actualiser</span>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -826,7 +976,7 @@ export default function AiControlCenterPage() {
           </Alert>
         )}
 
-        <Tabs defaultValue="connections" className="space-y-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4 lg:grid-cols-7">
             <TabsTrigger value="connections"><CloudCog className="mr-1.5 h-4 w-4" />Connexions</TabsTrigger>
             <TabsTrigger value="models"><Bot className="mr-1.5 h-4 w-4" />Modèles</TabsTrigger>
@@ -880,26 +1030,75 @@ export default function AiControlCenterPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="models" className="space-y-4">
+          <TabsContent id="modeles" value="models" className="scroll-mt-32 space-y-4">
             <SectionHeading title="Catalogue des modèles" description="Disponibilité découverte automatiquement. Tarifs et capacités restent des métadonnées administrées et datées." />
+            <Alert>
+              <Archive className="h-4 w-4" />
+              <AlertTitle>Classement sans suppression</AlertTitle>
+              <AlertDescription>Les archives restent consultables et conservent leurs usages historiques. Une synchronisation fournisseur ne peut pas réactiver un modèle archivé.</AlertDescription>
+            </Alert>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {(Object.entries(AI_CATALOG_CATEGORY_LABELS) as Array<[AiCatalogCategory, string]>).map(([category, label]) => (
+                <MetricCard key={category} label={label} value={String(catalogCounts[category])} detail={category === 'archived' ? 'Masqués par défaut' : 'Visibles par défaut'} />
+              ))}
+            </div>
+            <Card>
+              <CardHeader><CardTitle>Rechercher et filtrer</CardTitle><CardDescription>La vue initiale masque les archives, sans retirer aucune référence historique.</CardDescription></CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="model-search">Recherche</Label>
+                  <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input id="model-search" className="pl-9" value={modelSearch} placeholder="Nom, identifiant ou fournisseur" onChange={(event) => setModelSearch(event.target.value)} /></div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Catégorie</Label>
+                  <Select value={modelCategoryFilter} onValueChange={(value) => setModelCategoryFilter(value as 'relevant' | AiCatalogCategory)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="relevant">Modèles pertinents</SelectItem>{(Object.entries(AI_CATALOG_CATEGORY_LABELS) as Array<[AiCatalogCategory, string]>).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>Ajouter une entrée à qualifier</CardTitle><CardDescription>L’entrée est toujours créée inactive et expérimentale. Aucun routage commercial ni appel fournisseur n’est ajouté.</CardDescription></CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+                <div className="space-y-2"><Label>Fournisseur</Label><Select value={newModelDraft.provider} onValueChange={(provider) => setNewModelDraft((current) => ({ ...current, provider: provider as typeof current.provider }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="openai">OpenAI</SelectItem><SelectItem value="openrouter">OpenRouter</SelectItem><SelectItem value="anthropic">Anthropic</SelectItem></SelectContent></Select></div>
+                <div className="space-y-2"><Label htmlFor="new-model-id">Identifiant fournisseur</Label><Input id="new-model-id" value={newModelDraft.modelId} placeholder="ex. gpt-x" onChange={(event) => setNewModelDraft((current) => ({ ...current, modelId: event.target.value }))} /></div>
+                <div className="space-y-2"><Label htmlFor="new-model-name">Nom administrateur</Label><Input id="new-model-name" value={newModelDraft.displayName} onChange={(event) => setNewModelDraft((current) => ({ ...current, displayName: event.target.value }))} /></div>
+                <Button onClick={() => void createCatalogModel()} disabled={busyAction === 'create-model'}>Ajouter inactif</Button>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>Simuler la préparation d’un modèle</CardTitle><CardDescription>Contrôle local des métadonnées, tarifs, limites et capacités. Cette simulation n’active aucun modèle et ne change aucun droit commercial.</CardDescription></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2"><Label htmlFor="preparation-model">Modèle à vérifier</Label><Select value={preparationModelId} onValueChange={setPreparationModelId}><SelectTrigger id="preparation-model"><SelectValue placeholder="Sélectionner un modèle" /></SelectTrigger><SelectContent>{models.map((model) => <SelectItem key={model.id} value={model.id}>{model.display_name} · {model.model_id}</SelectItem>)}</SelectContent></Select></div>
+                <fieldset className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><legend className="mb-2 text-sm font-medium">Capacités requises</legend>{([['structuredOutputs', 'Sorties structurées'], ['tools', 'Outils'], ['vision', 'Vision'], ['audio', 'Audio']] as const).map(([field, label]) => <div key={field} className="flex items-center justify-between rounded-lg border p-3"><Label htmlFor={`prepare-${field}`}>{label}</Label><Switch id={`prepare-${field}`} checked={preparationRequest[field]} onCheckedChange={(checked) => setPreparationRequest((current) => ({ ...current, [field]: checked }))} /></div>)}</fieldset>
+                {preparationResult && (
+                  <Alert variant={preparationResult.ready ? 'default' : 'destructive'}>
+                    {preparationResult.ready ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+                    <AlertTitle>{preparationResult.ready ? 'Prêt pour une validation administrative' : 'Préparation incomplète'}</AlertTitle>
+                    <AlertDescription><ul className="mt-2 list-disc space-y-1 pl-4">{preparationResult.verified.map((item) => <li key={item}>{item}</li>)}{preparationResult.blockers.map((item) => <li key={item}>{item}</li>)}</ul></AlertDescription>
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
             <div className="space-y-4">
-              {models.map((model, index) => (
+              {visibleModels.map((model) => (
                 <Card key={model.id}>
                   <CardContent className="space-y-4 pt-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div><h3 className="font-semibold">{model.display_name}</h3><p className="font-mono text-xs text-muted-foreground">{model.model_id}</p></div>
-                      <div className="flex items-center gap-2"><Badge variant="outline">{model.availability}</Badge><Switch checked={model.is_active} onCheckedChange={(checked) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, is_active: checked } : item))} aria-label={`Activer ${model.display_name}`} /></div>
+                      <div><h3 className="font-semibold text-foreground">{model.display_name}</h3><p className="font-mono text-xs text-muted-foreground">{model.model_id}</p></div>
+                      <div className="flex items-center gap-2"><Badge variant="outline">{model.availability}</Badge><Switch checked={model.is_active} onCheckedChange={(checked) => changeModelActivity(model, checked)} aria-label={`Activer ${model.display_name}`} /></div>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><div className="space-y-2"><Label>Nom commercial</Label><Input value={model.display_name} onChange={(event) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, display_name: event.target.value } : item))} /></div><div className="space-y-2 sm:col-span-2"><Label>Description</Label><Input value={model.description ?? ''} onChange={(event) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, description: event.target.value } : item))} /></div><div className="space-y-2"><Label>Cycle de vie</Label><Select value={model.lifecycle_status} onValueChange={(lifecycle_status) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, lifecycle_status } : item))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="stable">Stable</SelectItem><SelectItem value="preview">Preview</SelectItem><SelectItem value="deprecated">Déprécié</SelectItem></SelectContent></Select></div><NumberField label="Fenêtre de contexte" value={model.context_window_tokens} onChange={(context_window_tokens) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, context_window_tokens } : item))} /><NumberField label="Sortie maximale" value={model.max_output_tokens} onChange={(max_output_tokens) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, max_output_tokens } : item))} /></div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><div className="space-y-2"><Label>Nom commercial</Label><Input value={model.display_name} onChange={(event) => patchModel(model.id, { display_name: event.target.value })} /></div><div className="space-y-2 sm:col-span-2"><Label>Description</Label><Input value={model.description ?? ''} onChange={(event) => patchModel(model.id, { description: event.target.value })} /></div><div className="space-y-2"><Label>Catégorie</Label><Select value={model.catalog_category} onValueChange={(catalog_category) => patchModel(model.id, { catalog_category: catalog_category as AiCatalogCategory })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(Object.entries(AI_CATALOG_CATEGORY_LABELS) as Array<[AiCatalogCategory, string]>).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Cycle de vie</Label><Select value={model.lifecycle_status} onValueChange={(lifecycle_status) => patchModel(model.id, { lifecycle_status })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="stable">Stable</SelectItem><SelectItem value="preview">Preview</SelectItem><SelectItem value="deprecated">Déprécié</SelectItem></SelectContent></Select></div><NumberField label="Fenêtre de contexte" value={model.context_window_tokens} onChange={(context_window_tokens) => patchModel(model.id, { context_window_tokens })} /><NumberField label="Sortie maximale" value={model.max_output_tokens} onChange={(max_output_tokens) => patchModel(model.id, { max_output_tokens })} /></div>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <MoneyField label="Entrée / million" value={model.input_cost_usd_per_million} onChange={(value) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, input_cost_usd_per_million: value } : item))} />
-                      <MoneyField label="Sortie / million" value={model.output_cost_usd_per_million} onChange={(value) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, output_cost_usd_per_million: value } : item))} />
-                      <MoneyField label="Cache / million" value={model.cached_input_cost_usd_per_million ?? 0} onChange={(value) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, cached_input_cost_usd_per_million: value } : item))} />
-                      <div className="space-y-2"><Label>Date des tarifs</Label><Input type="date" value={model.pricing_verified_at?.slice(0, 10) ?? ''} onChange={(event) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, pricing_verified_at: event.target.value || null } : item))} /></div>
+                      <MoneyField label="Entrée / million" value={model.input_cost_usd_per_million} onChange={(value) => patchModel(model.id, { input_cost_usd_per_million: value })} />
+                      <MoneyField label="Sortie / million" value={model.output_cost_usd_per_million} onChange={(value) => patchModel(model.id, { output_cost_usd_per_million: value })} />
+                      <MoneyField label="Cache / million" value={model.cached_input_cost_usd_per_million ?? 0} onChange={(value) => patchModel(model.id, { cached_input_cost_usd_per_million: value })} />
+                      <div className="space-y-2"><Label>Date des tarifs</Label><Input type="date" value={model.pricing_verified_at?.slice(0, 10) ?? ''} onChange={(event) => patchModel(model.id, { pricing_verified_at: event.target.value || null })} /></div>
                     </div>
-                    <div className="space-y-2"><Label>Source des métadonnées</Label><Input type="url" value={model.metadata_source ?? ''} placeholder="https://…" onChange={(event) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, metadata_source: event.target.value || null } : item))} /></div>
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{([['supports_structured_outputs', 'Sorties structurées'], ['supports_tools', 'Outils'], ['supports_vision', 'Vision'], ['supports_audio', 'Audio']] as const).map(([field, label]) => <div key={field} className="flex items-center justify-between rounded-lg border p-3"><Label htmlFor={`${model.id}-${field}`}>{label}</Label><Switch id={`${model.id}-${field}`} checked={model[field]} onCheckedChange={(checked) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: checked } : item))} /></div>)}</div>
-                    <div className="space-y-2"><Label>Efforts de raisonnement autorisés</Label><div className="flex flex-wrap gap-3 rounded-lg border p-3">{['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((effort) => <label key={effort} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={model.reasoning_efforts.includes(effort)} onChange={(event) => setModels((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reasoning_efforts: event.target.checked ? [...item.reasoning_efforts, effort] : item.reasoning_efforts.filter((value) => value !== effort) } : item))} />{effort}</label>)}</div></div>
+                    <div className="space-y-2"><Label>Source des métadonnées</Label><Input type="url" value={model.metadata_source ?? ''} placeholder="https://…" onChange={(event) => patchModel(model.id, { metadata_source: event.target.value || null })} /></div>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{([['supports_structured_outputs', 'Sorties structurées'], ['supports_tools', 'Outils'], ['supports_vision', 'Vision'], ['supports_audio', 'Audio']] as const).map(([field, label]) => <div key={field} className="flex items-center justify-between rounded-lg border p-3"><Label htmlFor={`${model.id}-${field}`}>{label}</Label><Switch id={`${model.id}-${field}`} checked={model[field]} onCheckedChange={(checked) => patchModel(model.id, { [field]: checked })} /></div>)}</div>
+                    <div className="space-y-2"><Label>Efforts de raisonnement autorisés</Label><div className="flex flex-wrap gap-3 rounded-lg border p-3">{['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((effort) => <label key={effort} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={model.reasoning_efforts.includes(effort)} onChange={(event) => patchModel(model.id, { reasoning_efforts: event.target.checked ? [...model.reasoning_efforts, effort] : model.reasoning_efforts.filter((value) => value !== effort) })} />{effort}</label>)}</div></div>
                     <div className="flex flex-wrap gap-2 text-xs">
                       {model.supports_structured_outputs && <Badge variant="secondary">Sorties structurées</Badge>}
                       {model.supports_tools && <Badge variant="secondary">Outils</Badge>}
@@ -911,6 +1110,7 @@ export default function AiControlCenterPage() {
                   </CardContent>
                 </Card>
               ))}
+              {visibleModels.length === 0 && <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">Aucun modèle ne correspond à ces filtres.</CardContent></Card>}
             </div>
           </TabsContent>
 
@@ -968,7 +1168,7 @@ export default function AiControlCenterPage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="modes" className="space-y-4">
+          <TabsContent id="parametres" value="modes" className="scroll-mt-32 space-y-4">
             <SectionHeading title="Routage automatique" description="La sécurité financière et les droits d’abonnement restent prioritaires sur le mode choisi." />
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {Object.entries(ROUTING_MODE_LABELS).map(([mode, label]) => (
@@ -980,7 +1180,7 @@ export default function AiControlCenterPage() {
             <Card><CardContent className="grid gap-4 pt-6 sm:grid-cols-2 sm:items-end"><div className="space-y-2"><Label>Mode par défaut</Label><Select value={settings.default_routing_mode} onValueChange={(value) => setSettings((current) => ({ ...current, default_routing_mode: value as RoutingMode }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(ROUTING_MODE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div><div className="flex items-center justify-between rounded-lg border p-3"><Label>Afficher les noms techniques aux clients</Label><Switch checked={settings.expose_model_names_to_clients} onCheckedChange={(checked) => setSettings((current) => ({ ...current, expose_model_names_to_clients: checked }))} /></div><Button onClick={() => void saveSettings()} disabled={busyAction === 'settings'}><Save className="mr-2 h-4 w-4" />Enregistrer</Button></CardContent></Card>
           </TabsContent>
 
-          <TabsContent value="usage" className="space-y-4">
+          <TabsContent id="consommation" value="usage" className="scroll-mt-32 space-y-4">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><SectionHeading title="Consommation et coûts" description="Estimations Devizia dérivées des tokens et tarifs du catalogue. Elles ne constituent pas une facture fournisseur." /><div className="flex gap-2"><Select value={usagePeriod} onValueChange={(value) => { setUsagePeriod(value); setUsagePage(0); }}><SelectTrigger className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="1">24 heures</SelectItem><SelectItem value="7">7 jours</SelectItem><SelectItem value="30">30 jours</SelectItem><SelectItem value="90">90 jours</SelectItem></SelectContent></Select><Button variant="outline" onClick={exportUsage}><Download className="mr-2 h-4 w-4" />CSV</Button></div></div>
             <Alert><CircleDollarSign className="h-4 w-4" /><AlertTitle>Rapprochement fournisseur</AlertTitle><AlertDescription><span className="block">Coût facturé vérifié : indisponible</span><span className="block">Crédits promotionnels : voir le relevé OpenAI</span></AlertDescription></Alert>
             <Card><CardHeader><CardTitle>Diagnostics des échecs IA</CardTitle><CardDescription>Références sûres à communiquer au support. Les détails internes et données de chantier restent masqués.</CardDescription></CardHeader><CardContent className="overflow-x-auto">{diagnosticLoadError ? <p className="text-sm text-destructive">Les diagnostics ne sont pas disponibles.</p> : failureDiagnostics.length === 0 ? <p className="text-sm text-muted-foreground">Aucun échec corrélé récent.</p> : <Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Fonction</TableHead><TableHead>Code</TableHead><TableHead>Référence</TableHead></TableRow></TableHeader><TableBody>{failureDiagnostics.map((diagnostic) => <TableRow key={diagnostic.id}><TableCell className="whitespace-nowrap">{formatDate(diagnostic.created_at)}</TableCell><TableCell>{diagnostic.endpoint}</TableCell><TableCell><Badge variant="destructive">{diagnostic.code}</Badge></TableCell><TableCell className="font-mono text-xs">{diagnostic.correlationId}</TableCell></TableRow>)}</TableBody></Table>}</CardContent></Card>
@@ -999,11 +1199,11 @@ export default function AiControlCenterPage() {
             <Card><CardHeader><CardTitle>Historique des requêtes</CardTitle><CardDescription>{filteredUsage.length} événement(s), page {usagePage + 1} sur {usagePageCount}</CardDescription></CardHeader><CardContent className="space-y-4 overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Fonctionnalité</TableHead><TableHead>Modèle</TableHead><TableHead>Tokens</TableHead><TableHead>Avant appel</TableHead><TableHead>Après appel</TableHead><TableHead>État</TableHead></TableRow></TableHeader><TableBody>{visibleUsage.map((event) => <TableRow key={event.id}><TableCell className="whitespace-nowrap">{formatDate(event.created_at)}</TableCell><TableCell>{AI_FEATURE_LABELS[event.feature_key] ?? event.feature_key}</TableCell><TableCell className="font-mono text-xs">{models.find((model) => model.id === event.model_id)?.model_id ?? event.model_id ?? '—'}</TableCell><TableCell>{(event.input_tokens + event.output_tokens).toLocaleString('fr-FR')}</TableCell><TableCell>{formatUsdMicros(event.estimated_cost_usd_micros)}</TableCell><TableCell>{event.actual_cost_usd_micros === null ? 'Non calculé' : formatUsdMicros(event.actual_cost_usd_micros)}</TableCell><TableCell><Badge variant={event.status === 'success' ? 'secondary' : 'destructive'}>{event.status}</Badge></TableCell></TableRow>)}</TableBody></Table><div className="flex justify-end gap-2"><Button variant="outline" size="sm" disabled={usagePage === 0} onClick={() => setUsagePage((page) => page - 1)}>Précédent</Button><Button variant="outline" size="sm" disabled={usagePage + 1 >= usagePageCount} onClick={() => setUsagePage((page) => page + 1)}>Suivant</Button></div></CardContent></Card>
           </TabsContent>
 
-          <TabsContent value="budgets" className="space-y-4">
+          <TabsContent id="budgets" value="budgets" className="scroll-mt-32 space-y-4">
             <SectionHeading title="Budgets et sécurité financière" description="Le montant initial est de 30 USD. Aucune recharge ni aucun achat n’est déclenché par Devizia." />
             <div className="grid gap-4 lg:grid-cols-2">
               <Card><CardHeader><CardTitle>Budget global mensuel</CardTitle><CardDescription>Coût Devizia recalculé après appel, ou estimé à défaut, et réservations du mois UTC — hors facture et crédits OpenAI</CardDescription></CardHeader><CardContent className="space-y-4"><div className="flex items-end justify-between"><div><span className="text-3xl font-bold">{formatUsdMicros(monthlyAppliedCostMicros + currentMonthHoldMicros)}</span><p className="text-xs text-muted-foreground">dont {formatUsdMicros(currentMonthHoldMicros)} réservé</p></div><span className="text-sm text-muted-foreground">sur {formatUsdMicros(globalBudget?.monthly_limit_usd_micros)}</span></div><Progress value={budgetPercent} /><p className="text-sm text-muted-foreground">Alertes à {(globalBudget?.alert_thresholds ?? [50, 75, 90, 100]).join(' %, ')} %.</p>{globalBudget && <><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label>Plafond mensuel (USD)</Label><Input inputMode="decimal" value={usdMicrosToInput(globalBudget.monthly_limit_usd_micros)} onChange={(event) => { const micros = usdInputToMicros(event.target.value); if (micros !== null) setBudgets((current) => current.map((budget) => budget.id === globalBudget.id ? { ...budget, monthly_limit_usd_micros: micros } : budget)); }} /></div><div className="space-y-2"><Label>Plafond par appel (USD)</Label><Input inputMode="decimal" value={usdMicrosToInput(globalBudget.per_request_limit_usd_micros)} onChange={(event) => { const micros = usdInputToMicros(event.target.value); if (micros !== null) setBudgets((current) => current.map((budget) => budget.id === globalBudget.id ? { ...budget, per_request_limit_usd_micros: micros } : budget)); }} /></div></div><Button onClick={() => void saveBudget(globalBudget)} disabled={busyAction === `budget:${globalBudget.id}`}><Save className="mr-2 h-4 w-4" />Enregistrer le budget</Button></>}</CardContent></Card>
-              <Card className={settings.emergency_stop ? 'border-red-500 bg-red-50/60' : ''}><CardHeader><CardTitle>Arrêt d’urgence</CardTitle><CardDescription>Bloque côté serveur toute nouvelle réservation de budget IA.</CardDescription></CardHeader><CardContent className="space-y-6"><div className="flex items-center justify-between rounded-lg border bg-background p-4"><div><p className="font-medium">Couper les appels IA</p><p className="text-sm text-muted-foreground">Les fonctionnalités déterministes restent disponibles.</p></div><Switch checked={settings.emergency_stop} onCheckedChange={(checked) => setSettings((current) => ({ ...current, emergency_stop: checked }))} /></div><Button variant={settings.emergency_stop ? 'danger' : 'primary'} onClick={() => void saveSettings()} disabled={busyAction === 'settings'}><Save className="mr-2 h-4 w-4" />Appliquer les garde-fous</Button></CardContent></Card>
+              <Card id="securite" className={`scroll-mt-32 ${settings.emergency_stop ? 'border-destructive bg-destructive/5' : ''}`}><CardHeader><CardTitle>Arrêt d’urgence</CardTitle><CardDescription>Bloque côté serveur toute nouvelle réservation de budget IA.</CardDescription></CardHeader><CardContent className="space-y-6"><div className="flex items-center justify-between rounded-lg border bg-background p-4"><div><p className="font-medium">Couper les appels IA</p><p className="text-sm text-muted-foreground">Les fonctionnalités déterministes restent disponibles.</p></div><Switch checked={settings.emergency_stop} onCheckedChange={(checked) => setSettings((current) => ({ ...current, emergency_stop: checked }))} /></div><Button variant={settings.emergency_stop ? 'danger' : 'primary'} onClick={() => void saveSettings()} disabled={busyAction === 'settings'}><Save className="mr-2 h-4 w-4" />Appliquer les garde-fous</Button></CardContent></Card>
             </div>
             <Card><CardHeader><CardTitle>Réservations expirées à examiner</CardTitle><CardDescription>Une réservation inconnue reste bloquée. Seule une preuve opérateur permet de confirmer l’absence d’appel ou de saisir l’usage réellement observé ; chaque décision est auditée.</CardDescription></CardHeader><CardContent className="space-y-4">{staleReservations.length === 0 ? <p className="text-sm text-muted-foreground">Aucune réservation expirée en attente.</p> : staleReservations.map((reservation) => <StaleReservationEditor key={reservation.id} reservation={reservation} model={models.find((model) => model.id === reservation.model_id)} tier={tiers.find((tier) => tier.id === reservation.tier_id)} draft={reconciliationDrafts[reservation.id] ?? EMPTY_RECONCILIATION} busy={busyAction === `reconcile:${reservation.id}`} onChange={(patch) => updateReconciliationDraft(reservation.id, patch)} onSubmit={() => void reconcileStaleReservation(reservation)} />)}</CardContent></Card>
             <Card><CardHeader><CardTitle>Ajouter un plafond</CardTitle><CardDescription>Entreprise, abonnement ou utilisateur. La base empêche les doublons par périmètre.</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"><div className="space-y-2"><Label>Périmètre</Label><Select value={budgetDraft.scopeType} onValueChange={(scopeType) => setBudgetDraft((current) => ({ ...current, scopeType: scopeType as 'organization' | 'tier' | 'user', subjectId: '' }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="organization">Entreprise</SelectItem><SelectItem value="tier">Abonnement</SelectItem><SelectItem value="user">Utilisateur</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label>Cible</Label><Select value={budgetDraft.subjectId} onValueChange={(subjectId) => setBudgetDraft((current) => ({ ...current, subjectId }))}><SelectTrigger><SelectValue placeholder="Sélectionner" /></SelectTrigger><SelectContent>{(budgetDraft.scopeType === 'organization' ? organizations : budgetDraft.scopeType === 'tier' ? tiers.map((tier) => ({ id: tier.id, label: tier.display_name })) : users).map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label>Mensuel (USD)</Label><Input inputMode="decimal" value={budgetDraft.monthlyUsd} onChange={(event) => setBudgetDraft((current) => ({ ...current, monthlyUsd: event.target.value }))} /></div><div className="space-y-2"><Label>Par appel (USD)</Label><Input inputMode="decimal" value={budgetDraft.perRequestUsd} onChange={(event) => setBudgetDraft((current) => ({ ...current, perRequestUsd: event.target.value }))} /></div><Button onClick={() => void createBudget()} disabled={busyAction === 'create-budget'}>Ajouter</Button></CardContent></Card>

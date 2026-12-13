@@ -5,6 +5,7 @@ const controlCenter = readFileSync('app/admin/ai/page.tsx', 'utf8');
 const legacyModels = readFileSync('app/admin/models/page.tsx', 'utf8');
 const legacySubscriptions = readFileSync('app/admin/subscriptions/page.tsx', 'utf8');
 const diagnosticFunction = readFileSync('supabase/functions/admin-ai-control/index.ts', 'utf8');
+const catalogMigration = readFileSync('supabase/migrations/20261214080000_ai_model_catalog_categories.sql', 'utf8');
 
 describe('AI administration security boundaries', () => {
   it('requires the super administrator role in the UI and Edge Function', () => {
@@ -18,6 +19,23 @@ describe('AI administration security boundaries', () => {
     }
   });
 
+  it('only adds catalog entries inactive and never exposes physical deletion', () => {
+    expect(controlCenter).toContain("catalog_category: 'experimental'");
+    expect(controlCenter).toContain('is_active: false');
+    expect(controlCenter).not.toMatch(/from\(['"]ai_models['"]\)\.delete\(/);
+    expect(catalogMigration).toContain('revoke all on public.ai_models from authenticated');
+    expect(catalogMigration).not.toMatch(/grant delete on public\.ai_models to authenticated/);
+  });
+
+  it('requires server-side preparation before a new activation', () => {
+    expect(catalogMigration).toContain('AI model activation requires attested provider availability');
+    expect(catalogMigration).toContain('AI model activation requires sourced metadata, pricing and limits');
+    expect(catalogMigration).toContain('AI model activation requires an attested capability profile');
+    expect(catalogMigration).toContain('GPT-6.3 Astra activation is not authorized');
+    expect(catalogMigration).toContain('Provider discovery fields are server-managed');
+    expect(controlCenter).toContain('modelActivationBlockers');
+  });
+
   it('keeps the OpenAI credential server-side', () => {
     expect(controlCenter).not.toContain('OPENAI_API_KEY');
     expect(diagnosticFunction).not.toMatch(/apiKey\s*:/);
@@ -28,6 +46,13 @@ describe('AI administration security boundaries', () => {
     expect(controlCenter).toContain("body: { action, provider }");
     expect(controlCenter).toContain("provider.key === 'openai' || provider.key === 'openrouter'");
     expect(controlCenter).toContain("provider.key === 'openai' && <Button");
+  });
+
+  it('keeps provider synchronization from activating archived or newly discovered models', () => {
+    expect(diagnosticFunction).toContain('.select("id, model_id, is_active, catalog_category")');
+    expect(diagnosticFunction).toContain('catalog_category: "experimental"');
+    expect(diagnosticFunction).toContain('is_active: false');
+    expect(diagnosticFunction).not.toMatch(/accessible[\s\S]{0,1600}is_active:\s*true/);
   });
 
   it('reads and writes tier AI rights through atomic super-admin RPCs', () => {

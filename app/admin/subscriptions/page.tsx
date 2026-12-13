@@ -277,7 +277,7 @@ export default function AdminSubscriptionsPage() {
                   Configuration actuelle utilisée lors de chaque génération et des questions de chantier.
                 </CardDescription>
               </div>
-              <Link href="/admin/models" className="text-sm text-cyan-300 hover:text-cyan-200">Gérer les modèles OpenRouter</Link>
+              <Link href="/admin/ai#modeles" className="text-sm text-cyan-300 hover:text-cyan-200">Ouvrir le catalogue IA</Link>
             </div>
           </CardHeader>
           <CardContent>

@@ -11,8 +11,7 @@ $$;
 
 insert into private.plan_measurement_settings(id,enabled,max_pages,max_org_quarantined)
   values (true,true,12,8) on conflict (id) do update set enabled=true,max_pages=12,max_org_quarantined=8;
-insert into private.beta_features(feature_key,mode,available,requires_plans_switch)
-  values ('plans_metres','beta',true,true) on conflict (feature_key) do update set mode='beta',available=true;
+update private.beta_features set mode='beta',available=true where feature_key='plans_metres';
 insert into storage.buckets(id,name,public) values ('project-plans','project-plans',false) on conflict (id) do nothing;
 
 do $$
@@ -43,11 +42,13 @@ declare
 begin
   if has_table_privilege('authenticated','private.plan_scan_jobs','SELECT')
     or has_table_privilege('service_role','private.plan_scan_jobs','UPDATE')
+    or has_table_privilege('service_role','private.plan_scanner_heartbeats','SELECT')
     or has_function_privilege('authenticated','public.claim_plan_scan_job(uuid)','EXECUTE')
     or has_function_privilege('authenticated','public.get_plan_scan_lease(uuid,uuid,uuid)','EXECUTE')
     or has_function_privilege('authenticated','public.finish_plan_scan_job(uuid,uuid,text,integer,text,text)','EXECUTE')
     or has_function_privilege('anon','public.enqueue_plan_scan(uuid,uuid)','EXECUTE')
     or has_function_privilege('anon','public.get_plan_scan_status(uuid)','EXECUTE')
+    or has_function_privilege('anon','public.get_plan_scanner_status()','EXECUTE')
     or has_function_privilege('service_role','private.finalize_plan_document_version(uuid,uuid,text,integer,boolean,text)','EXECUTE') then
     raise exception 'Queue privileges too broad';
   end if;
@@ -117,6 +118,30 @@ begin
     raise exception 'Claim returned wrong canonical identity';
   end if;
   if exists (select 1 from public.claim_plan_scan_job(uploader)) then raise exception 'Unexpired lease claimed twice'; end if;
+  reset role;
+  if (select (h.poll_count,h.last_job_claimed_at is not null,h.last_poll_at>=statement_timestamp()-interval '10 seconds')
+      from private.plan_scanner_heartbeats h where h.organization_id=uploader)
+    is distinct from row(2::bigint,true,true) then
+    raise exception 'Claim heartbeat did not record the successful job and empty poll';
+  end if;
+  set local role authenticated;
+  perform set_config('request.jwt.claims',uploader_claims,true);
+  begin
+    perform public.get_plan_scanner_status();
+    raise exception 'Ordinary member received scanner fleet status';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+  insert into public.admin_users(user_id,role) values (teammate,'super_admin');
+  set local role authenticated;
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',teammate,'role','authenticated')::text,true);
+  if (select (s.reachability,s.scanning_jobs) from public.get_plan_scanner_status() s where s.organization_id=uploader)
+    is distinct from row('reachable'::text,1::bigint) then
+    raise exception 'Super admin did not receive the bounded scanner heartbeat';
+  end if;
+  reset role;
+  set local role service_role;
+  perform set_config('request.jwt.claims',service_claims,true);
   if exists (select 1 from public.get_plan_scan_lease(claimed.job_id,claimed.lease_token,outsider))
     or (select max_pages from public.get_plan_scan_lease(claimed.job_id,claimed.lease_token,uploader)) is distinct from 12 then
     raise exception 'Lease lookup returned wrong tenant or settings';

@@ -9,6 +9,7 @@ export interface DashboardEstimateRow {
 export interface DashboardEstimateMetrics {
   total: number;
   drafts: number;
+  sent: number;
   accepted: number;
   acceptedValueCents: number;
 }
@@ -25,12 +26,13 @@ export function calculateDashboardEstimateMetrics(
     (metrics, estimate) => {
       metrics.total += 1;
       if (estimate.quote_status === 'draft') metrics.drafts += 1;
+      if (estimate.quote_status === 'sent') metrics.sent += 1;
       if (estimate.quote_status === 'accepted') {
         metrics.accepted += 1;
         metrics.acceptedValueCents += eurosToCents(estimateTtcAfterDiscount(estimate));
       }
       return metrics;
     },
-    { total: 0, drafts: 0, accepted: 0, acceptedValueCents: 0 },
+    { total: 0, drafts: 0, sent: 0, accepted: 0, acceptedValueCents: 0 },
   );
 }

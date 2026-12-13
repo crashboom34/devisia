@@ -1,7 +1,8 @@
 'use client';
 import { openProject } from '@/lib/project-navigation';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { organizationFilter, parseWorkspace } from '@/lib/workspace';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, FileText, Keyboard, Mic, Loader2 } from 'lucide-react';
@@ -24,10 +25,31 @@ export default function NewProjectPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
+  const [quoteMode, setQuoteMode] = useState(false);
+  const [scope, setScope] = useState<{ actor: string; org?: string; name?: string } | null>();
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    const actor = user.id;
+    async function read() {
+      const params = new URLSearchParams(location.search);
+      setQuoteMode(params.get('mode') === 'devis');
+      const org = organizationFilter(params);
+      if (!org) { setScope({ actor }); return; }
+      const { data, error } = await supabase.rpc('workspace_context', { p_organization_id: org }).abortSignal(controller.signal);
+      if (error) throw error;
+      const workspace = parseWorkspace(data, org);
+      const name = workspace.organizations.find(item => item.id === org)?.name;
+      if (!controller.signal.aborted) setScope({ actor, org, name });
+    }
+    void read().catch(() => { if (!controller.signal.aborted) setScope(null); });
+    return () => controller.abort();
+  }, [user]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!user || !title.trim() || !description.trim() || loading) return;
+    if (!user || !title.trim() || !description.trim() || loading || scope?.actor !== user.id) return;
     setLoading(true);
     try {
       const permission = await canCreateProject(user.id);
@@ -37,10 +59,11 @@ export default function NewProjectPage() {
         return;
       }
       const { data, error } = await supabase.from('projects').insert({
+        ...(scope.org ? { organization_id: scope.org } : {}),
         user_id: user.id, title: title.trim(), description: description.trim(), status: 'draft',
       }).select('id').single();
       if (error) throw error;
-      openProject(data.id);
+      openProject(data.id, undefined, quoteMode ? 'cadrage' : undefined);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Impossible de créer le projet');
     } finally {
@@ -58,11 +81,14 @@ export default function NewProjectPage() {
           <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-400/20 bg-cyan-400/10 text-cyan-300">
             <FileText className="h-5 w-5" />
           </div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">Nouveau chantier</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">{quoteMode ? 'Nouveau devis' : 'Nouveau chantier'}</p>
           <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">Décrivez les travaux.</h1>
           <p className="mt-3 text-sm leading-6 text-slate-400 sm:text-base">
-            Devisia conservera votre description, puis vous posera les questions qui peuvent changer le périmètre ou le prix. Vous déciderez quand lancer le chiffrage.
+            {quoteMode ? 'Créez le dossier, puis précisez les travaux avant le chiffrage. Vous choisissez quand lancer l’analyse.'
+              : 'Devisia enregistre votre description. Vous pourrez ensuite ajouter vos plans, préciser les travaux et créer un devis.'}
           </p>
+          {scope?.name && <p className="mt-2 text-sm text-cyan-200">Entreprise · {scope.name}</p>}
+          {scope === null && <p role="alert" className="mt-2 text-sm text-amber-200">Entreprise inaccessible. Sélectionnez une entreprise depuis votre tableau de bord.</p>}
         </div>
 
         <Card className="border-slate-700/60 bg-slate-900/70 shadow-xl shadow-slate-950/20">
@@ -95,10 +121,10 @@ export default function NewProjectPage() {
               </div>
               <div className="flex flex-col-reverse gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <Button asChild variant="ghost" className="w-full text-slate-300 sm:w-auto"><Link href="/dashboard">Annuler</Link></Button>
-                <Button type="submit" disabled={authLoading || loading || !title.trim() || !description.trim()}
+                <Button type="submit" disabled={authLoading || loading || !scope || scope.actor !== user?.id || !title.trim() || !description.trim()}
                   className="w-full bg-none bg-cyan-800 text-white hover:bg-cyan-700 sm:w-auto">
                   {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-                  Créer le dossier de chantier
+                  {quoteMode ? 'Continuer vers le devis' : 'Créer le dossier de chantier'}
                 </Button>
               </div>
             </form>
