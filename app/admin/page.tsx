@@ -88,7 +88,7 @@ function Administration({ isSuper }: { isSuper: boolean }) {
       {stats ? <dl className="admin-summary">
         {['Utilisateurs', 'Abonnements actifs', 'Appels API historiques', 'Coût API historique'].map((title, i) =>
           <div key={title}><dt>{title}</dt><dd>{Number.isFinite(stats[i]) ? stats[i].toLocaleString('fr-FR',
-            i === 3 ? { maximumFractionDigits: 4 } : {}) : 'Indisponible'}</dd></div>)}
+            i === 3 ? { style: 'currency', currency: 'USD', maximumFractionDigits: 4 } : {}) : 'Indisponible'}</dd></div>)}
       </dl> : stats === null ? <p role="alert" className="work-warning">Les indicateurs n’ont pas pu être vérifiés. Les autres accès restent disponibles.</p>
         : <p role="status">Chargement des indicateurs…</p>}
       <div className="admin-columns">

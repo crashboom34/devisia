@@ -75,7 +75,10 @@
 .work-top { border-bottom: 1px solid var(--work-line); }
 .work-top > div { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; padding-block: .72rem; }
 .work-account { display: flex; margin-left: auto; align-items: center; gap: .55rem; }
-.work-account select { max-width: min(19vw, 210px); }
+.work-heading > div:first-child { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.work-company { display: flex; align-items: center; gap: .55rem; margin-top: .5rem; color: var(--work-quiet); }
+.work-company svg { flex: none; }
+.work-company select { flex: 1; text-overflow: ellipsis; color: hsl(var(--foreground)); }
 .work-search, .work-input, .work-select { min-width: 0; border-radius: .65rem; border: 1px solid var(--work-line);
   background: hsl(var(--ink-950)/.72); padding: .5rem .76rem; font-size: .84rem; min-height: 2.68rem; }
 .work-select { max-width: 100%; padding-inline: .62rem; }
@@ -226,7 +229,6 @@
   .work-cta > * { font-size:.78rem; padding-inline:.4rem; min-width:0; }
   .work-cta svg { width:1rem; flex:none; }
   .work-account { gap:.25rem; }
-  .work-account .work-select { width:4.7rem; }
   .work-project .work-row > svg { display:none; }
   .work-projects .work-select { width:6.48rem; }
   .work-nav a:not(.work-brand) { padding-inline:.38rem; font-size:.77rem; }

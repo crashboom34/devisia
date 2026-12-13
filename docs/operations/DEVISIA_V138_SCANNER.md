@@ -83,7 +83,7 @@ Ces tests vérifient le parsing, l’XML non installé, le refus d’un kit inco
 
 Cette partie est à exécuter dans une fenêtre coordonnée. Elle n’est pas autorisée par la seule présence des scripts.
 
-1. Restaurer une copie fraîche de l’isolat et vérifier sa référence. Appliquer uniquement la migration additive `20261214092000`. Ne publier aucune fonction Edge : le contrat et le jeton du broker existant sont inchangés.
+1. Vérifier la référence de l’isolat et son registre. Répéter d’abord la migration `20261214092000` sur la base jetable. Sur l’isolat, ne jamais rejouer un numéro présent. Vérifier le contrat et l’authentification machine du relais. Ne modifier aucun secret. Voir la procédure ci-dessous si son entreprise de test diffère de celle du dossier.
 2. Rejouer `tests/sql/plan-scan-jobs.sql` sur la base jetable attendue. Il doit prouver l’accès Super Administrateur, le refus d’un membre ordinaire, le heartbeat du claim avec et sans travail, la quarantaine et les reçus historiques.
 3. Vérifier `Plan`, puis démarrer le profil Qualification :
 
@@ -96,12 +96,18 @@ Cette partie est à exécuter dans une fenêtre coordonnée. Elle n’est pas au
 4. Depuis une session Super Administrateur de l’isolat, appeler `get_plan_scanner_status`. Avec une file vide, attendre au plus 3 minutes et vérifier `reachable`, `pending_jobs=0`, `scanning_jobs=0`. Un utilisateur authentifié ordinaire doit recevoir `42501`; `anon` ne possède pas `EXECUTE`.
 5. Déposer seulement les témoins synthétiques déjà autorisés : un PDF sain du corpus puis EICAR. Vérifier les mêmes invariants que le rapport du 13 décembre : reçu propre et aperçu pour le PDF, rejet et purge pour EICAR, aucune sortie de quarantaine sans reçu.
 6. Tester la reprise : arrêter proprement le scanner, déposer un nouveau PDF synthétique, confirmer `queued/quarantined`, redémarrer puis confirmer son traitement en une réservation valide. Ne pas tuer un scan réel en cours.
-7. Demander `Update`. Le superviseur doit arrêter le worker, arrêter ClamAV, exécuter FreshClam, puis redémarrer les deux. En cas d’échec FreshClam, le statut local reste `degraded/SIGNATURE_UPDATE_RETRY_PENDING`; les signatures hors fenêtre bloquent tout claim.
+7. Demander `Update`. Vérifier `updating/SIGNATURE_UPDATE_RUNNING` avant l’arrêt du consommateur et de ClamAV, puis le lancement de FreshClam. Le redémarrage doit afficher `starting` jusqu’à un premier passage sain. Un échec de mise à jour reste visible. Seules les signatures encore fraîches permettent une reprise dégradée. Un ordre d’arrêt pendant FreshClam doit empêcher toute relance.
 8. Arrêter et observer le vieillissement sans écriture artificielle : `stale` après 3 minutes, `offline` après 10 minutes. Une lecture RPC en échec doit rendre « non vérifié » dans `ScannerStatus`, jamais « joignable ».
 9. Terminer par `Stop`, confirmer l’absence des trois processus gérés et conserver les journaux, le `status.json`, le résultat SQL et les heures UTC. Ne pas enregistrer la tâche planifiée durant cette qualification.
 
+## Relais temporaire de l’isolat
+
+Le relais canonique de qualification lit son entreprise depuis sa configuration. Le 13 décembre, les essais du pilote ont utilisé une variante éphémère limitée à son entreprise synthétique. Le secret machine reste obligatoire. La variante vérifie le projet, l’origine Supabase, les interrupteurs existants et une expiration UTC fermée par défaut. Les autres fichiers, le contrat et la validation documentaire restent identiques. Le refus anonyme doit rester un HTTP 401. Cette variante ne doit jamais être promue.
+
+Avant le test, conserver les trois sources, leur empreinte, l’état de vérification JWT et la version distante. Refuser toute divergence, tout autre travail en attente ou un fournisseur actif. Rapprocher les octets après publication et conserver le reçu de la fenêtre. Fermer dès la fin des témoins, avant l’échéance. Arrêter les processus possédés, contrôler l’état de la file et le dernier déploiement, puis rétablir les octets canoniques sur le seul projet de qualification. Relire le code, l’empreinte et le refus anonyme sans marqueur de recette. Une expiration coupe le traitement, elle ne remet pas automatiquement le code d’origine.
+
 ## Critères de GO
 
-GO seulement si tous les points suivants sont prouvés sur la même révision : ancien broker et ancien jeton conservés, SQL scanner vert, double démarrage empêché, arrêt/reprise qualifiés, signature fraîche, PDF sain propre, EICAR rejeté, heartbeat vide visible seulement par le Super Administrateur, vieillissement `reachable → stale → offline`, et aucun fichier professionnel transféré.
+Pour qualifier le lanceur, réunir sur la même révision les tests SQL, le refus du double démarrage, l’arrêt et la reprise, la fraîcheur des signatures, les deux verdicts, un passage à vide réservé au Super Administrateur et le vieillissement `reachable → stale → offline`. Vérifier aussi la conservation du secret, le retour aux octets du relais initial et l’absence de transfert de documents professionnels. Distinguer une recette avec relais éphémère d’un démarrage sur le profil définitif. Un essai avec `-NoPopup` ne prouve aucune notification visuelle sur le Bureau.
 
-Sinon : `Stop`, garder les travaux en quarantaine, conserver les preuves et classer NO GO. Aucun changement de production, installation Windows ou rotation de jeton n’est inclus dans ce lot.
+En cas d’écart, utiliser `Stop`, garder les travaux en quarantaine, conserver les preuves et classer NO GO pour le périmètre concerné. Le branchement définitif, la vérification à l’ouverture d’une session Windows et l’installation de la tâche restent soumis à une autorisation distincte. Aucune rotation de jeton n’est incluse dans ce lot.

@@ -621,7 +621,7 @@
       ]
     },
     "candidate_workspace_v1_3_8": {
-      "source": "V1.3.8 candidate from V1.3.7, additive AI controls, scanner heartbeat and workspace tools",
+      "source": "V1.3.8 candidate from V1.3.7, AI controls, scanner heartbeat, workspace tools and project limits",
       "versions": [
         "20251024111843",
         "20251025091431",
@@ -691,7 +691,8 @@
         "20261214081000",
         "20261214092000",
         "20261214100000",
-        "20261214103000"
+        "20261214103000",
+        "20261214110000"
       ]
     }
   }

@@ -18,3 +18,15 @@ Préparer l’automatisation Windows séparément de son installation. En l’ab
 - Les trois nouvelles capacités sont fermées par défaut. Le commercial accorde un accès, le contrôle IA applique en plus la matrice, les plafonds et la réservation. Une nouvelle organisation ne reçoit aucun droit par son historique de navigation.
 - L’installation des protections de routage tient dans un bloc serveur unique. Le verrou couvre l’inventaire et l’installation. Une répétition locale doit désormais appliquer les octets du fichier seul. Conserver les échecs et reprendre au premier numéro réellement absent.
 - La CI extrait le SHA de la tête de PR sur les deux plateformes. Le test de repli distingue la V1.3.7 du candidat par le comportement de l’ancienne route du catalogue. Le retour du Worker ne restaure aucune donnée et ne justifie aucun retrait de sécurité en base.
+
+## V1.3.8 · Limite de chantiers et continuité de la saisie
+
+Le formulaire historique vérifiait un compteur avant de créer le chantier. Il ne réservait aucune place. Deux onglets pouvaient donc dépasser le plafond et un appel direct pouvait ignorer le contrôle. Le candidat conserve la valeur définie par l’offre et impose le contrôle dans la même transaction que l’insertion. Le rôle d’administration sans simulation garde sa règle existante. Si l’offre ne peut être déterminée, la création est refusée.
+
+Le serveur fixe l’auteur et l’horodatage, puis compte les insertions effectives par auteur et mois UTC, toutes ses entreprises réunies. Une écriture groupée réussit en entier ou échoue. Une ligne ignorée sur conflit ne consomme rien. Le plus grand des compteurs historiques et du nombre de chantiers existants sert de plancher à la première admission limitée. Supprimer un chantier après son admission ne libère aucune place. Le formulaire conserve les champs en cas de refus et laisse le choix de consulter les offres.
+
+La limite des chantiers et celle des créations IA s’appuient historiquement sur le même champ d’offre. Le candidat les comptabilise séparément. La migration ne touche ni aux compteurs d’abonnement, ni aux réservations d’estimation, ni aux tarifs. **Décision propriétaire avant toute bascule** pour confirmer cette interprétation et l’effet sur les utilisateurs déjà au plafond.
+
+## V1.3.8 · Signaux du scanner
+
+La date en base atteste un passage authentifié sur la file. Elle ne prouve ni le verdict d’un document ni la disponibilité instantanée du moteur Windows. Le superviseur local doit signaler la mise à jour avant l’arrêt et attendre un premier passage réussi après le redémarrage. Un profil de qualification peut recourir à un relais transitoire limité à un isolat, une entreprise synthétique et une date butoir. Conserver et comparer le code initial, l’authentification machine et les empreintes avant et après. Ce montage ne qualifie aucun profil de production.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, FilePenLine,
+import { ArrowRight, Building2, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, FilePenLine,
   FolderOpen, FolderPlus, Plus, RefreshCw, Send, Settings2, Star } from 'lucide-react';
 import { Sidebar, WorkspaceBrand } from '@/components/Sidebar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
@@ -58,10 +58,6 @@ function Activity({ userId }: { userId: string }) {
             <div className="lg:hidden"><WorkspaceBrand org={org} /></div>
             {scope?.enabled.includes('workspace_search') && org && <WorkspaceSearch key={org} org={org} />}
             <div className="work-account">
-              {scope && scope.organizations.length > 1 && <select className="work-select" value={org}
-                aria-label="Entreprise affichée" disabled={saving} onChange={event => changeOrg(event.target.value)}>
-                {scope.organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>}
               <button type="button" className="work-icon" aria-label="Actualiser le tableau de bord" disabled={saving || (!view && !error)}
                 onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
               <UserMenu />
@@ -72,7 +68,13 @@ function Activity({ userId }: { userId: string }) {
           <div className="work-heading">
             <div>
               <h1>Mon activité</h1>
-              <p>{organization ? organization + ' · ' : ''}Mes dossiers et devis</p>
+              {scope && scope.organizations.length > 1 ? <label className="work-company">
+                <Building2 size={17} aria-hidden="true" />
+                <select className="work-select" value={org} title={organization}
+                  aria-label="Entreprise affichée" disabled={saving} onChange={event => changeOrg(event.target.value)}>
+                  {scope.organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label> : <p>{organization ? organization + ' · ' : ''}Mes dossiers et devis</p>}
             </div>
             {org && <div className="work-cta">
               <a className="work-secondary" href={workspaceLink('/project/new', org)}><FolderPlus size={17} aria-hidden="true" />Nouveau chantier</a>

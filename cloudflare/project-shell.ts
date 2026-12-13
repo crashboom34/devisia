@@ -1,6 +1,6 @@
 import type { PlanAction } from '../lib/workspace';
 
-// Only real project paths. Next owns /new and /create.
+// /project/new is a distinct, prerendered page. Only UUIDs can select a dossier.
 const intents: readonly (PlanAction | 'cadrage')[] = ['import', 'measures', 'purchases', 'volume', 'cadrage'];
 const projectPath = /^\/project\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i;
 const nextRequestHeaders = [

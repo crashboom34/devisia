@@ -4,7 +4,6 @@ import { openProject } from '@/lib/project-navigation';
 import { useState, type FormEvent } from 'react';
 import { useCreationScope } from '@/components/dashboard/useWorkspace';
 import { workspaceLink } from '@/lib/workspace';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, FileText, Keyboard, Mic, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,14 +17,13 @@ import VoiceRecorder from '@/components/VoiceRecorder';
 import { supabase } from '@/lib/supabase';
 import { canCreateProject } from '@/lib/subscription-helper';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { toast } from 'sonner';
 
 export default function NewProjectPage() {
-  const router = useRouter();
   const { user, loading: authLoading } = useAuthGuard();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState<{ message: string; upgrade?: string }>();
   const scope = useCreationScope(user?.id);
   const quoteMode = scope?.quote ?? false;
 
@@ -33,21 +31,25 @@ export default function NewProjectPage() {
     event.preventDefault();
     if (!user || !title.trim() || !description.trim() || loading || scope?.actor !== user.id) return;
     setLoading(true);
+    setRefusal(undefined);
     try {
       const permission = await canCreateProject(user.id);
       if (!permission.allowed) {
-        toast.error(permission.message || 'Limite de projets atteinte');
-        if (permission.upgrade_url) router.push(permission.upgrade_url);
+        setRefusal({ message: permission.message || 'Création indisponible.', upgrade: permission.upgrade_url });
         return;
       }
       const { data, error } = await supabase.from('projects').insert({
         organization_id: scope.org,
         user_id: user.id, title: title.trim(), description: description.trim(), status: 'draft',
       }).select('id').single();
+      if (error?.code === '23514' && error.message === 'WORKSPACE_PROJECT_LIMIT_REACHED') {
+        setRefusal({ message: 'La dernière place disponible a déjà été utilisée. La limite de chantiers est atteinte pour cette période.', upgrade: '/pricing/new' });
+        return;
+      }
       if (error) throw error;
       openProject(data.id, undefined, quoteMode ? 'cadrage' : undefined);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Impossible de créer le projet');
+    } catch {
+      setRefusal({ message: 'Création du chantier non confirmée. Vérifiez vos chantiers avant de réessayer.' });
     } finally {
       setLoading(false);
     }
@@ -101,6 +103,12 @@ export default function NewProjectPage() {
                 </Tabs>
                 <p className="text-xs text-slate-400">Vous pourrez compléter et corriger les informations avant de créer un devis.</p>
               </div>
+              {refusal && (
+                <div role="alert" className="rounded-lg border border-amber-400/40 bg-amber-400/5 p-4 text-sm leading-6 text-amber-100">
+                  <p>{refusal.message}</p>
+                  {refusal.upgrade && <Link href={refusal.upgrade} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">Voir les offres dans un nouvel onglet</Link>}
+                </div>
+              )}
               <div className="flex flex-col-reverse gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <Button asChild variant="ghost" className="w-full text-slate-300 sm:w-auto"><Link href={workspaceLink('/dashboard', scope?.org)}>Annuler</Link></Button>
                 <Button type="submit" disabled={authLoading || loading || !scope || scope.actor !== user?.id || !title.trim() || !description.trim()}

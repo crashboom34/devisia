@@ -76,7 +76,8 @@ def expect_stale(result):
         raise RuntimeError(f'Expected SQLSTATE 40001 for the outdated confirmation: {result.stderr}')
 
 
-def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, while_blocked=None):
+def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, while_blocked=None,
+                                    check_result=expect_stale):
     command = [*pg.args, '-d', database, '-f', '-']
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env={**pg.environment, 'PGAPPNAME': 'commercial-race-writer'}, encoding='utf-8') as writer:
@@ -102,7 +103,46 @@ def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, whi
                 if writer.returncode:
                     raise RuntimeError(f'Writer failed: {writer_error}')
             result = competing.result(timeout=12)
-    expect_stale(result)
+    check_result(result)
+
+
+def prove_project_limit(pg, database):
+    """Spend the last synthetic project slot from two concurrent connections."""
+    if not re.fullmatch(r'devisia137_[a-z0-9_]+_project_limits', database):
+        raise RuntimeError('Project race requires the separate synthetic clone')
+    if one_line(pg, database, "select inet_server_addr()='127.0.0.1'::inet;") != 't':
+        raise RuntimeError('Project race requires loopback')
+    read = f"select public.check_project_limit('{STARTER}'::uuid);"
+    actor = user_session(STARTER)
+    count = f"select count(*) from public.projects where user_id='{STARTER}';"
+    untouched = """
+      select count(*) from private.monthly_estimate_slots;
+      select count(*) from public.estimates;
+      select count(*) from public.ai_budget_reservations;
+      select md5(string_agg(to_jsonb(s)::text, ',' order by id)) from public.user_subscriptions s;
+    """
+    pg.run(database, sql="update public.subscription_tiers set max_projects_per_month=2 where name='starter';")
+    before = one_line(pg, database, untouched)
+    if (one_line(pg, database, count) != '1' or
+            json.loads(one_line(pg, database, actor + read))['remaining'] != 1):
+        raise RuntimeError('Missing last project slot in the Starter fixture')
+
+    def create(title):
+        return actor + (f"insert into public.projects(user_id, organization_id, title) "
+                        f"values ('{STARTER}', '{STARTER}', '{title}');")
+
+    def reject_duplicate(result):
+        if (result.returncode == 0 or '23514:' not in result.stderr
+                or 'WORKSPACE_PROJECT_LIMIT_REACHED' not in result.stderr):
+            raise RuntimeError(f'Unexpected last-slot decision: {result.stderr}')
+
+    commit_while_confirmation_waits(pg, database, create('Place finale A'), create('Place finale B'),
+                                    check_result=reject_duplicate)
+    decision = json.loads(one_line(pg, database, actor + read))
+    if (one_line(pg, database, count) != '2' or decision['used'] != 2 or decision['remaining'] != 0
+            or not decision['has_reached_limit'] or one_line(pg, database, untouched) != before):
+        raise RuntimeError('Concurrent project admission changed a separate meter or exceeded the limit')
+    print('OK V1.3.8 One last project, two concurrent writers, no AI reservation or plan change.', flush=True)
 
 
 def prove_conflict(pg, database):

@@ -87,6 +87,18 @@ try {
         throw 'More than one managed engine is running.'
     }
 
+    # A successful update must expose its restart phase and cannot publish
+    # READY again until the replacement worker has completed a healthy poll.
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.delay') -Value delay -Encoding ascii
+    [void](Invoke-Scanner Update)
+    $successfulUpdateRestart = Wait-State {
+        param($value) $value.state -eq 'starting' -and $value.code -eq 'STARTING_AFTER_SIGNATURE_UPDATE'
+    }
+    [void](Wait-State { param($value) $value.state -eq 'running' -and $value.code -eq 'READY' })
+    Remove-Item -LiteralPath (Join-Path $runtime 'clamd.delay') -Force
+    $firstClamd = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'clamd.json') | ConvertFrom-Json).Id
+    $firstWorker = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json).Id
+
     # A living worker reporting a broker outage must degrade the supervisor,
     # alert once, keep its PID and recover after the next healthy local poll.
     Set-Content -LiteralPath (Join-Path $runtime 'worker.poll-status') -Value broker_rate_limited -Encoding ascii
@@ -126,8 +138,13 @@ try {
     # the old fresh signatures under verification and expose a degraded state
     # instead of claiming READY.
     Set-Content -LiteralPath (Join-Path $runtime 'freshclam.hang') -Value hang -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $runtime 'clamd.delay') -Value delay -Encoding ascii
     [void](Invoke-Scanner Update)
+    $failedUpdateRunning = Wait-State { param($value) $value.state -eq 'updating' -and $value.code -eq 'SIGNATURE_UPDATE_RUNNING' }
+    $failedUpdateState = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -like 'FreshClam*' } 15
+    $failedUpdateRestart = Wait-State { param($value) $value.state -eq 'starting' -and $value.code -eq 'STARTING_WITH_PREVIOUS_SIGNATURES' } 45
     $degraded = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'SIGNATURE_UPDATE_RETRY_PENDING' } 45
+    Remove-Item -LiteralPath (Join-Path $runtime 'clamd.delay') -Force
     $alertPath = Join-Path $runtime 'scanner-alert.log'
     if (-not (Test-Path -LiteralPath $alertPath -PathType Leaf)) {
         throw 'The failed update did not create a local alert record.'
@@ -152,6 +169,40 @@ try {
         throw 'Stop left a managed engine or consumer running.'
     }
 
+    # A stop requested while FreshClam is running must finish that bounded
+    # update attempt without starting a new engine or consumer afterward.
+    $pwsh = (Get-Process -Id $PID).Path
+    $stopUpdateOut = Join-Path $kit 'stop-during-update.out.log'
+    $stopUpdateErr = Join-Path $kit 'stop-during-update.error.log'
+    $stopUpdateArguments = "-NoProfile -NonInteractive -File `"$scanner`" -Action RunSupervisor -Profile Qualification -KitRoot `"$kit`" -FreshClamTimeoutSeconds 2 -WorkerSignalTimeoutSeconds 3 -NoPopup"
+    $stopUpdateSupervisor = Start-Process -FilePath $pwsh -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput $stopUpdateOut -RedirectStandardError $stopUpdateErr `
+        -ArgumentList $stopUpdateArguments
+    [void](Wait-State { param($value) $value.state -eq 'updating' -and $value.code -eq 'SIGNATURE_UPDATE_RUNNING' })
+    $freshDeadline = [datetime]::UtcNow.AddSeconds(5)
+    do {
+        $freshProcess = Get-Process -Name freshclam -ErrorAction SilentlyContinue |
+            Where-Object Path -CEQ (Join-Path $vendor 'freshclam.exe') |
+            Select-Object -First 1
+        if (-not $freshProcess) { Start-Sleep -Milliseconds 50 }
+    } while (-not $freshProcess -and [datetime]::UtcNow -lt $freshDeadline)
+    if (-not $freshProcess) { throw 'FreshClam did not enter the bounded update fixture.' }
+    Set-Content -LiteralPath (Join-Path $runtime 'supervisor.stop') -Value stop -Encoding ascii
+    if (-not $stopUpdateSupervisor.WaitForExit(10000)) {
+        $stopUpdateSupervisor.Kill()
+        throw 'Stop requested during FreshClam did not stop the supervisor cooperatively.'
+    }
+    $stoppedAfterUpdate = Read-State
+    if ($stoppedAfterUpdate.state -ne 'stopped' -or $stoppedAfterUpdate.code -notlike 'STOPPED_*') {
+        throw 'Stop during FreshClam left an incoherent final state.'
+    }
+    $clamdAfterStopUpdate = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'clamd.json') | ConvertFrom-Json).Id
+    $workerAfterStopUpdate = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'worker.json') | ConvertFrom-Json).Id
+    if ($clamdAfterStopUpdate -ne $currentClamd -or $workerAfterStopUpdate -ne $currentWorker -or
+        (Get-Process -Id $clamdAfterStopUpdate,$workerAfterStopUpdate -ErrorAction SilentlyContinue)) {
+        throw 'Stop during FreshClam relaunched the managed stack.'
+    }
+
     # A foreign listener must remain untouched. RunSupervisor stays degraded
     # until Stop and records the refusal without starting the fake engine.
     Remove-Item -LiteralPath (Join-Path $runtime 'freshclam.hang') -Force
@@ -159,7 +210,6 @@ try {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 23312)
     $listener.Start()
     try {
-        $pwsh = (Get-Process -Id $PID).Path
         $out = Join-Path $kit 'port-occupied.out.log'
         $err = Join-Path $kit 'port-occupied.error.log'
         $arguments = "-NoProfile -NonInteractive -File `"$scanner`" -Action RunSupervisor -Profile Qualification -KitRoot `"$kit`""
@@ -183,7 +233,15 @@ try {
         Network = 'loopback_only'
         PermanentInstallation = $false
         ExternalService = $false
-        Scenarios = @('stale_start','single_instance','worker_poll_degraded','worker_poll_recovery','worker_signal_stale','worker_signal_recovery','worker_crash','update_watchdog','distinct_alerts','clean_stop','port_occupied')
+        UpdateStates = @(
+            "$($successfulUpdateRestart.state):$($successfulUpdateRestart.code)"
+            "$($failedUpdateRunning.state):$($failedUpdateRunning.code)"
+            "$($failedUpdateState.state):$($failedUpdateState.code)"
+            "$($failedUpdateRestart.state):$($failedUpdateRestart.code)"
+            "$($degraded.state):$($degraded.code)"
+            "$($stoppedAfterUpdate.state):$($stoppedAfterUpdate.code)"
+        )
+        Scenarios = @('stale_start','single_instance','worker_poll_degraded','worker_poll_recovery','worker_signal_stale','worker_signal_recovery','worker_crash','update_state','update_restart_state','update_watchdog','distinct_alerts','stop_during_update','clean_stop','port_occupied')
     }
 } finally {
     try { & $scanner -Action Stop -Profile Qualification -KitRoot $kit | Out-Null } catch {}

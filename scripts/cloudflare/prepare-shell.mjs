@@ -28,7 +28,7 @@ async function readStaticDocument(route) {
   return document;
 }
 
-const routes = ['/dashboard', '/admin', '/admin/ai', '/admin/beta', '/pricing', '/pricing/new'];
+const routes = ['/dashboard', '/dashboard/quotes', '/project/new', '/admin', '/admin/ai', '/admin/beta', '/pricing', '/pricing/new'];
 const [html, ...commercialDocuments] = await Promise.all(
   ['/project/shell', ...routes].map(readStaticDocument),
 );

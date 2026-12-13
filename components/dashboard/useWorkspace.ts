@@ -58,7 +58,7 @@ async function loadOverview(userId: string, organization: string | null, signal:
       .order('created_at', { ascending: false }).order('id')
       .range(lo, hi).abortSignal(signal)),
     supabase.from('admin_users').select('role').eq('user_id', userId).abortSignal(signal).maybeSingle(),
-    checkProjectLimit(userId, true).catch(() => null),
+    checkProjectLimit(userId).catch(() => null),
   ]);
   return { userId, scope, projects, quotes, admin: roleError ? null : role?.role ?? null, plan };
 }

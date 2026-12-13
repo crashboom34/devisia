@@ -340,20 +340,28 @@ function Run-Supervisor {
         Set-ScannerStatus starting STARTING
         while (-not (Test-Path -LiteralPath $stopRequest)) {
             try {
+                $restartCode = if ($signatureUpdateFailed) { 'STARTING_WITH_PREVIOUS_SIGNATURES' } else { $null }
                 $today = [datetime]::UtcNow.ToString('yyyy-MM-dd')
                 $needsUpdate = (Test-Path -LiteralPath $updateRequest) -or
                     -not (Test-Path -LiteralPath $updateStamp) -or
                     (Get-Content -Raw -LiteralPath $updateStamp).Trim() -ne $today
                 if ($needsUpdate -and [datetime]::UtcNow -ge $nextUpdateAttempt) {
+                    Set-ScannerStatus updating SIGNATURE_UPDATE_RUNNING
                     [void](Stop-Stack)
+                    if (Test-Path -LiteralPath $stopRequest) { break }
                     Update-Signatures
                     Remove-Item -LiteralPath $updateRequest -Force -ErrorAction SilentlyContinue
                     $nextUpdateAttempt = [datetime]::MinValue
                     $signatureUpdateFailed = $false
+                    $restartCode = 'STARTING_AFTER_SIGNATURE_UPDATE'
                 }
+                if (Test-Path -LiteralPath $stopRequest) { break }
+                if ($restartCode) { Set-ScannerStatus starting $restartCode }
                 $signature = Start-Clam
+                if (Test-Path -LiteralPath $stopRequest) { break }
                 $worker = Get-OwnedProcess 'worker' (Get-Python)
                 if (-not $worker) { [void](Start-DocumentWorker) }
+                if (Test-Path -LiteralPath $stopRequest) { break }
                 $stableSince = [datetime]::UtcNow
                 do {
                     if (Test-Path -LiteralPath $stopRequest) { break }

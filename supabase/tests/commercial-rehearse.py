@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -16,7 +17,8 @@ MIGRATIONS = TESTS.parent / 'migrations'
 HISTORICAL_GAPS = ['20251024111843', '20251025091431']
 BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
-WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000', '20261214103000']
+WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000',
+                      '20261214103000', '20261214110000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -144,10 +146,15 @@ def rehearse_workspace(pg, database, sources):
     if (historical_fingerprints(pg, workspace) != before or commercial_contract(pg, workspace) != contract
             or pg.run(workspace, sql=check, capture=True).stdout != guards):
         raise RuntimeError('Unexpected historical, commercial or AI mutation')
-    print('OK V1.3.8 Five migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
+    print('OK V1.3.8 Six migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
     pg.run(workspace, path=TESTS / 'workspace-tools.sql')
     pg.run(workspace, path=TESTS / 'workspace-guards.sql')
     pg.run(workspace, path=TESTS / 'workspace-routing.sql')
+    pg.run(workspace, path=TESTS / 'workspace-project-limits.sql')
+    project_limits = database + '_project_limits'
+    pg.clone(project_limits, workspace)
+    races = runpy.run_path(str(TESTS / 'commercial-concurrency.py'))
+    races['prove_project_limit'](pg, project_limits)
     pg.clone(queue, workspace)
     pg.run(queue, path=REPO / 'tests/sql/plan-scan-jobs.sql')
     print('OK V1.3.8 Scanner queue, ownership, leases, quarantine and heartbeat.', flush=True)

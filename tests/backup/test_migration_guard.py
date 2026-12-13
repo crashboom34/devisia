@@ -78,12 +78,12 @@ class MigrationGuardTests(unittest.TestCase):
                     profile=final,
                 )
 
-    def test_workspace_candidate_has_five_explicit_additions_and_no_alias(self):
+    def test_workspace_candidate_has_six_explicit_additions_and_no_alias(self):
         baseline = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
         candidate = load_profile(PROFILES, "candidate_workspace_v1_3_8")
-        added = ("20261214080000", "20261214081000", "20261214092000", "20261214100000", "20261214103000")
+        added = ("20261214080000", "20261214081000", "20261214092000", "20261214100000", "20261214103000", "20261214110000")
         self.assertEqual(candidate.versions, (*baseline.versions, *added))
-        self.assertEqual(len(candidate.versions), 69)
+        self.assertEqual(len(candidate.versions), 70)
         self.assertEqual(candidate.forbidden_versions, baseline.forbidden_versions)
         self.assertNotIn("20261212171405", candidate.versions)
         for version in added:
