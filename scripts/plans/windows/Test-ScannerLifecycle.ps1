@@ -187,7 +187,9 @@ try {
         if (-not $freshProcess) { Start-Sleep -Milliseconds 50 }
     } while (-not $freshProcess -and [datetime]::UtcNow -lt $freshDeadline)
     if (-not $freshProcess) { throw 'FreshClam did not enter the bounded update fixture.' }
-    Set-Content -LiteralPath (Join-Path $runtime 'supervisor.stop') -Value stop -Encoding ascii
+    if ((Invoke-Scanner Stop) -notcontains 'supervisor_stopped') {
+        throw 'Stop failed to find a supervisor started directly at logon.'
+    }
     if (-not $stopUpdateSupervisor.WaitForExit(10000)) {
         $stopUpdateSupervisor.Kill()
         throw 'Stop requested during FreshClam did not stop the supervisor cooperatively.'
@@ -217,7 +219,15 @@ try {
             -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList ($arguments + ' -FreshClamTimeoutSeconds 2 -WorkerSignalTimeoutSeconds 3 -NoPopup')
         [void](Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -like 'Port_local_occup*' })
         if ($portSupervisor.HasExited) { throw 'Port conflict terminated supervision instead of staying safely degraded.' }
-        Set-Content -LiteralPath (Join-Path $runtime 'supervisor.stop') -Value stop -Encoding ascii
+        $registered = (Get-Content -Raw -LiteralPath (Join-Path $runtime 'supervisor.json') | ConvertFrom-Json).Id
+        if ($registered -ne $portSupervisor.Id -or
+            (Invoke-Scanner Status) -notcontains "supervisor_running $registered" -or
+            (Invoke-Scanner Start) -notcontains "supervisor_running $registered") {
+            throw 'The direct logon process did not own the registered supervisor identity.'
+        }
+        if ((Invoke-Scanner Stop) -notcontains 'supervisor_stopped') {
+            throw 'A direct supervisor could not be stopped through the launcher.'
+        }
         if (-not $portSupervisor.WaitForExit(8000)) {
             $portSupervisor.Kill()
             throw 'Port-conflict supervisor did not stop cooperatively.'
@@ -241,7 +251,7 @@ try {
             "$($degraded.state):$($degraded.code)"
             "$($stoppedAfterUpdate.state):$($stoppedAfterUpdate.code)"
         )
-        Scenarios = @('stale_start','single_instance','worker_poll_degraded','worker_poll_recovery','worker_signal_stale','worker_signal_recovery','worker_crash','update_state','update_restart_state','update_watchdog','distinct_alerts','stop_during_update','clean_stop','port_occupied')
+        Scenarios = @('stale_start','single_instance','worker_poll_degraded','worker_poll_recovery','worker_signal_stale','worker_signal_recovery','worker_crash','update_state','update_restart_state','update_watchdog','distinct_alerts','stop_during_update','clean_stop','port_occupied','direct_supervisor_identity')
     }
 } finally {
     try { & $scanner -Action Stop -Profile Qualification -KitRoot $kit | Out-Null } catch {}

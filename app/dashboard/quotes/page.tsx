@@ -275,11 +275,11 @@ export default function QuotesPage() {
                     ) : (
                       filteredEstimates.map((estimate) => (
                         <tr key={estimate.id} className="hover:bg-slate-900/40 transition-colors">
-                          <td className="min-w-36 max-w-72 py-3.5 [overflow-wrap:anywhere]">
+                          <td className="min-w-[9rem] max-w-[18rem] py-3.5 [overflow-wrap:anywhere]">
                             <a className="block rounded py-1 text-sm font-semibold text-cyan-300 hover:underline focus-visible:outline focus-visible:outline-2" href={`/project/${estimate.project_id}?devis=${estimate.id}`}>{estimate.quote_title || estimate.estimate_number || `#${estimate.id.slice(0, 8)}`}</a>
-                            {estimate.quote_title && estimate.estimate_number && <span title={estimate.estimate_number} className="block max-w-48 truncate text-xs text-slate-400 2xl:max-w-64">{estimate.estimate_number}</span>}
+                            {estimate.quote_title && estimate.estimate_number && <span title={estimate.estimate_number} className="block max-w-[12rem] truncate text-xs text-slate-400 2xl:max-w-[16rem]">{estimate.estimate_number}</span>}
                           </td>
-                          <td className="min-w-24 max-w-72 py-3.5 [overflow-wrap:anywhere]"><span className="text-sm text-slate-300">{estimate.client_name || estimate.projects?.client_name || estimate.projects?.title || '—'}</span></td>
+                          <td className="min-w-[7rem] max-w-[18rem] py-3.5 [overflow-wrap:anywhere]"><span className="text-sm text-slate-300">{estimate.client_name || estimate.projects?.client_name || estimate.projects?.title || '—'}</span></td>
                           <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{new Date(estimate.estimate_date ?? estimate.created_at).toLocaleDateString('fr-FR')}</span></td>
                           <td className="px-6 py-3.5 whitespace-nowrap"><span className="text-sm text-slate-400">{validUntil(estimate)}</span></td>
                           <td className="px-6 py-3.5 whitespace-nowrap text-right"><span className="text-sm font-semibold text-white">{euro.format(estimateTtcAfterDiscount(estimate))}</span></td>

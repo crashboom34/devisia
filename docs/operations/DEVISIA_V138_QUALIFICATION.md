@@ -38,6 +38,12 @@ Contrôler la suite intégrale correspondant au profil `candidate_workspace_v1_3
 8. Mesurer les documents HTML, HEAD et les réponses RSC séparément. Apparier chaque mesure aux journaux du Worker par identifiant de requête, version et route. Comparer la réponse HTML aux octets du build. Vérifier le refus anonyme, le cache privé sans stockage et l’absence de données utilisateur préintégrées. Rapporter médiane, p95, maximum, dépassements et éventuels échecs. Le [plafond CPU de l’offre Free](https://developers.cloudflare.com/workers/platform/limits/) concerne le calcul, distinct du temps réseau. Isoler les pointes de démarrage et les chemins dynamiques. Un petit échantillon ne constitue pas un test de charge.
 9. Lier dans le reçu externe le SHA Git, le run CI, la version, l’empreinte, le registre relu, les captures et l’horodatage. À chaque nouveau SHA, établir de nouvelles preuves. Le dernier reçu attesté prime sur les notes intermédiaires.
 
+## Navigation React
+
+Les huit pages entièrement prérendues ont un document HTML et des données React statiques. La génération compare le manifeste, les chemins de segments et les en-têtes attendus. La voie de navigation ne répond qu’aux GET RSC de ces pages, au format complet ou pour l’arbre et la page préchargés. Les actions, les appels d’API, les variantes inconnues, les prévisualisations et la revalidation conservent leur chemin habituel. Le contrôle d’entrée de l’isolat intervient avant cette sélection.
+
+Sur chaque nouvelle version de Next ou d’OpenNext, comparer les réponses d’origine et leurs en-têtes. Contrôler les octets via `response.clone().arrayBuffer()` dans le navigateur, puis vérifier le rendu des accents et la navigation. Comparer les requêtes d’une entreprise à celles de l’autre. Les réponses statiques sont identiques et privées, les données métier ne doivent apparaître que par les requêtes authentifiées. En cas d’écart, conserver le refus à la compilation ou retirer cette optimisation du candidat.
+
 ## Décision de livraison et repli
 
 **Production fermée pendant cette mission.** Une bascule éventuelle demande une autorisation séparée, une sauvegarde fraîche vérifiée de l’état à 64 migrations et une restauration de contrôle indépendante. Faire valider la règle de limite par utilisateur et par mois UTC. Vérifier les abonnements, la conservation de la saisie et l’administration des offres. La décision sur le lecteur IA historique doit précéder tout archivage. Ne jamais solder la réservation ancienne sans preuve de son issue.

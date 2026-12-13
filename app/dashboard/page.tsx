@@ -151,28 +151,30 @@ function Activity({ userId }: { userId: string }) {
                 </button>}
               </section>
 
-              <section className="work-panel work-priorities" aria-labelledby="priorities-title">
-                <div className="work-section-head"><h2 id="priorities-title">À suivre</h2>
-                  <a className="work-link" href={workspaceLink('/dashboard/quotes', org)}>Mes devis ({metrics.total})</a>
-                </div>
-                {[draft, sent].map((quote, index) => {
-                  if (!quote) return null;
-                  const project = view.projects.find(item => item.id === quote.project_id);
-                  return <a key={quote.id} className="work-priority" href={quoteLink(quote)}>
-                    <div className="work-type">{index === 0 ? 'Reprendre le brouillon' : 'Suivre le devis envoyé'}
-                      <ArrowRight size={17} aria-hidden="true" /></div>
-                    <strong>{quote.quote_title || project?.title || quote.estimate_number || 'Devis'}</strong>
-                    <small>{[quote.estimate_number, quote.client_name, when(quote.created_at)].filter(Boolean).join(' · ')}</small>
-                  </a>;
-                })}
-                {!draft && !sent && <div className="work-state"><CheckCircle2 size={24} aria-hidden="true" />
-                  <p>{metrics.total ? 'Aucun devis en attente.' : 'Aucun devis pour le moment.'}</p>
-                  <a className="work-link" href={workspaceLink('/project/new?mode=devis', org)}>Préparer un devis</a>
-                </div>}
-              </section>
+              <div className="work-today">
+                <section className="work-panel work-priorities" aria-labelledby="priorities-title">
+                  <div className="work-section-head"><h2 id="priorities-title">À suivre</h2>
+                    <a className="work-link" href={workspaceLink('/dashboard/quotes', org)}>Mes devis ({metrics.total})</a>
+                  </div>
+                  {[draft, sent].map((quote, index) => {
+                    if (!quote) return null;
+                    const project = view.projects.find(item => item.id === quote.project_id);
+                    return <a key={quote.id} className="work-priority" href={quoteLink(quote)}>
+                      <div className="work-type">{index === 0 ? 'Reprendre le brouillon' : 'Suivre le devis envoyé'}
+                        <ArrowRight size={17} aria-hidden="true" /></div>
+                      <strong>{quote.quote_title || project?.title || quote.estimate_number || 'Devis'}</strong>
+                      <small>{[quote.estimate_number, quote.client_name, when(quote.created_at)].filter(Boolean).join(' · ')}</small>
+                    </a>;
+                  })}
+                  {!draft && !sent && <div className="work-state"><CheckCircle2 size={24} aria-hidden="true" />
+                    <p>{metrics.total ? 'Aucun devis en attente.' : 'Aucun devis pour le moment.'}</p>
+                    <a className="work-link" href={workspaceLink('/project/new?mode=devis', org)}>Préparer un devis</a>
+                  </div>}
+                </section>
+                <WorkspaceActions key={scope.organization_id} scope={scope} projects={view.projects} saving={saving} saveError={saveError}
+                  onSave={actions => save({ actions })} />
+              </div>
             </div>
-            <WorkspaceActions key={scope.organization_id} scope={scope} projects={view.projects} saving={saving} saveError={saveError}
-              onSave={actions => save({ actions })} />
             <div className="work-plan">
               <div>
                 <span>Abonnement</span><strong>{plan?.tier_name || 'Formule indisponible'}</strong>

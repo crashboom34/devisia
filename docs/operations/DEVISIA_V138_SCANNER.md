@@ -100,6 +100,24 @@ Cette partie est à exécuter dans une fenêtre coordonnée. Elle n’est pas au
 8. Arrêter et observer le vieillissement sans écriture artificielle : `stale` après 3 minutes, `offline` après 10 minutes. Une lecture RPC en échec doit rendre « non vérifié » dans `ScannerStatus`, jamais « joignable ».
 9. Terminer par `Stop`, confirmer l’absence des trois processus gérés et conserver les journaux, le `status.json`, le résultat SQL et les heures UTC. Ne pas enregistrer la tâche planifiée durant cette qualification.
 
+## Identité du superviseur
+
+Le XML appelle directement `RunSupervisor`. Le processus qui acquiert le verrou du profil enregistre son PID et l’heure de démarrage avant de déclarer son état. Les commandes `Status`, `Start`, `Stop` et `Update` reconnaissent ainsi la même instance après un lancement manuel ou direct. Le consommateur n’obtient le jeton machine qu’après enregistrement de son identité. L’arrêt du moteur contrôle aussi le PID qui écoute sur le port local.
+
+Les lectures de statut permettent le remplacement du fichier. Si un autre programme conserve brièvement le fichier ouvert, l’écriture tente à nouveau le remplacement pendant une seconde au maximum de délais cumulés. Un échec persistant doit rester visible.
+
+## Alerte sur le poste de l’opérateur
+
+Windows 10 Famille sur le poste de recette n’expose pas `msg.exe`. Le lanceur écrit dans `scanner-alert.log` et appelle [WTSSendMessageW](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/nf-wtsapi32-wtssendmessagew) sur le poste et la session de son propre processus. Le texte est fixe et ne contient ni nom de document, ni compte, ni secret. Les alertes normales ne bloquent pas la boucle en attendant une réponse. Une remise indisponible laisse la mention `NOTICE_UNAVAILABLE` dans le journal. Ce mécanisme suppose une session Windows interactive.
+
+Pour contrôler uniquement la notification sur le profil de recette, utiliser la commande ci-dessous. Elle lance un message de test borné à cinq secondes, sans démarrer le moteur et sans interroger le relais.
+
+```powershell
+pwsh -NoProfile -File $scanner -Action TestNotification -Profile Qualification -KitRoot '<COPIE_OPERATEUR>'
+```
+
+Le résultat `notice_delivered 1` ou `notice_delivered 32000` rapporte la réponse de Windows ou le délai écoulé. Il ne prouve pas une acceptation par le propriétaire. Avec `-NoPopup`, seule la suppression du message est testée. L’essai explicite est refusé pour le profil Production.
+
 ## Relais temporaire de l’isolat
 
 Le relais canonique de qualification lit son entreprise depuis sa configuration. Le 13 décembre, les essais du pilote ont utilisé une variante éphémère limitée à son entreprise synthétique. Le secret machine reste obligatoire. La variante vérifie le projet, l’origine Supabase, les interrupteurs existants et une expiration UTC fermée par défaut. Les autres fichiers, le contrat et la validation documentaire restent identiques. Le refus anonyme doit rester un HTTP 401. Cette variante ne doit jamais être promue.

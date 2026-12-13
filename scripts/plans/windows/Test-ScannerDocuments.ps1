@@ -19,6 +19,55 @@ try {
     if ($plan.ProjectRef -ne 'vibvekzkhadsiabfvhkp' -or -not $plan.InstallsNothing) {
         throw 'Plan did not stay offline and non-installing.'
     }
+    # No interactive UI in CI. Exercise the notification branch with a stub,
+    # including a failed Windows delivery and the non-interactive override.
+    & {
+        $null = . $script -Action Plan -Profile Qualification -KitRoot $testRoot
+        $null = New-Item -ItemType Directory -Path $runtime -Force
+        $calls = [Collections.Generic.List[bool]]::new()
+        function Send-ScannerNotice([switch] $TestOnly) {
+            $calls.Add([bool]$TestOnly)
+            if ($calls.Count -gt 1) { throw 'Synthetic Windows delivery failure.' }
+            return 32001
+        }
+        Notify-LocalProblem 'WORKER_TEST'
+        Notify-LocalProblem 'WORKER_TEST'
+        $NoPopup = $true
+        Notify-LocalProblem 'WORKER_TEST'
+        $lines = @(Get-Content -LiteralPath $alertFile)
+        if ($calls.Count -ne 2 -or $calls.Contains($true) -or
+            @($lines -match 'WORKER_TEST$').Count -ne 3 -or
+            @($lines -match 'NOTICE_UNAVAILABLE$').Count -ne 1) {
+            throw 'Notification was lost, repeated, or blocked supervision.'
+        }
+    }
+    $probe = & $script -Action TestNotification -Profile Qualification -KitRoot $testRoot -NoPopup
+    if ($probe -ne 'notice_suppressed') { throw 'Interactive probe must respect -NoPopup.' }
+    $rejected = $false
+    try { & $script -Action TestNotification -Profile Production -KitRoot $testRoot }
+    catch { $rejected = $_.Exception.Message -match 'Qualification' }
+    if (-not $rejected) { throw 'Interactive probe escaped the qualification profile.' }
+    # A short-lived reader (for example Status) may still own the old file
+    # without sharing delete access when a new state becomes available.
+    & {
+        $null = . $script -Action Plan -Profile Qualification -KitRoot $testRoot
+        $state = Join-Path $runtime 'state-reader-test.json'
+        Write-AtomicJson $state @{ revision = 1 }
+        if (-not ('Devisia.ScannerTestReader' -as [type])) {
+            Add-Type -Namespace Devisia -Name ScannerTestReader -MemberDefinition @'
+            public static async System.Threading.Tasks.Task HoldForRead(string path) {
+                using (var stream = System.IO.File.Open(path, System.IO.FileMode.Open,
+                    System.IO.FileAccess.Read, System.IO.FileShare.Read)) {
+                    await System.Threading.Tasks.Task.Delay(250).ConfigureAwait(false);
+                }
+            }
+'@
+        }
+        $reader = [Devisia.ScannerTestReader]::HoldForRead($state)
+        try { Write-AtomicJson $state @{ revision = 2 } }
+        finally { $null = $reader.GetAwaiter().GetResult() }
+        if ((Read-Json $state).revision -ne 2) { throw 'A temporary reader hid a new status.' }
+    }
     $prepared = & $script -Action PrepareAutostart -Profile Qualification -KitRoot $testRoot
     $taskFile = Join-Path $testRoot 'runtime/Qualification/Devisia-Scanner-Qualification.xml'
     if (-not (Test-Path -LiteralPath $taskFile -PathType Leaf)) { throw 'Autostart XML was not prepared.' }

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Start','RunSupervisor','Status','Update','Once','Stop','PrepareAutostart')]
+    [ValidateSet('Plan','Start','RunSupervisor','Status','Update','Once','Stop','PrepareAutostart','TestNotification')]
     [string] $Action = 'Status',
     [ValidateSet('Qualification','Production')]
     [string] $Profile = 'Qualification',
@@ -58,12 +58,33 @@ if ($Profile -eq 'Production' -and
 function Write-AtomicJson([string] $Path, [hashtable] $Value) {
     $temporary = "$Path.$PID.tmp"
     $Value | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $temporary -Encoding utf8NoBOM
-    Move-Item -LiteralPath $temporary -Destination $Path -Force
+    # Replace in one operation on the same volume. A short-lived external
+    # reader can deny a rename while holding the old file on Windows.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.File]::Move($temporary, $Path, $true)
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            $win32 = $cause.HResult -band 0xffff
+            if ($attempt -ge 20 -or $win32 -notin 5,32,33) { throw }
+            Start-Sleep -Milliseconds 50
+        }
+    }
 }
 
 function Read-Json([string] $Path) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
-    try { return Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json } catch { return $null }
+    $stream = $null
+    $reader = $null
+    try {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        $reader = [IO.StreamReader]::new($stream)
+        return $reader.ReadToEnd() | ConvertFrom-Json
+    } catch { return $null }
+    finally {
+        if ($reader) { $reader.Dispose() } elseif ($stream) { $stream.Dispose() }
+    }
 }
 
 function Get-OwnedProcess([string] $Name, [string] $Image) {
@@ -99,6 +120,34 @@ function Set-ScannerStatus([string] $State, [string] $Code, [hashtable] $Extra =
     Write-AtomicJson $stateFile $value
 }
 
+function Send-ScannerNotice([switch] $TestOnly) {
+    # Never address a user by name or broadcast to another desktop. WTS uses
+    # the current process session and UTF-16 byte lengths, even on Windows Home.
+    $sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    if (-not [Environment]::UserInteractive -or $sessionId -le 0) { throw 'NO_INTERACTIVE_DESKTOP' }
+    if (-not ('Devisia.ScannerNotice' -as [type])) {
+        Add-Type -Namespace Devisia -Name ScannerNotice -MemberDefinition @'
+        [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+        [System.Runtime.InteropServices.DllImport("wtsapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        public static extern bool WTSSendMessageW(System.IntPtr server, uint session, string title,
+            uint titleBytes, string text, uint textBytes, uint style, uint seconds, out uint response, bool wait);
+'@
+    }
+    $title = 'Devisia · Scanner documentaire'
+    $message = 'Le scanner est indisponible. Les documents en attente restent protégés. Consultez la rubrique Services de Devisia.'
+    $timeout = 30
+    if ($TestOnly) {
+        $message = 'Test de notification locale. Aucune intervention nécessaire.'
+        $timeout = 5
+    }
+    [uint32]$response = 0
+    $sent = [Devisia.ScannerNotice]::WTSSendMessageW(
+        [IntPtr]::Zero, $sessionId, $title, [Text.Encoding]::Unicode.GetByteCount($title),
+        $message, [Text.Encoding]::Unicode.GetByteCount($message), 0x40, $timeout, [ref]$response, [bool]$TestOnly)
+    if (-not $sent) { throw 'LOCAL_NOTICE_FAILED' }
+    return $response
+}
+
 function Notify-LocalProblem([string] $Code) {
     $line = "{0} {1}" -f [datetime]::UtcNow.ToString('o'), $Code
     Add-Content -LiteralPath $alertFile -Value $line -Encoding ascii
@@ -107,11 +156,12 @@ function Notify-LocalProblem([string] $Code) {
             Set-Content -LiteralPath $alertFile -Encoding ascii
     }
     if ($NoPopup) { return }
-    $messenger = Get-Command msg.exe -CommandType Application -ErrorAction SilentlyContinue
-    if ($messenger) {
-        Start-Process -FilePath $messenger.Source -WindowStyle Hidden -ArgumentList @(
-            $env:USERNAME, '/TIME:30', "Devisia : scanner indisponible ($Code). Consultez Status."
-        ) | Out-Null
+    try {
+        # IDASYNC means that Windows accepted the notice without waiting.
+        if ((Send-ScannerNotice) -ne 32001) { throw 'UNEXPECTED_NOTICE_RESPONSE' }
+    } catch {
+        Add-Content -LiteralPath $alertFile -Encoding ascii -Value (
+            '{0} NOTICE_UNAVAILABLE' -f [datetime]::UtcNow.ToString('o'))
     }
 }
 
@@ -196,7 +246,12 @@ function Start-Clam {
             -ArgumentList ('--config-file="' + $config + '"') -WorkingDirectory $vendor `
             -RedirectStandardOutput (Join-Path $runtime "clamd-$run.log") `
             -RedirectStandardError (Join-Path $runtime "clamd-$run-error.log")
-        Save-Process 'clamd' $started $run
+        try { Save-Process 'clamd' $started $run }
+        catch {
+            # No client has started. Do not leave an untracked child behind.
+            if (-not $started.HasExited) { $started.Kill(); [void]$started.WaitForExit(15000) }
+            throw 'CLAMD_IDENTITY_UNAVAILABLE'
+        }
     }
     $deadline = [datetime]::UtcNow.AddMinutes(6)
     do {
@@ -227,13 +282,22 @@ function Start-DocumentWorker([switch] $Single) {
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     foreach ($argument in $arguments) { $start.ArgumentList.Add($argument) }
-    $process = [Diagnostics.Process]::Start($start)
-    try { $process.StandardInput.WriteLine($token) } finally {
-        $process.StandardInput.Close()
+    $process = $null
+    try {
+        $process = [Diagnostics.Process]::Start($start)
+        try { Save-Process 'worker' $process $run }
+        catch {
+            # The consumer has no credential yet and cannot have claimed work.
+            $process.StandardInput.Close()
+            if (-not $process.WaitForExit(5000)) { $process.Kill(); [void]$process.WaitForExit(15000) }
+            throw 'WORKER_IDENTITY_UNAVAILABLE'
+        }
+        $process.StandardInput.WriteLine($token)
+    } finally {
         $token = $null
         $secret.Dispose()
+        if ($process) { $process.StandardInput.Close() }
     }
-    Save-Process 'worker' $process $run
     if ($Single) {
         if (-not $process.WaitForExit(130000)) { throw 'Travail encore en cours.' }
         $result = $process.StandardOutput.ReadToEnd().Trim()
@@ -296,13 +360,20 @@ function Stop-Clam {
     $owned = Get-OwnedProcess 'clamd' $engine
     if (-not $owned) { return $false }
     $forced = $false
+    $tcp = $null
     try {
+        $listener = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+        if ($listener.Count -ne 1 -or $listener[0].OwningProcess -ne $owned.Process.Id -or
+            $listener[0].LocalAddress -ne '127.0.0.1' -or $owned.Process.HasExited) {
+            throw 'CLAMD_LISTENER_NOT_OWNED'
+        }
         $tcp = [Net.Sockets.TcpClient]::new()
         $tcp.Connect('127.0.0.1', $port)
+        if ($owned.Process.HasExited) { throw 'CLAMD_EXITED' }
         $bytes = [Text.Encoding]::ASCII.GetBytes("SHUTDOWN`n")
         $tcp.GetStream().Write($bytes, 0, $bytes.Length)
-        $tcp.Dispose()
     } catch { $forced = $true }
+    finally { if ($tcp) { $tcp.Dispose() } }
     if (-not $owned.Process.WaitForExit(15000)) {
         $forced = $true
         $owned.Process.Kill()
@@ -337,6 +408,9 @@ function Run-Supervisor {
     $activeProblemCode = ''
     $lastAlertAt = [datetime]::MinValue
     try {
+        # A logon task invokes RunSupervisor directly. Only the mutex owner
+        # can publish its PID, including when two launchers race at logon.
+        Save-Process 'supervisor' (Get-Process -Id $PID) ([guid]::NewGuid().ToString('N'))
         Set-ScannerStatus starting STARTING
         while (-not (Test-Path -LiteralPath $stopRequest)) {
             try {
@@ -443,6 +517,14 @@ function Get-Supervisor {
     return $null
 }
 
+if ($Action -eq 'TestNotification') {
+    if ($Profile -ne 'Qualification') { throw 'Test réservé au profil Qualification.' }
+    if ($NoPopup) { return 'notice_suppressed' }
+    $response = Send-ScannerNotice -TestOnly
+    if ($response -notin 1,32000) { throw 'Notification Windows non confirmée.' }
+    return "notice_delivered $response"
+}
+
 if ($Action -eq 'Plan') {
     [pscustomobject]@{
         Profile=$Profile; ProjectRef=$reference; Endpoint=$endpoint; Organization=$organization
@@ -494,10 +576,15 @@ switch ($Action) {
             -ArgumentList $arguments `
             -RedirectStandardOutput (Join-Path $runtime "supervisor-$run.log") `
             -RedirectStandardError (Join-Path $runtime "supervisor-$run-error.log")
-        Save-Process 'supervisor' $process $run
         $deadline = [datetime]::UtcNow.AddMinutes(7)
         $confirmed = $false
         do {
+            $owner = Get-Supervisor
+            if ($owner -and $owner.Id -ne $process.Id) {
+                Write-Output "supervisor_running $($owner.Id)"
+                $confirmed = $true
+                break
+            }
             $status = Read-Json $stateFile
             try {
                 $observedAt = if ($status.observedAt -is [datetime]) {
@@ -509,7 +596,7 @@ switch ($Action) {
                         [Globalization.DateTimeStyles]::RoundtripKind
                     ).UtcDateTime
                 }
-                $confirmed = $status.state -in @('running','degraded') -and $observedAt -ge $launchedAt
+                $confirmed = $owner -and $status.state -in @('running','degraded') -and $observedAt -ge $launchedAt
             } catch { $confirmed = $false }
             if ($confirmed) {
                 if ($status.state -eq 'running') { Write-Output "supervisor_started $($process.Id)" }
