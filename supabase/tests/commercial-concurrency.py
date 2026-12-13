@@ -14,6 +14,8 @@ from uuid import UUID, uuid4
 PostgreSQL = runpy.run_path(str(Path(__file__).with_name('commercial-rehearse.py')))['PostgreSQL']
 ADMIN = '13700000-0000-4000-8000-000000000001'
 STARTER = '13700000-0000-4000-8000-000000000002'
+BUSINESS = '13700000-0000-4000-8000-000000000003'
+ADMIN_2 = '13700000-0000-4000-8000-000000000006'
 MEMBER = '13700000-0000-4000-8000-000000000005'
 ACCEPTED = '13700000-0000-4000-a000-000000000002'
 ROLE = f"""
@@ -56,18 +58,29 @@ def apply_sql(change, token, reason):
     return f"select public.apply_commercial_change_admin('{change}'::jsonb,'{token}','{reason}');"
 
 
-def prove_conflict(pg, database):
-    first_change = json.dumps({'type': 'override', 'organization_id': STARTER, 'feature_keys': ['plans_metres'], 'effect': 'deny'})
-    second_change = json.dumps({'type': 'override', 'organization_id': STARTER, 'feature_keys': ['plans_metres'], 'effect': 'allow'})
-    first_token, second_token = one_line(pg, database, f"""
-      {ROLE}
-      select public.preview_commercial_change_admin('{first_change}'::jsonb)->>'token';
-      select public.preview_commercial_change_admin('{second_change}'::jsonb)->>'token';
-    """).splitlines()
+def user_session(user_id):
+    claims = json.dumps({'sub': user_id, 'role': 'authenticated'})
+    return f"set role authenticated; set request.jwt.claims to '{claims}'; set statement_timeout to '8s';"
+
+
+def preview_sql(change):
+    return f"select public.preview_commercial_change_admin('{change}'::jsonb);"
+
+
+def preview(pg, database, actor, change):
+    return json.loads(one_line(pg, database, f'{user_session(actor)}\n{preview_sql(change)}'))
+
+
+def expect_stale(result):
+    if result.returncode == 0 or '40001:' not in result.stderr:
+        raise RuntimeError(f'Expected SQLSTATE 40001 for the outdated confirmation: {result.stderr}')
+
+
+def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, while_blocked=None):
     command = [*pg.args, '-d', database, '-f', '-']
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env={**pg.environment, 'PGAPPNAME': 'commercial-race-writer'}, encoding='utf-8') as writer:
-        writer.stdin.write(f"{ROLE}\nbegin;\n{apply_sql(first_change, first_token, 'Témoin concurrence A')}\n\\echo LOCK_HELD\n")
+        writer.stdin.write(f"begin;\n{writer_sql}\n\\echo LOCK_HELD\n")
         writer.stdin.flush()
         while True:
             line = writer.stdout.readline()
@@ -76,19 +89,46 @@ def prove_conflict(pg, database):
             if not line:
                 raise RuntimeError(f'Writer exited before locking: {writer.stderr.read()}')
 
-        second_sql = f"\\set VERBOSITY verbose\n{ROLE}\n{apply_sql(second_change, second_token, 'Témoin concurrence B')}\n"
         with ThreadPoolExecutor(max_workers=1) as pool:
-            competing = pool.submit(pg.run, database, sql=second_sql, capture=True, application='commercial-race-contender', check=False)
+            competing = pool.submit(pg.run, database, sql=f'\\set VERBOSITY verbose\n{contender_sql}',
+                                    capture=True, application='commercial-race-contender', check=False)
             try:
-                saw_blocker = wait_for_lock(pg, database, competing, 'commercial-race-contender', 'commercial-race-writer')
+                if not wait_for_lock(pg, database, competing, 'commercial-race-contender', 'commercial-race-writer'):
+                    raise RuntimeError('Expected the confirmation to wait on the first transaction')
+                if while_blocked is not None:
+                    while_blocked()
             finally:
-                writer.stdin.write('commit;\n\\q\n')
-                writer.stdin.flush()
-                if writer.wait(timeout=10):
-                    raise RuntimeError(f'Writer failed: {writer.stderr.read()}')
+                _, writer_error = writer.communicate('commit;\n', timeout=10)
+                if writer.returncode:
+                    raise RuntimeError(f'Writer failed: {writer_error}')
             result = competing.result(timeout=12)
-    if not saw_blocker or result.returncode == 0 or '40001:' not in result.stderr:
-        raise RuntimeError(f'Expected an observed PostgreSQL lock followed by SQLSTATE 40001: {result.stderr}')
+    expect_stale(result)
+
+
+def prove_conflict(pg, database):
+    first_change = json.dumps({'type': 'override', 'organization_id': STARTER, 'feature_keys': ['plans_metres'], 'effect': 'deny'})
+    second_change = json.dumps({'type': 'override', 'organization_id': STARTER, 'feature_keys': ['plans_metres'], 'effect': 'allow'})
+    first_token = preview(pg, database, ADMIN, first_change)['token']
+    second_token = preview(pg, database, ADMIN_2, second_change)['token']
+
+    borrowed = pg.run(database, capture=True, check=False, sql=f"""\\set VERBOSITY verbose
+      {user_session(ADMIN_2)}
+      {apply_sql(first_change, first_token, 'Jeton pris au premier administrateur')}
+    """)
+    expect_stale(borrowed)
+    print('OK 23a Le jeton du premier Super Administrateur est refusé au second Super Administrateur.')
+
+    read_rights = f"{user_session(STARTER)}\nset statement_timeout='2s';\nselect public.get_my_commercial_access();"
+    before = json.loads(one_line(pg, database, read_rights))
+
+    def ordinary_reader():
+        current = json.loads(one_line(pg, database, read_rights))
+        if current != before or current.get('tier') != 'starter':
+            raise RuntimeError('Ordinary reader saw an uncommitted commercial change')
+
+    commit_while_confirmation_waits(pg, database,
+        f"{user_session(ADMIN)}\n{apply_sql(first_change, first_token, 'Témoin concurrence A')}",
+        f"{user_session(ADMIN_2)}\n{apply_sql(second_change, second_token, 'Témoin concurrence B')}", ordinary_reader)
 
     retained = one_line(pg, database, f"""
       select private.commercial_feature_decision('{STARTER}'::uuid,'plans_metres',clock_timestamp())->>'source';
@@ -97,7 +137,81 @@ def prove_conflict(pg, database):
     """).splitlines()
     if retained != ['individual_deny', '1', '0']:
         raise RuntimeError(f'Expected one persisted and audited winner, got {retained}')
-    print('OK 15 Deux connexions concurrentes : attente SQL observée, gagnant audité, aperçu périmé refusé en 40001.')
+    print('OK 15 Deux Super Administrateurs : attente SQL observée, gagnant audité, aperçu périmé refusé en 40001.')
+    print('OK 23b Le client lit ses droits confirmés pendant l’attente des deux administrateurs.')
+
+
+def prove_campaign_and_subscription_races(pg, database):
+    first = {'type': 'campaign', 'name': 'Campagne concurrence révision', 'action': 'allow',
+             'organization_ids': [BUSINESS], 'tiers': [], 'feature_keys': ['plans_metres'], 'target_mode': 'snapshot'}
+    create = json.dumps(first)
+    token = preview(pg, database, ADMIN, create)['token']
+    campaign = UUID(json.loads(one_line(pg, database, f"{user_session(ADMIN)}\n"
+        f"{apply_sql(create, token, 'Création campagne témoin')}"))['campaign_id'])
+    update = json.dumps({**first, 'id': str(campaign), 'action': 'deny'})
+    update_token = preview(pg, database, ADMIN, update)['token']
+    waiting = json.dumps({**first, 'id': str(campaign), 'feature_keys': ['plans_metres', 'plans_3d']})
+    waiting_token = preview(pg, database, ADMIN_2, waiting)['token']
+    commit_while_confirmation_waits(pg, database,
+        f"{user_session(ADMIN)}\n{apply_sql(update, update_token, 'Campagne confirmée par le premier')}",
+        f"{user_session(ADMIN_2)}\n{apply_sql(waiting, waiting_token, 'Campagne refusée au second')}")
+    audited = one_line(pg, database, f"""
+      select exists (select from private.commercial_campaigns where id='{campaign}' and action='deny'
+        and feature_keys=array['plans_metres'])
+        and (select count(*)=1 from private.beta_access_audit where reason='Campagne confirmée par le premier' and actor_user_id='{ADMIN}')
+        and not exists (select from private.beta_access_audit where reason='Campagne refusée au second');
+    """)
+    if audited != 't':
+        raise RuntimeError('Concurrent campaign update persisted or audited an incorrect decision')
+    print('OK 23c Modification de campagne concurrente : une écriture et un audit, confirmation concurrente refusée.')
+
+    pending = json.dumps({'type': 'override', 'organization_id': BUSINESS, 'feature_keys': ['plans_3d'], 'effect': 'deny'})
+    pending_token = preview(pg, database, ADMIN_2, pending)['token']
+    commit_while_confirmation_waits(pg, database, f"""{SERVICE_ROLE}
+        update public.user_subscriptions set tier_id=(select id from public.subscription_tiers where name='pro')
+        where user_id='{BUSINESS}' and status='active';
+      """, f"{user_session(ADMIN_2)}\n{apply_sql(pending, pending_token, 'Après changement d’offre')}")
+    if one_line(pg, database, f"""
+      select private.organization_tier_id('{BUSINESS}')=(select id from public.subscription_tiers where name='pro')
+        and not exists(select from private.beta_access_audit where reason='Après changement d’offre');
+    """) != 't':
+        raise RuntimeError('Concurrent subscription change was not retained or the outdated operation was audited')
+    print('OK 23d Changement d’offre pendant l’attente : nouvelle offre conservée, confirmation périmée refusée en 40001.')
+
+
+def prove_expiration_during_wait(pg, database):
+    campaign = uuid4()
+    revision = one_line(pg, database, f"""
+      update private.beta_features set mode='beta' where feature_key='plans_metres';
+      update private.plan_measurement_settings set enabled=true where id;
+      insert into private.commercial_campaigns(id,name,action,feature_keys,organization_ids,tiers,target_mode,
+        snapshot_organization_ids,starts_at,expires_at,actor_user_id,reason)
+      values ('{campaign}','Expiration pendant l’attente','allow',array['plans_metres'],array['{ADMIN_2}'::uuid],
+        '{{}}','snapshot',array['{ADMIN_2}'::uuid],clock_timestamp(),clock_timestamp()+interval '6 seconds','{ADMIN}','Témoin expiration');
+      select revision from private.commercial_access_revision where id;
+    """)
+    change = json.dumps({'type': 'override', 'organization_id': ADMIN_2, 'feature_keys': ['plans_metres'], 'effect': 'deny'})
+    pending = preview(pg, database, ADMIN_2, change)
+    if pending['disabled_count'] != 1:
+        raise RuntimeError('Expected the campaign to still grant one access when preview ran')
+
+    def wait_for_expiry():
+        remaining = float(one_line(pg, database, f"""
+          select extract(epoch from (expires_at-clock_timestamp())) from private.commercial_campaigns where id='{campaign}';
+        """))
+        if not 0 < remaining <= 6:
+            raise RuntimeError('Campaign did not expire while the confirmation was holding a lock wait')
+        time.sleep(remaining + .05)
+
+    commit_while_confirmation_waits(pg, database,
+        f'{user_session(ADMIN)}\n{preview_sql(change)}',
+        f"{user_session(ADMIN_2)}\n{apply_sql(change, pending['token'], 'Confirmation après expiration')}", wait_for_expiry)
+    if one_line(pg, database, f"""
+      select revision={int(revision)} and not exists(select from private.beta_access_audit
+        where reason='Confirmation après expiration') from private.commercial_access_revision where id;
+    """) != 't':
+        raise RuntimeError('The expiration-only race wrote commercial state or advanced the revision')
+    print('OK 23e Campagne expirée pendant le blocage : refus 40001 malgré une révision commerciale inchangée.')
 
 
 def prove_bonus_lease_expiry(pg, database):
@@ -220,7 +334,14 @@ def main():
         parser.error('Use a disposable rehearsal database whose name begins with devisia137_')
     pg = PostgreSQL(options.psql, options.port, options.user)
     if not options.quota_expiry_only:
+        pg.run(options.name, sql=f"""
+          insert into auth.users(id,email,raw_user_meta_data)
+          values ('{ADMIN_2}','commercial-super-admin-2@example.test','{{"company_name":"Administration témoin 2"}}');
+          insert into public.admin_users(user_id,role) values ('{ADMIN_2}','super_admin');
+        """)
         prove_conflict(pg, options.name)
+        prove_campaign_and_subscription_races(pg, options.name)
+        prove_expiration_during_wait(pg, options.name)
     prove_bonus_lease_expiry(pg, options.name)
     if not options.quota_expiry_only:
         prove_finalization_revocation_race(pg, options.name)

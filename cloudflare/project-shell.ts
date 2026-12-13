@@ -1,5 +1,9 @@
-// Only real project paths. Next owns /new, /create, RSC and server actions.
+// Only real project paths. Next owns /new and /create.
 const projectPath = /^\/project\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i;
+const nextRequestHeaders = [
+  'RSC', 'Next-Action', 'Next-Router-State-Tree', 'Next-Router-Prefetch',
+  'Next-Router-Segment-Prefetch', 'Next-Url', 'X-Nextjs-Data',
+];
 
 export function projectLocation(url: URL) {
   const projectId = projectPath.exec(url.pathname)?.[1];
@@ -8,16 +12,28 @@ export function projectLocation(url: URL) {
   return { projectId, focusedQuoteId: quotes.length === 1 ? quotes[0] : undefined };
 }
 
-export function projectShell(request: Request, html: string) {
-  if (!['GET', 'HEAD'].includes(request.method) || request.headers.has('RSC')
-    || request.headers.has('Next-Router-State-Tree') || !projectPath.test(new URL(request.url).pathname)) return null;
+export function documentShell(
+  request: Request,
+  projectHtml: string,
+  commercialHtml: Readonly<Record<string, string>>,
+) {
+  if ((request.method !== 'GET' && request.method !== 'HEAD')
+    || nextRequestHeaders.some(header => request.headers.has(header))
+    || request.headers.get('Accept')?.includes('text/x-component')) return null;
+
+  const url = new URL(request.url);
+  if (url.searchParams.has('_rsc')) return null;
+  const project = projectPath.test(url.pathname);
+  const html = project ? projectHtml : commercialHtml[url.pathname];
+  if (!html) return null;
+
   return new Response(request.method === 'HEAD' ? null : html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'same-origin',
-      'X-Devisia-Route': 'project-shell',
+      'X-Devisia-Route': project ? 'project-shell' : 'commercial-shell',
     },
   });
 }

@@ -15,7 +15,7 @@ REPO = TESTS.parents[1]
 MIGRATIONS = TESTS.parent / 'migrations'
 HISTORICAL_GAPS = ['20251024111843', '20251025091431']
 BASE_REPLACEMENT = ['20260207110130', '20260207110206']
-CANDIDATE_VERSIONS = ['20261213130000', '20261213131000']
+CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -63,6 +63,8 @@ def apply_baseline(pg, database, sources):
     if (len(versions) != 61 or set(versions) & set(EXCLUDED)
             or [version for version in versions if version not in sources] != HISTORICAL_GAPS):
         raise RuntimeError('Unexpected V1.3.6 baseline profile')
+    if profiles['candidate_commercial_v1_3_7_batch']['versions'] != versions + CANDIDATE_VERSIONS:
+        raise RuntimeError('Unexpected V1.3.7 batch profile')
     pg.clone(database, 'template0')
     pg.run(database, path=TESTS / 'commercial-bootstrap.sql')
     print('Synthetic baseline: two historical versions replaced; 59 present in the repository.', flush=True)
@@ -94,6 +96,16 @@ def historical_fingerprints(pg, database):
       select md5(string_agg(to_jsonb(s)::text,'' order by id)) from public.user_subscriptions s;
       select md5(string_agg(to_jsonb(t)::text,'' order by id)) from public.subscription_tiers t;
       select md5(string_agg(to_jsonb(b)::text,'' order by id)) from public.ai_budget_limits b;
+    """).stdout
+
+
+def commercial_contract(pg, database):
+    return pg.run(database, capture=True, sql="""
+      select (to_jsonb(p)-'prosrc'-'prosqlbody')::text from pg_proc p
+        where p.oid='private.commercial_impact_state(uuid[],timestamptz)'::regprocedure;
+      select pg_get_functiondef('public.preview_commercial_change_admin(jsonb)'::regprocedure);
+      select pg_get_functiondef('public.apply_commercial_change_admin(jsonb,text,text)'::regprocedure);
+      select pg_get_functiondef('private.commercial_run_change(jsonb,text,text,boolean)'::regprocedure);
     """).stdout
 
 
@@ -130,10 +142,21 @@ def main():
             raise RuntimeError(f'Forbidden migration {version}')
         source = sources[version]
         fingerprint = hashlib.sha256(source.read_bytes()).hexdigest()
+        if version == CANDIDATE_VERSIONS[-1]:
+            definition = pg.run(options.name, capture=True, sql="""
+              select pg_get_functiondef('private.commercial_impact_state(uuid[],timestamptz)'::regprocedure);
+            """).stdout.strip()
+            reference = definition.replace('private.commercial_impact_state(', 'pg_temp.commercial_impact_reference(', 1)
+            if reference == definition:
+                raise RuntimeError('The reference impact function could not be separated from the candidate')
+            contract = commercial_contract(pg, options.name)
         pg.run(options.name, path=source)
         if hashlib.sha256(source.read_bytes()).hexdigest() != fingerprint:
             raise RuntimeError(f'Migration {version} changed during qualification')
         print(f'Applied {version} SHA-256 {fingerprint}', flush=True)
+    if commercial_contract(pg, options.name) != contract:
+        raise RuntimeError('Impact migration changed the private function signature, privileges or confirmation workflow')
+    print('OK 22a Signature SQL, propriétaire, ACL, contrôle et RPC de confirmation conservés.', flush=True)
     if historical_fingerprints(pg, options.name) != before:
         raise RuntimeError('The candidate changed historical quotes, subscriptions, tiers or budget limits')
     print('OK Historical quotes, subscriptions, tier prices and AI limits unchanged by the candidate migrations.', flush=True)
@@ -147,6 +170,8 @@ def main():
         prepare_browser(pg, options.name)
         return
 
+    equivalence_tests = (TESTS / 'commercial-impact-equivalence.sql').read_text(encoding='utf-8')
+    pg.run(options.name, sql=f'{reference};\n{equivalence_tests}')
     pg.run(options.name, path=TESTS / 'commercial-finalize.sql')
     pg.run(options.name, path=TESTS / 'commercial-rollback.sql')
     pg.run(options.name, path=TESTS / 'commercial-access.sql')

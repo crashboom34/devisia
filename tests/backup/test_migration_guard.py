@@ -60,6 +60,24 @@ class MigrationGuardTests(unittest.TestCase):
         for version in new.versions[-2:]:
             self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
 
+    def test_commercial_batch_adds_one_version_to_unchanged_63(self):
+        previous = load_profile(PROFILES, "candidate_commercial_v1_3_7")
+        final = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
+        self.assertEqual(len(final.versions), 64)
+        self.assertEqual(final.versions, (*previous.versions, "20261213160000"))
+        self.assertEqual(final.forbidden_versions, previous.forbidden_versions)
+        self.assertNotIn("20261212171405", final.versions)
+        versions = list((ROOT / "supabase" / "migrations").glob("20261213160000_*.sql"))
+        self.assertEqual([path.name for path in versions], ["20261213160000_commercial_impact_batch.sql"])
+        for invalid in [previous.versions, (*final.versions[:-1], "20261212171405"), (*final.versions, "20261123140000")]:
+            with self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=final.project,
+                    identity=parse_identity("postgres|postgres|t|t|t\n"),
+                    versions=invalid,
+                    profile=final,
+                )
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

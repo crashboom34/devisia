@@ -4,14 +4,16 @@ Mis à jour le **13 décembre 2026**. Commencer chaque intervention par [AGENTS.
 
 ## V1.3.7 · Centre de gestion commerciale · 13 décembre 2026
 
+**Optimisation de la V1.3.7 · [PR #36 en brouillon](https://github.com/crashboom34/devisia/pull/36)**. Point de départ `090460d908318db1879771ffbab0f67da643a0ff`, CI 49118933038. La reprise est limitée au calcul groupé des campagnes et aux quatre documents HTML commerciaux. Consulter le [dossier final des mesures](D:/Devisia-v137-optimisation/RESULTATS.md) pour le SHA testé, sa CI, les mesures SQL et CPU et la décision. Les résultats du premier dossier à 63 servent uniquement de référence. Aucun changement de production ni des accès du propriétaire.
+
 **Candidat en qualification, hors production.** La branche `codex/v137-commercial-control-center` part du SHA déployé `f677b9f2b347f7a35dc8b9a17927d86e8348eb53` (PR #34, branche `codex/v13-plans-metres`). Ne pas fusionner dans main. La CI 49092352824 concerne la V1.3.6. Pour le SHA candidat, sa CI, les preuves hébergées, le clone, les réserves et la décision finale, consulter le [dossier de finalisation](D:/Devisia-v137-final/ALL_IN_ONE.md).
 
 Le 13 décembre 2026 à 14 h 52 à Paris, le propriétaire authentifié et seul super-administrateur a été vérifié sur l’entreprise pilote. Les quatre droits Plans, affinage, achats et maquette 3D ont été reconduits **sans expiration** via le RPC V1.3.6. Quatre événements d’audit, aucun autre bénéficiaire, modes et abonnements inchangés. Cette décision remplace toute échéance pilote mentionnée dans les notes historiques. Aucune autre autorisation de modification de production.
 
 - [Catalogue et matrice](docs/product/DEVISIA_V137_CATALOGUE.md) · [Exploitation, PR et repli](docs/operations/DEVISIA_V137_COMMERCIAL.md) · [Dossier local de qualification](D:/Devisia-v137-qualification/ALL_IN_ONE.md).
 - Le centre remplace les contrôles du panneau `/admin/beta`. La page `/pricing` présente les droits de l’entreprise et les avantages. Le serveur conserve le dernier mot sur les permissions, le mode technique, les dates, les dépendances et la réservation IA. Les capacités distantes non qualifiées restent fermées.
-- Les migrations proposées sont **uniquement** `20261213130000` et `20261213131000`, dans cet ordre sur le registre 61 vérifié. Aucun déploiement automatique de tout le dossier SQL. Ne pas utiliser le profil synthétique de test sur une base réelle. La phase financière 2 et `20261212171405` restent exclues.
-- Le registre de qualification est passé de 61 à 63 par le CLI, sans réparation. L’alias historique de duplication reste propre à cet isolat. Le repli sur le frontend V1.3.6 doit conserver la base 63 et la voie de retrait contrôlée décrite dans le guide d’exploitation. La finalisation manuelle revérifie l’appartenance en Edge et en base. Exiger un accord distinct avant toute bascule.
+- Production à 61 versions. Pour une future livraison autorisée, les seules migrations sont `20261213130000`, `20261213131000` et `20261213160000`, dans cet ordre. Profil final `candidate_commercial_v1_3_7_batch` à 64 versions. Aucune réécriture des deux fichiers déjà qualifiés. Exclure la phase financière 2 et ne pas importer le numéro de duplication de l’isolat en production.
+- Qualification à partir de 63 par le seul delta SQL. Pour revenir au frontend V1.3.6 après une future bascule, conserver la base 64 et le canal de retrait audité du guide. La finalisation manuelle revérifie l’appartenance en Edge et en base. Exiger une sauvegarde fraîche avec les octets de chaque objet Storage, sa vérification indépendante et un accord explicite avant mise en production.
 
 ## Bascule V1.3.6 · 13 décembre 2026
 
