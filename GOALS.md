@@ -16,3 +16,13 @@ Objectif du 13 décembre 2026 — qualifier sur l’isolat une évolution de la 
 - **Suite.** Planifier V1.5 à V2.0. Préparer V1.4 sur branche distincte, uniquement avec données et fournisseur synthétiques, sans accès commercial ni sortie distante.
 
 Budget additionnel nul. Garder hors de cette mission toute fusion dans main, écriture de production, transmission de données métier, modification des droits réels, factorisation de la récupération privée, action Stripe, fournisseur IA réel, phase financière 2 et remise en service de llm-proxy.
+
+## Vision V1.4 · Étude intégrée au chantier
+
+Permettre à l’artisan de choisir deux pièces synthétiques validées, de comparer une finition et de retrouver ses variantes privées depuis le dossier chantier. Un changement de droit ou de statut des pièces doit retirer l’accès côté serveur. Les deux centres lisent les compteurs d’exercice en accès réservé. Aucun rendu fournisseur, appel IA ou traitement de plan professionnel. Les [critères et la recette](docs/operations/DEVISIA_V14_VISION.md) complètent ceux de l’atelier.
+
+### Archive du prototype initial · Objectif distinct de la branche V1.4
+
+Permettre à un artisan de comparer des finitions depuis trois pièces fictives, sans compte ni communication extérieure. Livrer un HTML autonome sur `codex/v14-vision`, deux vues cohérentes, la provenance des variantes, un contrôle de plafond local et un aperçu fermé dans chaque centre. Exiger une recette navigateur hors ligne, l’épreuve des refus PostgreSQL, une revue indépendante et la CI du SHA exact. [Périmètre et critères](docs/operations/DEVISIA_V14_VISION.md). Les critères ci-dessous concernent la base V1.3.8.
+
+## Mission de référence

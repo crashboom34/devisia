@@ -30,6 +30,20 @@ class MigrationGuardTests(unittest.TestCase):
         cls.pre_release = load_profile(PROFILES, "pre_release_20261129")
         cls.production = load_profile(PROFILES, "production_p0b_p1")
 
+    def test_vision_profile_is_additive_and_never_accepted_as_workspace(self):
+        fixed = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        study = load_profile(PROFILES, "candidate_vision_v1_4_simulation")
+        self.assertEqual(study.versions, (*fixed.versions, "20261214120000"))
+        self.assertEqual(len(study.versions), 72)
+        self.assertEqual(study.forbidden_versions, fixed.forbidden_versions)
+        self.assertTrue((ROOT / "supabase/migrations/20261214120000_vision_persistence.sql").is_file())
+        for expected, other in ((fixed, study), (study, fixed)):
+            with self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=expected.project, identity=parse_identity("postgres|postgres|t|t|t\n"),
+                    versions=other.versions, profile=expected,
+                )
+
     def test_plans_scan_queue_profile_is_additive_and_keeps_financial_phase_two_forbidden(self):
         baseline = load_profile(PROFILES, "production_v1_2_20261207")
         candidate = load_profile(PROFILES, "candidate_plans_v1_3_6")

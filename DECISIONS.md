@@ -38,3 +38,11 @@ La limite des chantiers et celle des créations IA s’appuient historiquement s
 ## V1.3.8 · Signaux du scanner
 
 La date en base atteste un passage authentifié sur la file. Elle ne prouve ni le verdict d’un document ni la disponibilité instantanée du moteur Windows. Le superviseur local doit signaler la mise à jour avant l’arrêt et attendre un premier passage réussi après le redémarrage. Un profil de qualification peut recourir à un relais transitoire limité à un isolat, une entreprise synthétique et une date butoir. Conserver et comparer le code initial, l’authentification machine et les empreintes avant et après. Ce montage ne qualifie aucun profil de production.
+
+## 14 décembre 2026 · Portée de la simulation intégrée
+
+Le droit Vision, le droit Plans et la liste de pièces fictives sont cumulatifs. Le changement de finitions projette une géométrie locale fixe. L’autorisation de génération distante demeure distincte et fermée. Les prix de référence sont recalculés côté base. Les compteurs de simulation ne modifient aucune offre. L’historique n’est consultable que pour les pièces admissibles et les entreprises autorisées. Seul le super-administrateur peut lire les agrégats des deux centres.
+
+### Archive du prototype initial · 13 décembre 2026 · Simulation V1.4
+
+Les panneaux administratifs partagent un registre descriptif des six opérations et un calcul de référence en micro-USD. Aucune entrée commerciale ou fournisseur n’est activée. La branche ne crée ni route de génération, ni migration. Le HTML autonome utilise trois pièces fictives et une géométrie commune aux dessins. L’aperçu change sans coût. Seul l’enregistrement d’une variante affecte le compteur fictif de l’onglet. La politique de sécurité du fichier interdit les connexions réseau. Le [contrat du prototype](docs/operations/DEVISIA_V14_VISION.md) précise les limites de fidélité et les préalables à l’usage de dossiers réels.

@@ -59,6 +59,7 @@ const ProjectRoomsPhotos = dynamic(() => import('@/components/ProjectRoomsPhotos
 const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/PlansMetresWorkspace'), {
   loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
+const ProjectVision = dynamic(() => import('@/components/vision/ProjectVision'), { ssr: false });
 import type { Project } from '@/lib/supabase';
 import type { PlanAction } from '@/lib/workspace';
 
@@ -598,6 +599,11 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                 <ProjectRoomsPhotos projectId={projectId} />
               </TabsContent>
               {plansEnabled && <TabsContent value="plans">
+                {process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_VISION_SIMULATION_ENABLED === 'true'
+                  && user && project.id === projectId && project.organization_id && (
+                  <ProjectVision key={[user.id, projectId, project.organization_id].join('/')}
+                    projectId={projectId} organizationId={project.organization_id} />
+                )}
                 <PlansMetresWorkspace key={projectId} projectId={projectId} intent={plansIntent} liveCapability={plansCapability ?? undefined} />
               </TabsContent>}
             </Tabs>

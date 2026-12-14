@@ -12,6 +12,16 @@ Sur l’isolat, le lecteur historique et l’inspection du catalogue par le supe
 
 La production demeure à 64 tant qu’aucune bascule distincte n’est autorisée. Garder l’ancienne réservation en attente et les six modèles OpenRouter intacts. Consulter le [dossier IA](docs/ai/DEVISIA_V138_CATALOGUE.md), le [scanner](docs/operations/DEVISIA_V138_SCANNER.md) et la [référence de reprise](docs/operations/DEVISIA_V138_REFERENCE.md). Exiger le reçu externe du SHA final pour conclure sur l’artefact, les captures et les mesures. Un reçu intermédiaire ne suffit pas.
 
+## V1.4 · Dossier chantier sur boucle locale
+
+La [PR #38](https://github.com/crashboom34/devisia/pull/38) suit #37 sur une branche distincte. [Le protocole Vision](docs/operations/DEVISIA_V14_VISION.md) sépare l’ancien fichier autonome et l’intégration au dossier. Le profil local à 72 exige une base jetable, deux PDF synthétiques, des droits serveur et la coupure de tout appel fournisseur. Les deux centres peuvent lire les agrégats de simulation. Aucun service de production ni isolat Cloudflare ne reçoit ce module. Ne jamais intégrer sa migration au lot de livraison de #37.
+
+### Archive du prototype initial · V1.4 · Branche de démonstration isolée
+
+Cette branche `codex/v14-vision` dérive de `a60a02d7f32a6b47039642ce3d242a18ae0f91ef`, candidat V1.3.8 qualifié sur l’isolat. Le [prototype Vision](docs/operations/DEVISIA_V14_VISION.md) est autonome, sur dossier fictif. Exécuter `npm run vision:build` puis ouvrir le fichier indiqué. L’historique vit jusqu’au rechargement. Les panneaux de préparation des deux centres n’accordent aucun accès. La branche ne doit pas remplacer l’isolat de #37. Les essais cloud, décisions de droits, pièces réelles et dépenses sont hors périmètre.
+
+Pour la reprise, lire [PROGRESS.md](PROGRESS.md) et le reçu de CI propre à cette branche. Les contrôles détaillés du Worker et de la file concernent le SHA de base uniquement. Au terme de cette recette, aucune migration n’est à rejouer, le relais d’origine a retrouvé ses trois fichiers et les droits des outils de test sont fermés.
+
 ## V1.3.7 · Centre de gestion commerciale · 13 décembre 2026
 
 **V1.3.7 en production depuis le 13 décembre 2026 à 17 h 31, heure de Paris.** [Devisia](https://devisia.piecolorama.workers.dev) reçoit 100 % du trafic sur le Worker 40620e40-f405-4272-b5e4-f333e7e53789. SHA `085bbd74a85c986c6ee833dc80c4c8614694d46d`, branche `codex/v137-commercial-control-center`, [PR #36 en brouillon](https://github.com/crashboom34/devisia/pull/36), [CI 49123970566 réussie](https://github.com/crashboom34/devisia/actions/runs/49123970566). Aucun achat ni fusion dans main. Les reçus détaillés de bascule restent chez le propriétaire.

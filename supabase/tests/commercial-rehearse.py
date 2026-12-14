@@ -177,6 +177,7 @@ def rehearse_workspace(pg, database, sources):
     pg.run(workspace, path=TESTS / 'workspace-guards.sql')
     pg.run(workspace, path=TESTS / 'workspace-routing.sql')
     pg.run(workspace, path=TESTS / 'workspace-project-limits.sql')
+    pg.run(workspace, path=TESTS / 'vision-closed.sql')
     project_limits = database + '_project_limits'
     pg.clone(project_limits, workspace)
     races = runpy.run_path(str(TESTS / 'commercial-concurrency.py'))
