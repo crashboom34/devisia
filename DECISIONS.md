@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## Windows · Certificat de vérification ClamAV · 14 décembre 2026
+
+L’archive historique de ClamAV contient un certificat utilisé pour les signatures externes. Le manifeste d’un kit incomplet peut être cohérent avec les seuls fichiers qu’il énumère. Contrôler également le fichier obligatoire contre une empreinte indépendante. Un certificat manquant ou différent interdit de proposer l’installation. Ne jamais ignorer une signature pour obtenir un démarrage. Aucun changement de certificat au niveau du système.
+
 ## 14 décembre 2026 · séparer usage IA et activité de chantier
 
 La colonne historique `max_projects_per_month` concerne les générations de devis IA. Aucun plafond supplémentaire de création de chantiers n’a été autorisé. Conserver le verrou transactionnel et le décompte des insertions effectives par auteur sur le mois UTC, toutes ses entreprises réunies. Une correction additive suit le registre immuable de l’isolat à 70. Ne pas exposer l’état intermédiaire pendant une future bascule.

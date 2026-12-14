@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string] $ScratchRoot = [IO.Path]::GetTempPath())
+param(
+    [string] $ScratchRoot = [IO.Path]::GetTempPath(),
+    [switch] $KeepArtifacts
+)
 
 $ErrorActionPreference = 'Stop'
 $helper = Join-Path $PSScriptRoot 'test-fixtures/TestWorkspace.ps1'
@@ -10,6 +13,7 @@ $kit = Join-Path $outer 'kit'
 $fixtures = Join-Path $outer 'fixtures'
 $oldFixtureGate = $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE
 $oldFixturePath = $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE_PATH
+$oldCvdCertsDirectory = $env:CVD_CERTS_DIR
 
 function Write-Fixture([string] $Path, [string] $State, [string] $XmlFile = '', [string] $Code = '') {
     [pscustomobject]@{ state=$State; xmlFile=$XmlFile; code=$Code } | ConvertTo-Json | Set-Content -LiteralPath $Path -Encoding utf8NoBOM
@@ -37,6 +41,7 @@ function Expect-Failure([scriptblock] $Operation, [string] $Pattern) {
 }
 
 try {
+    $env:CVD_CERTS_DIR = $null
     New-Item -ItemType Directory -Path $kit,$fixtures,(Join-Path $kit 'runtime/Qualification'),(Join-Path $kit 'clamav-1.5.5.win.x64') -Force | Out-Null
     foreach ($file in 'Scanner-Documents.ps1','Manage-ScannerAutostart.ps1','TaskScheduler.ps1','worker-portable.py') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $kit
@@ -85,6 +90,104 @@ try {
     Expect-Failure { & $manager -Action Install -Profile Qualification -KitRoot $kit -SchedulerFixture $absent `
         -Authorization 'INSTALL:Devisia-Scanner-Qualification:vibvekzkhadsiabfvhkp' } 'TASK_FIXTURE_MUTATION_REFUSED'
 
+    # Production certificate integrity is checked for verification and install,
+    # while status and a verified uninstall remain available for recovery.
+    # The fixture gate plus -WhatIf guarantee that no real task is read or changed.
+    $productionKit = Join-Path $outer 'production kit with spaces'
+    $productionRuntime = Join-Path $productionKit 'runtime/Production'
+    $productionVendor = Join-Path $productionKit 'clamav-1.5.5.win.x64'
+    $productionCerts = Join-Path $productionVendor 'certs'
+    New-Item -ItemType Directory -Path $productionRuntime,$productionCerts -Force | Out-Null
+    foreach ($file in 'Scanner-Documents.ps1','Manage-ScannerAutostart.ps1','TaskScheduler.ps1','worker-portable.py') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $productionKit
+    }
+    foreach ($file in 'clamd.exe','clamdscan.exe','freshclam.exe') {
+        Set-Content -LiteralPath (Join-Path $productionVendor $file) -Value 'fixture' -Encoding ascii
+    }
+    $productionCertificate = Join-Path $productionCerts 'clamav.crt'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-fixtures/clamav.crt') -Destination $productionCertificate
+    $quotedCerts = '"' + $productionCerts + '"'
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'clamd.conf') -Value @(
+        'TCPAddr 127.0.0.1','TCPSocket 23313',"CVDCertsDirectory $quotedCerts") -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value `
+        "CVDCertsDirectory $quotedCerts" -Encoding ascii
+    $productionToken = Join-Path $productionRuntime 'scanner-token.dpapi'
+    Set-Content -LiteralPath $productionToken -Value 'fixture' -Encoding ascii
+    [pscustomobject]@{
+        projectRef='fwuwzoxanrmsobwfnbxe'; organizationId='22222222-2222-4222-8222-222222222222'
+        tokenFile=$productionToken
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $productionRuntime '.env.scanner.local') -Encoding utf8NoBOM
+    [void](& (Join-Path $productionKit 'Scanner-Documents.ps1') -Action PrepareAutostart -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $productionKit)
+    $productionTaskXml = Join-Path $productionRuntime 'Devisia-Scanner-Production.xml'
+    $productionExactXml = Join-Path $fixtures 'production-exact.xml'
+    Copy-Item -LiteralPath $productionTaskXml -Destination $productionExactXml
+    $productionPresent = Join-Path $fixtures 'production-present.json'
+    Write-Fixture $productionPresent present -XmlFile $productionExactXml
+    Protect-Kit $productionKit
+    Write-Manifest $productionKit
+    $productionManager = Join-Path $productionKit 'Manage-ScannerAutostart.ps1'
+    $verified = & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -WhatIf
+    if (-not $verified.KitVerified) { throw 'Complete Production certificate kit was not verified.' }
+    Expect-Failure { & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent } 'TASK_FIXTURE_PRODUCTION_REQUIRES_WHATIF'
+
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'clamd.conf') -Value @(
+        'TCPAddr 127.0.0.1','TCPSocket 23313','CVDCertsDirectory "D:\Foreign Scanner\certs"') -Encoding ascii
+    Write-Manifest $productionKit
+    Expect-Failure { & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -WhatIf } `
+        'KIT_CERTIFICATE_PATH_REFUSED:runtime/Production/clamd\.conf'
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'clamd.conf') -Value @(
+        'TCPAddr 127.0.0.1','TCPSocket 23313',"CVDCertsDirectory $quotedCerts") -Encoding ascii
+    Write-Manifest $productionKit
+
+    $certificateBytes = [IO.File]::ReadAllBytes($productionCertificate)
+    $tampered = [byte[]]$certificateBytes.Clone()
+    $tampered[100] = $tampered[100] -bxor 1
+    [IO.File]::WriteAllBytes($productionCertificate,$tampered)
+    Expect-Failure { & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -WhatIf } 'KIT_FILE_MISMATCH:clamav-1\.5\.5\.win\.x64/certs/clamav\.crt'
+    Expect-Failure { & $productionManager -Action Install -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -Authorization 'INSTALL:Devisia-Scanner-Production:fwuwzoxanrmsobwfnbxe' -WhatIf } `
+        'KIT_FILE_MISMATCH:clamav-1\.5\.5\.win\.x64/certs/clamav\.crt'
+    $recoveryStatus = & $productionManager -Action Status -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $productionPresent -WhatIf
+    if (-not $recoveryStatus.TaskIdentityVerified) { throw 'Production status was blocked by certificate damage.' }
+    $recoveryUninstall = @(& $productionManager -Action Uninstall -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $productionPresent `
+        -Authorization 'UNINSTALL:Devisia-Scanner-Production:fwuwzoxanrmsobwfnbxe' -WhatIf)
+    if ($recoveryUninstall -notcontains 'autostart_uninstall_skipped_identity_verified') {
+        throw 'Verified Production uninstall was blocked by certificate damage.'
+    }
+    [IO.File]::WriteAllBytes($productionCertificate,$certificateBytes)
+
+    Set-Content -LiteralPath (Join-Path $productionCerts 'unexpected.crt') -Value 'refused' -Encoding ascii
+    Write-Manifest $productionKit
+    Expect-Failure { & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -WhatIf } 'KIT_CERTIFICATE_INVENTORY_REFUSED'
+    Remove-Item -LiteralPath (Join-Path $productionCerts 'unexpected.crt') -Force
+    Write-Manifest $productionKit
+
+    $savedCertificate = Join-Path $outer 'saved-clamav.crt'
+    Move-Item -LiteralPath $productionCertificate -Destination $savedCertificate
+    Write-Manifest $productionKit
+    Expect-Failure { & $productionManager -Action VerifyKit -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $absent -WhatIf } `
+        'KIT_MANIFEST_REQUIRED_MISSING:clamav-1\.5\.5\.win\.x64/certs/clamav\.crt'
+    $missingStatus = & $productionManager -Action Status -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $productionPresent -WhatIf
+    if (-not $missingStatus.TaskIdentityVerified) { throw 'Production status was blocked by a missing certificate.' }
+    $missingUninstall = @(& $productionManager -Action Uninstall -Profile Production -ProductionRelease fwuwzoxanrmsobwfnbxe `
+        -KitRoot $productionKit -SchedulerFixture $productionPresent `
+        -Authorization 'UNINSTALL:Devisia-Scanner-Production:fwuwzoxanrmsobwfnbxe' -WhatIf)
+    if ($missingUninstall -notcontains 'autostart_uninstall_skipped_identity_verified') {
+        throw 'Verified Production uninstall was blocked by a missing certificate.'
+    }
+    Move-Item -LiteralPath $savedCertificate -Destination $productionCertificate
+    Write-Manifest $productionKit
+
     $victim = Join-Path $outer ('devisia-scanner-victim-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $victim | Out-Null
     $sentinel = Join-Path $victim 'retain.txt'; Set-Content -LiteralPath $sentinel -Value retain
@@ -95,5 +198,8 @@ try {
 } finally {
     $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE=$oldFixtureGate
     $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE_PATH=$oldFixturePath
-    Remove-ScannerTestWorkspace -Path $outer -ScratchRoot $ScratchRoot -Prefix $outerPrefix
+    $env:CVD_CERTS_DIR=$oldCvdCertsDirectory
+    if (-not $KeepArtifacts) {
+        Remove-ScannerTestWorkspace -Path $outer -ScratchRoot $ScratchRoot -Prefix $outerPrefix
+    }
 }

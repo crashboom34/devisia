@@ -23,6 +23,10 @@ $productionRef = 'fwuwzoxanrmsobwfnbxe'
 $runtime = Join-Path $destination 'runtime/Production'
 $signatures = Join-Path $runtime 'signatures'
 $vendorName = 'clamav-1.5.5.win.x64'
+$certificateRelative = 'certs/clamav.crt'
+$certificateSha256 = '60200E4B4B1B1B7257BB4550487AEB142034341F3300A8526E77A3134A940E9D'
+$certificateBytes = 1976
+$certificateDirectory = Join-Path $destination "$vendorName/certs"
 
 function Invoke-GitText([string[]] $Arguments) {
     $result = & git -C $repository @Arguments 2>&1
@@ -49,6 +53,26 @@ function Export-GitBlob([string] $RelativePath, [string] $Destination) {
     } finally { $process.Dispose() }
     $copiedBlob = (& git -C $repository hash-object --no-filters -- $Destination).Trim()
     if ($LASTEXITCODE -ne 0 -or $copiedBlob -cne $blob) { throw "GIT_BLOB_COPY_MISMATCH:$RelativePath" }
+}
+
+function Assert-OfficialCertificateDirectory([string] $Directory) {
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) {
+        throw 'CLAMAV_CERTIFICATE_DIRECTORY_MISSING'
+    }
+    $directoryItem = Get-Item -LiteralPath $Directory -Force
+    if ($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'CLAMAV_CERTIFICATE_DIRECTORY_LINK_REFUSED'
+    }
+    $items = @(Get-ChildItem -LiteralPath $Directory -Force)
+    if ($items.Count -ne 1 -or $items[0].Name -cne 'clamav.crt' -or $items[0].PSIsContainer -or
+        ($items[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'CLAMAV_CERTIFICATE_INVENTORY_REFUSED'
+    }
+    if ($items[0].Length -ne $certificateBytes -or
+        (Get-FileHash -LiteralPath $items[0].FullName -Algorithm SHA256).Hash -cne $certificateSha256) {
+        throw 'CLAMAV_CERTIFICATE_PIN_MISMATCH'
+    }
+    return $items[0].FullName
 }
 
 $head = [string](Invoke-GitText @('rev-parse','HEAD') | Select-Object -First 1)
@@ -95,6 +119,7 @@ if (-not $confirmedAcl.AreAccessRulesProtected) { throw 'DESTINATION_ACL_NOT_PRO
 
 foreach ($folder in @(
     (Join-Path $destination $vendorName),
+    $certificateDirectory,
     (Join-Path $destination 'worker-modules'),
     $runtime,
     $signatures,
@@ -124,6 +149,10 @@ if ((Get-FileHash -LiteralPath $copying -Algorithm SHA256).Hash -cne '0C4FD2FA97
     throw 'CLAMAV_LICENSE_MISMATCH'
 }
 Copy-Item -LiteralPath $copying -Destination (Join-Path $destination $vendorName)
+$qualifiedCertificateDirectory = Join-Path $qualified "$vendorName/certs"
+$sourceCertificate = Assert-OfficialCertificateDirectory $qualifiedCertificateDirectory
+Copy-Item -LiteralPath $sourceCertificate -Destination $certificateDirectory
+[void](Assert-OfficialCertificateDirectory $certificateDirectory)
 $signaturePins = [ordered]@{
     'main.cvd'='0B2182D229F46981EC8F535382222F7C9DFDD656B250AD47988B910A8D302365'
     'daily.cld'='0BBF2C2AF92D264D42728AD36BEC40E68289A2413DB99D3E71F33CFC53B8C29C'
@@ -168,6 +197,7 @@ if ($organization -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
 @(
     'Foreground yes'
     "DatabaseDirectory $signatures"
+    "CVDCertsDirectory `"$certificateDirectory`""
     'OfficialDatabaseOnly yes'
     "TemporaryDirectory $runtime"
     'TCPAddr 127.0.0.1'
@@ -195,6 +225,7 @@ if ($organization -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
 ) | Set-Content -LiteralPath (Join-Path $runtime 'clamd.conf') -Encoding ascii
 @(
     "DatabaseDirectory $signatures"
+    "CVDCertsDirectory `"$certificateDirectory`""
     'DatabaseMirror database.clamav.net'
     'ConnectTimeout 20'
     'ReceiveTimeout 90'
