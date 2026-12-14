@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## V1.8 · Réutiliser un ouvrage sans perdre ses hypothèses
+
+À partir du poste EL-01 du chantier témoin, rendre visibles le temps de pose, les fournitures et le prix de vente d’une unité. Permettre à une personne habilitée de copier le modèle, d’en réviser les paramètres pour son entreprise, puis de choisir la version destinée à un brouillon d’étude. Chaque décision est explicite et vérifiable. Les devis antérieurs et le modèle commun restent inchangés.
+
 ## V1.7 · Comparer les pièces fournisseurs d’un chantier · 14 décembre 2026
 
 À partir du poste EL-01 du devis accepté, présenter le coût livré pour 21 appareillages, reconnaître un article incompatible et tracer une facture partielle et un avoir. N’inscrire un prix daté qu’après validation explicite du responsable habilité. Aucun achat, paiement, engagement ou mouvement de stock réel. Étude synthétique sur la seule branche `codex/v17-fournisseurs`.

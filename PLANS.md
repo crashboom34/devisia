@@ -1,5 +1,12 @@
 # Plan de travail
 
+## V1.8 · Bibliothèque d’ouvrages · 14 décembre 2026
+
+1. Partir de la [V1.7 qualifiée](https://github.com/crashboom34/devisia/pull/41) et d’une copie locale neuve du profil à 75 versions. Fermer par défaut la capacité `work_library`, la lecture et les écritures. Démontrer les autorisations avant d’afficher un prix.
+2. Contrôler une nomenclature imbriquée contenant une fourniture commune à deux sous-ensembles. Chiffrer le temps une fois, séparer coût et vente, écarter les cycles et les postes incomplets. Rejouer un contrôle indépendant en centimes.
+3. Distinguer copie, nouvelle version et application. Afficher l’origine, la date de valeur, le changement de coût, le temps et la vente avant confirmation sur le seul brouillon. Une version devenue ancienne reste consultable.
+4. Essayer plusieurs entreprises et projets, la concurrence, le rejeu, la révocation et les refus sur le devis accepté. Vérifier les vues téléphone, ordinateur et la projection client. Publier sur sa propre branche et attendre la qualification complète avant le chantier ERP.
+
 ## V1.7 · Séquence de qualification du 14 décembre 2026
 
 1. Partir de la [PR #40](https://github.com/crashboom34/devisia/pull/40) au SHA `60b3ad89f8c64692dcbe484d6a7cc186458be037` après sa [CI verte](https://github.com/crashboom34/devisia/actions/runs/49365638327). Laisser la qualification distante à 71 et la production à 64 migrations.

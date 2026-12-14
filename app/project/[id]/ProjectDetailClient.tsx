@@ -62,6 +62,7 @@ const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/Pla
 const ProjectVision = dynamic(() => import('@/components/vision/ProjectVision'), { ssr: false });
 const ProjectTce = dynamic(() => import('@/components/tce/ProjectTce'), { ssr: false });
 const ProjectSuppliers = dynamic(() => import('@/components/suppliers/ProjectSuppliers'), { ssr: false });
+const ProjectLibrary = dynamic(() => import('@/components/library/ProjectLibrary'), { ssr: false });
 const ProjectBim = dynamic(() => import('@/components/bim/ProjectBim'), { ssr: false });
 import type { Project } from '@/lib/supabase';
 import type { PlanAction } from '@/lib/workspace';
@@ -512,6 +513,11 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
               process.env.NEXT_PUBLIC_SUPPLIER_STUDY_ENABLED === 'true' &&
               user && project.id === projectId && project.organization_id && <ProjectSuppliers
                 key={['supplier', user.id, projectId, project.organization_id].join('/')}
+                projectId={projectId} organizationId={project.organization_id} />}
+            {activeTab === 'chiffrage' && process.env.NODE_ENV !== 'production' &&
+              process.env.NEXT_PUBLIC_LIBRARY_STUDY_ENABLED === 'true' &&
+              user && project.id === projectId && project.organization_id && <ProjectLibrary
+                key={['library', user.id, projectId, project.organization_id].join('/')}
                 projectId={projectId} organizationId={project.organization_id} />}
             {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">

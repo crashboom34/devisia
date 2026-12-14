@@ -2,6 +2,12 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.8 · Bibliothèque sur `codex/v18-ouvrages`
+
+Base [#41](https://github.com/crashboom34/devisia/pull/41) à `a5d0b766ac5267071dc7d43b88282052ab3dd0d6`, [CI complète](https://github.com/crashboom34/devisia/actions/runs/49374143032). [Plan du lot](PLANS.md) et [preuves](PROGRESS.md). Périmètre de développement local et données artificielles. La production reste en V1.3.7 et le Worker de qualification en V1.3.8. Le [correctif du scanner](https://github.com/crashboom34/devisia/pull/42) suit une branche indépendante de cette étude. Aucun accord complémentaire de livraison, de fusion ou d’installation.
+
+La [recette locale V1.8](docs/operations/DEVISIA_V18_OUVRAGES.md) conserve le devis accepté et enregistre le choix de version uniquement sur un brouillon d’étude privé. La capacité `work_library` est indépendante des données Fournisseurs et TCE. Les essais en base et dans Chromium sont verts. Contrôler le SHA publié et la CI de cette branche avant d’ouvrir le jalon V2.0 séparément. Toute ouverture en dehors du banc synthétique demande une nouvelle qualification et une décision de livraison. La [CI du correctif Windows](https://github.com/crashboom34/devisia/actions/runs/49376361036) a également réussi sur `9fb4e1032ce2cfc242f0f6f51bfa614f43eada22`. Le nouveau kit a chargé ses bases et analysé cinq PDF de test hors production. La tâche réelle reste à autoriser.
+
 ## V1.7 · Étude fournisseurs sur `codex/v17-fournisseurs`
 
 Point de départ qualifié [#40](https://github.com/crashboom34/devisia/pull/40) à `60b3ad89f8c64692dcbe484d6a7cc186458be037`, [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49365638327). La cible locale est une copie synthétique du profil à 74 versions. Suivre la [séquence](PLANS.md) et les [preuves](PROGRESS.md). Aucun document professionnel ni appel externe. Les références antérieures décrivent leurs branches respectives. Production V1.3.7 et qualification V1.3.8 inchangées. Aucun accord supplémentaire de bascule, de fusion ou d’installation.

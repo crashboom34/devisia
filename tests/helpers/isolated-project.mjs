@@ -12,7 +12,7 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_isolate
 assert.match(key, /^sb_publishable_isolated_[a-z_]+_fixture$/);
 
 export async function projectHarness(family) {
-  const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16', SUPPLIER: 'sup17' };
+  const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16', SUPPLIER: 'sup17', LIBRARY: 'lib18' };
   assert(Object.hasOwn(familyPrefix, family));
   const prefix = 'devisia137_' + familyPrefix[family] + '_demo_';
   const bim = family === 'BIM' || family === 'TCE';
@@ -59,6 +59,11 @@ export async function projectHarness(family) {
       p_measurement_mm: 'integer', p_idempotency_key: 'uuid' },
   };
   const studyMethods = {
+    LIBRARY: {
+      get_work_library: { p_project_id: 'uuid' },
+      record_work_library: { p_project_id: 'uuid', p_expected_revision: 'integer', p_fingerprint: 'text',
+        p_action: 'text', p_parameters: 'jsonb', p_version: 'integer', p_draft: 'text', p_request_id: 'uuid' },
+    },
     SUPPLIER: {
       get_supplier_workspace: { p_project_id: 'uuid' },
       approve_supplier_document: { p_project_id: 'uuid', p_expected_revision: 'integer', p_fingerprint: 'text',
@@ -83,6 +88,8 @@ export async function projectHarness(family) {
     assert.deepEqual(Object.keys(args).sort(), Object.keys(methods[name]).sort());
     assert.equal(args.p_project_id, projectId);
     const fields = Object.entries(methods[name]).map(([field, type]) => {
+      // PostgREST binds JSON null as SQL NULL for nullable RPC arguments.
+      if (args[field] === null) return field + ' => null::' + type;
       const raw = type === 'jsonb' ? JSON.stringify(args[field]) : type === 'uuid[]'
         ? '{' + args[field].join(',') + '}' : String(args[field]);
       const hex = Buffer.from(raw).toString('hex');
@@ -92,7 +99,7 @@ export async function projectHarness(family) {
       "';select public." + name + '(' + fields.join(', ') + ');');
   }
   const readers = { VISION: 'get_vision_workspace', BIM: 'get_bim_workspace', TCE: 'get_project_tce_workspace',
-    SUPPLIER: 'get_supplier_workspace' };
+    SUPPLIER: 'get_supplier_workspace', LIBRARY: 'get_work_library' };
   const read = () => invoke(readers[family], { p_project_id: projectId });
   async function mount(browser, width) {
     const context = await browser.newContext({ viewport: { width, height: 980 }, serviceWorkers: 'block', timezoneId: 'Europe/Paris' });
@@ -150,7 +157,8 @@ export async function projectHarness(family) {
           if (denied) return respond({ code: '42501', message: 'Access denied' }, 403);
           const args = req.postDataJSON();
           const data = invoke(method, args);
-          if (method.startsWith('save_') || method === 'approve_supplier_document' || method === 'confirm_bim_control_measurement') {
+          if (method.startsWith('save_') || method === 'record_work_library' ||
+              method === 'approve_supplier_document' || method === 'confirm_bim_control_measurement') {
             writes.push(args.p_operation_key ?? args.p_idempotency_key ?? args.p_request_id);
             if (loseReply) {
               loseReply = false;

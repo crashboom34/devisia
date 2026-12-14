@@ -1,5 +1,11 @@
 # Décisions d’architecture
 
+## V1.8 · Une version de prix et une décision d’emploi
+
+La fiche commune EL-01 est une hypothèse réutilisable de l’étude TCE. Le coût unitaire concerne les quantités consommées en supposant le stock disponible. Le nombre de boîtes à commander relève du chiffrage d’achats. Un même composant peut être présent dans deux sous-ensembles, à raison d’une occurrence par emploi.
+
+Le 14 décembre 2026 sert de date métier fixe à l’exercice. La règle des 180 jours rend visible le prix devenu ancien et bloque son application dans l’exercice. Il s’agit d’un paramètre d’essai, sans effet sur les offres. L’historique de l’entreprise et les applications propres à chaque chantier sont distincts. Seul un brouillon privé d’étude peut recevoir une version. Ni le prix de vente d’un devis accepté ni ses coûts ne sont modifiés.
+
 ## V1.7 · Prix d’achat et coût retenu · 14 décembre 2026
 
 Séparer l’aperçu d’offre, les observations datées approuvées et le coût HT net des factures et avoirs rapprochés. Une réception est un nombre d’unités, jamais une seconde dépense. Un tarif extérieur en saillie ne couvre pas un interrupteur intérieur encastré. Conserver l’origine de chaque champ, le colis, la remise et le transport. Le calcul du montant signé intervient une fois par pièce. L’identité de la pièce et celle de la requête protègent deux risques différents.
