@@ -1,5 +1,13 @@
 # Avancement et preuves
 
+## V1.8 · Ouverture du lot le 14 décembre 2026
+
+La [CI 49374143032](https://github.com/crashboom34/devisia/actions/runs/49374143032) a réussi sous Windows et Linux à la révision `a5d0b766ac5267071dc7d43b88282052ab3dd0d6` de la V1.7. Origine du besoin synthétique vérifiée dans DEV-TCE-001 v1, 21 appareillages à 25 € HT. La fiche de coût de l’étude TCE indique une boîte de 10 à 48 € HT, une cadence de 4 u/h et un coût de 46 €/h. Le lot suivant travaille sur une branche distincte.
+
+La [notice V1.8](docs/operations/DEVISIA_V18_OUVRAGES.md) détaille les oracles. Le profil de test à 76 versions ajoute la migration `20261214160000` de SHA-256 `f563aac6647f9e65b04cdaab3b273e6934eff08559d438d359278ccdbd57df9d`. Les tests PostgreSQL 17 ont porté sur la fermeture initiale, les droits temporaires, la séparation entre organisations et projets, les retraits concurrents, le rejeu, la disparition d’une source et les paramètres incorrects. Les 33 tests du registre, 135 tests TypeScript sur neuf fichiers, le typage du projet et le lint ciblé sont verts. Les premières erreurs de typage sur les facteurs de rendement ont été corrigées. Les contrôles de provenance Unicode sont alignés entre PostgreSQL et TypeScript. Le nombre de visites est borné même pour une petite composition de sous-ensembles très partagés.
+
+Sur 6 500 études, 84 500 comparaisons avec un calcul décimal séparé concordent, dont 1 006 cas de main-d’œuvre au demi-centime. À 1 440 et 390 px, les deux pertes de réponse ont été rejouées. Huit tentatives ont produit trois versions et trois décisions, v2, v3 puis retour à la v2. Le journal de l’autre chantier reste vierge. Le devis accepté v1 conserve son empreinte. Les 15 contrôles de lecture, révocation et refus à chacune des largeurs 320, 820 et 1 280 px ont réussi. Régression Fournisseurs sur une copie de sa base validée. La base du navigateur et celle du dernier passage SQL emploient la même migration et le même jeu de départ. Le CPU Worker de cette étude n’a pas été mesuré.
+
 ## V1.7 · Contrôle local du 14 décembre 2026
 
 - Branche `codex/v17-fournisseurs` depuis [#40](https://github.com/crashboom34/devisia/pull/40). [Périmètre, scénarios, données et repli](docs/operations/DEVISIA_V17_FOURNISSEURS.md). Profil de développement à 75 versions. Migration `cf39aa2f0173470ed3435acb8ca9652bd2c9270213eda28d58cb8c42764d6107` en SHA-256. Aucune migration à distance.
