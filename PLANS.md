@@ -1,5 +1,13 @@
 # Plan de travail
 
+## Séquence du 14 décembre 2026
+
+1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.
+2. Corriger la confusion des quotas par ajout après le jalon à 70. Conserver ce jalon pour la répétition de restauration. Valider les garde-fous sur PostgreSQL 17 puis sur l’isolat.
+3. Qualifier les deux fonctions IA, l’archivage à blanc, l’atelier multi-entreprises et le superviseur non installé. Lier le build au nouveau SHA et refaire les mesures dépendant de ce build.
+4. Préparer le paquet intégral, sa vérification par le propriétaire, le rejeu privé des migrations et une copie indépendante. Tenir à part les accords d’accès et de transfert.
+5. Présenter un dossier de livraison avec choix séparables. Continuer sur #38 avec des documents synthétiques. N’engager les jalons métier suivants qu’après qualification des prérequis, un jalon par branche.
+
 1. Vérifier les deux bases et le Worker. Contrôler les dépendances Git, la sauvegarde, le rapprochement IA et les gardes de déploiement.
 2. Capturer les vues avant changement sur comptes synthétiques. Construire les parcours quotidiens et les deux espaces d’administration sur les composants existants. Préserver les contrôles côté serveur et les URL.
 3. Intégrer le catalogue IA et le scanner sur des périmètres séparés. Répéter les éventuelles migrations additives avant l’isolat. Aucun changement de production.

@@ -89,6 +89,25 @@ class MigrationGuardTests(unittest.TestCase):
         for version in added:
             self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
 
+    def test_workspace_quota_fix_keeps_the_70_checkpoint_and_requires_the_71st_version(self):
+        baseline = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
+        checkpoint = load_profile(PROFILES, "candidate_workspace_v1_3_8")
+        fixed = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        version = "20261214113000"
+        self.assertEqual(len(fixed.versions), 71)
+        self.assertEqual(fixed.versions, (*checkpoint.versions, version))
+        self.assertEqual(fixed.versions[:64], baseline.versions)
+        self.assertEqual(fixed.forbidden_versions, baseline.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        for profile in (baseline, checkpoint, fixed):
+            for other in (baseline, checkpoint, fixed):
+                if profile is not other:
+                    with self.subTest(profile=profile.name, other=other.name), self.assertRaises(MigrationGuardError):
+                        validate_migration_state(
+                            project=profile.project, identity=identity, versions=other.versions, profile=profile,
+                        )
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

@@ -15,7 +15,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import VoiceRecorder from '@/components/VoiceRecorder';
 import { supabase } from '@/lib/supabase';
-import { canCreateProject } from '@/lib/subscription-helper';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 
 export default function NewProjectPage() {
@@ -33,19 +32,10 @@ export default function NewProjectPage() {
     setLoading(true);
     setRefusal(undefined);
     try {
-      const permission = await canCreateProject(user.id);
-      if (!permission.allowed) {
-        setRefusal({ message: permission.message || 'Création indisponible.', upgrade: permission.upgrade_url });
-        return;
-      }
       const { data, error } = await supabase.from('projects').insert({
         organization_id: scope.org,
         user_id: user.id, title: title.trim(), description: description.trim(), status: 'draft',
       }).select('id').single();
-      if (error?.code === '23514' && error.message === 'WORKSPACE_PROJECT_LIMIT_REACHED') {
-        setRefusal({ message: 'La dernière place disponible a déjà été utilisée. La limite de chantiers est atteinte pour cette période.', upgrade: '/pricing/new' });
-        return;
-      }
       if (error) throw error;
       openProject(data.id, undefined, quoteMode ? 'cadrage' : undefined);
     } catch {

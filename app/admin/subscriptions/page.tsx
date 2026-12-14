@@ -307,7 +307,7 @@ export default function AdminSubscriptionsPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="max_projects" className="text-slate-300">Chantiers par mois</Label>
+                        <Label htmlFor="max_projects" className="text-slate-300">Générations IA de devis par mois</Label>
                         <Input
                           id="max_projects"
                           type="number"
@@ -412,7 +412,7 @@ export default function AdminSubscriptionsPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-slate-300 text-sm">
-                        <div>{tier.max_projects_per_month >= 999999 ? 'Illimités' : `${tier.max_projects_per_month} chantiers/mois`}</div>
+                        <div>{tier.max_projects_per_month >= 999999 ? 'Générations IA illimitées' : `${tier.max_projects_per_month} générations IA/mois`}</div>
                         <div className="text-xs text-slate-500">
                           {(tier as any).max_clients >= 999999 ? 'Clients illimités' : `${(tier as any).max_clients ?? '—'} clients max`}
                         </div>

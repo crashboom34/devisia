@@ -15,7 +15,7 @@ const PLANS = [
     name: 'Admin Illimite',
     icon: Shield,
     color: 'bg-purple-600',
-    description: 'Acces complet sans limitation',
+    description: 'Mode administrateur sans simulation d offre',
   },
   {
     id: 'starter',
@@ -23,7 +23,7 @@ const PLANS = [
     name: 'Starter (Simulation)',
     icon: FileText,
     color: 'bg-emerald-600',
-    description: '10 projets/mois',
+    description: '10 generations IA de devis/mois',
   },
   {
     id: 'business',
@@ -31,7 +31,7 @@ const PLANS = [
     name: 'Business (Simulation)',
     icon: Users,
     color: 'bg-sky-600',
-    description: '30 projets/mois',
+    description: '30 generations IA de devis/mois',
   },
   {
     id: 'pro',
@@ -39,7 +39,7 @@ const PLANS = [
     name: 'Pro (Simulation)',
     icon: Crown,
     color: 'bg-amber-600',
-    description: 'Projets illimités',
+    description: 'Generations IA illimitees sous fair use',
   },
 ];
 
@@ -180,11 +180,11 @@ export default function AdminPlanSimulator({ userId }: AdminPlanSimulatorProps) 
             <div className="text-xs text-purple-200">
               {currentMode === 'unlimited' ? (
                 <span>
-                  Vous etes en mode <strong>illimite</strong>. Aucune restriction ne s&apos;applique.
+                  Vous etes en mode <strong>administrateur</strong>, sans simulation d&apos;offre.
                 </span>
               ) : (
                 <span>
-                  Vous simulez le plan <strong>{currentPlan.name}</strong>. Les limitations sont appliquees pour tester l&apos;experience utilisateur.
+                  Vous simulez le plan <strong>{currentPlan.name}</strong>. Ses limites IA sont appliquees pour tester l&apos;experience utilisateur.
                 </span>
               )}
             </div>

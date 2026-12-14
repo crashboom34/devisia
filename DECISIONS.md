@@ -1,5 +1,13 @@
 # Décisions d’architecture
 
+## 14 décembre 2026 · séparer usage IA et activité de chantier
+
+La colonne historique `max_projects_per_month` concerne les générations de devis IA. Aucun plafond supplémentaire de création de chantiers n’a été autorisé. Conserver le verrou transactionnel et le décompte des insertions effectives par auteur sur le mois UTC, toutes ses entreprises réunies. Une correction additive suit le registre immuable de l’isolat à 70. Ne pas exposer l’état intermédiaire pendant une future bascule.
+
+Le gel Vercel doit pouvoir être vérifié indépendamment du contenu de la branche. Aucun changement de la liaison de publication ni aucune fusion n’est autorisé par le contrôle en lecture seule.
+
+La lecture `inspect_catalog` est réservée au super-administrateur et ne nécessite aucune clé fournisseur. Elle renvoie uniquement des agrégats. Les six modèles restent actifs jusqu’à autorisation et vérification du lecteur réellement servi. Une absence d’appel sur la période observée ne permet pas d’exclure des consommateurs externes.
+
 ## 13 décembre 2026 · Base V1.3.7
 
 L’arbre déployé est la référence fonctionnelle. Le candidat descend de #36, elle-même issue de #34 et du main vérifié. Chaque comparaison s’effectue contre la tête qui la précède. Conserver les trois arbres et les deux registres sans réécriture.

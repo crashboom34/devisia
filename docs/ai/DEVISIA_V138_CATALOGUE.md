@@ -102,12 +102,16 @@ Les six recherches cumulées ont compté 11 lignes de listes désactivées, 40 c
 
 Avant toute désactivation effective, répéter sur la cible autorisée et dans une même fenêtre en lecture seule :
 
-1. rechercher les identifiants et libellés dans `plan_ai_policies`, `subscription_tiers`, `subscription_tier_ai_models`, `ai_user_preferences` et les modèles par défaut ;
-2. vérifier les configurations système, les listes autorisées même désactivées et les dépendances hors registre courant ;
+1. rechercher les identifiants et libellés dans `plan_ai_policies`, `subscription_tiers`, `subscription_tier_ai_models`, `ai_user_preferences`, l'ancienne table `user_preferences` et les modèles par défaut ;
+2. vérifier les `api_keys` encore actives, les configurations système, les listes autorisées même désactivées et les dépendances hors registre courant ;
 3. vérifier `ai_usage_events`, `ai_budget_reservations`, les journaux API, devis, régénérations et audits structurés ;
 4. comparer la fonction Edge réellement publiée, ses variables de configuration non secrètes et toute configuration non versionnée ;
 5. confirmer que les trois modèles commerciaux et leurs politiques restent actifs et disponibles ;
 6. produire un état avant intervention avec identifiants, catégorie et état actif dans un dossier de preuve hors Git.
+
+La recette réelle du 14 décembre 2026 sur l'isolat `vibvekzkhadsiabfvhkp` a déjà établi les prérequis suivants : le lecteur refuse sans abonnement, après annulation de l'abonnement et avec un rattachement OpenRouter non admissible ; il répond 200 avec la route commerciale Starter `gpt-6-luna` active. La fonction d'administration refuse l'anonyme en 401 et un utilisateur ordinaire en 403, puis autorise le Super Administrateur QA à exécuter `inspect_catalog` en lecture seule. Ces preuves doivent être rejouées sur la cible autorisée au début de la fenêtre d'archivage ; elles ne valent pas autorisation de production.
+
+L'archivage reste **bloqué** tant que le lecteur à liste blanche n'est pas publié et vérifié en production. L'absence de référence cliente dans le dépôt et l'absence d'appel observé dans sept fenêtres journalières de logs ne prouvent pas l'absence de consommateur externe, dormant ou plus ancien que la rétention consultée. Cette limite doit rester visible dans la décision de mise en production.
 
 Si et seulement si ces contrôles restent conformes et qu’une autorisation distincte est donnée, exécuter une transaction bornée qui place chaque candidat en `is_active = false` et `catalog_category = 'archived'`. Ne toucher ni aux lignes historiques ni aux listes désactivées. Contrôler ensuite le routage commercial, les réservations, les politiques et le journal d’audit avant validation de la transaction.
 

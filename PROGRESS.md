@@ -1,5 +1,15 @@
 # Avancement et preuves
 
+## 14 décembre 2026 · séparation des quotas et centre IA
+
+- Sur PostgreSQL 17 synthétique, les étapes 64 → 70 et 70 → 71 préservent les quatre droits du pilote de test, les offres, les budgets, le routage et les historiques. La création déléguée reste comptée après suppression. Une entreprise étrangère est refusée. Deux créations concurrentes passent sans consommer de génération IA. Les prérequis incluent le câblage et les empreintes des trois déclencheurs. Conserver à part les reçus de la répétition sur données restaurées.
+- Sur les services Edge de l’isolat, le lecteur historique répond Luna pour Starter actif et refuse les cas fermés. L’inspection du catalogue répond 200 au super-administrateur, 403 au pilote et 401 sans session. Les six candidats restent actifs et onze références sont conservées. Aucune conclusion exhaustive sur les consommateurs externes.
+- La sauvegarde intégrale à 64 a été capturée puis déchiffrée avec le facteur du propriétaire. La copie privée autorisée a été retéléchargée et comparée octet par octet. Les preuves et le paquet restent hors dépôt. La restauration en machine isolée et le delta sur cette restauration ont leurs propres reçus.
+
+## 14 décembre 2026 · reprise
+
+Les contrôles en lecture seule retrouvent la production V1.3.7 sur `40620e40-f405-4272-b5e4-f333e7e53789` à 100 % et 64 migrations. L’isolat sert `ce37aa4e-c2e3-4360-88eb-844c5e879760` à 100 % avec 70 migrations. Les CI des têtes initiales [#37](https://github.com/crashboom34/devisia/actions/runs/49163972593) et [#38](https://github.com/crashboom34/devisia/actions/runs/49170891989) sont vertes. Les nouveaux changements requièrent leurs propres reçus. Le contrôle des registres passe 28 tests locaux. [État de Vercel et des intégrations](docs/operations/DEVISIA_V138_REFERENCE.md).
+
 ## 13 décembre 2026 · État initial
 
 - Candidat `codex/v138-atelier` créé sur `085bbd74a85c986c6ee833dc80c4c8614694d46d`. La mise à jour locale de la bascule est reprise dans le handoff. Le checkout initial est préservé.

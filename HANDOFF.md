@@ -1,12 +1,14 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **13 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
 ## V1.3.8 · Candidat sur isolat
 
 Branche `codex/v138-atelier` issue du SHA V1.3.7 réellement servi. La qualification concerne uniquement le Worker et la base dédiés. Reprendre par les [critères](GOALS.md), l’[avancement](PROGRESS.md), le [plan](PLANS.md) et les [décisions](DECISIONS.md). Aucun changement de production, de main, de tarifs ou de droits réels. Garder les fournisseurs IA fermés dans l’isolat.
 
-La [PR #37](https://github.com/crashboom34/devisia/pull/37) cible la branche de #36. Relire le SHA de la tête, la CI, la version du Worker privé et la suite ordonnée des migrations avant chaque reprise. Lire la [procédure de qualification et de repli](docs/operations/DEVISIA_V138_QUALIFICATION.md). Sur l’isolat, le refus à 68 a été corrigé et la migration de routage vérifiée à 69. Le profil cible compte 70 numéros avec la limite de chantiers. Contrôler le registre ordonné et le contenu avant toute action. Ne jamais rejouer une migration présente.
+La [PR #37](https://github.com/crashboom34/devisia/pull/37) cible la branche de #36. Relire la tête, la CI, la version du Worker privé et le registre avant toute reprise. Le [protocole de qualification et de repli](docs/operations/DEVISIA_V138_QUALIFICATION.md) distingue le jalon historique à 70 de la cible à 71. Le [correctif de quota](docs/operations/DEVISIA_V138_QUOTAS.md) conserve le suivi des créations, sans plafond chantier. Ne jamais rejouer une migration présente. Pour une future livraison depuis 64, ne jamais ouvrir l’application entre les versions 70 et 71.
+
+Sur l’isolat, le lecteur historique et l’inspection du catalogue par le super-administrateur ont été exercés sans appel fournisseur. Sur la production, vérifier les versions des deux fonctions et leurs consommateurs avant l’archivage réversible. L’octroi permanent des trois outils au pilote et l’installation du scanner Windows restent des décisions séparées. Exiger une restauration privée de la sauvegarde fraîche à 64 avec les objets Storage, puis le rejeu privé du delta. Le jeu synthétique qualifie le procédé seulement.
 
 La production demeure à 64 tant qu’aucune bascule distincte n’est autorisée. Garder l’ancienne réservation en attente et les six modèles OpenRouter intacts. Consulter le [dossier IA](docs/ai/DEVISIA_V138_CATALOGUE.md), le [scanner](docs/operations/DEVISIA_V138_SCANNER.md) et la [référence de reprise](docs/operations/DEVISIA_V138_REFERENCE.md). Exiger le reçu externe du SHA final pour conclure sur l’artefact, les captures et les mesures. Un reçu intermédiaire ne suffit pas.
 

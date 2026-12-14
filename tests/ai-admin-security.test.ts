@@ -5,6 +5,7 @@ const controlCenter = readFileSync('app/admin/ai/page.tsx', 'utf8');
 const legacyModels = readFileSync('app/admin/models/page.tsx', 'utf8');
 const legacySubscriptions = readFileSync('app/admin/subscriptions/page.tsx', 'utf8');
 const diagnosticFunction = readFileSync('supabase/functions/admin-ai-control/index.ts', 'utf8');
+const catalogInspection = readFileSync('supabase/functions/admin-ai-control/inspect-catalog.ts', 'utf8');
 const catalogMigration = readFileSync('supabase/migrations/20261214080000_ai_model_catalog_categories.sql', 'utf8');
 
 describe('AI administration security boundaries', () => {
@@ -49,6 +50,21 @@ describe('AI administration security boundaries', () => {
     expect(controlCenter).not.toContain('OPENAI_API_KEY');
     expect(diagnosticFunction).not.toMatch(/apiKey\s*:/);
     expect(diagnosticFunction).not.toMatch(/OPENAI_API_KEY[^\n]*return/);
+  });
+
+  it('offers a bounded read-only catalog inspection before any provider branch', () => {
+    expect(diagnosticFunction.indexOf('action === "inspect_catalog"')).toBeGreaterThan(-1);
+    expect(diagnosticFunction.indexOf('action === "inspect_catalog"')).toBeLessThan(
+      diagnosticFunction.indexOf('isProviderConfigured(provider)'),
+    );
+    expect(diagnosticFunction).toContain('inspectCatalog(supabase)');
+    expect(catalogInspection).toContain('.from("ai_system_settings")');
+    expect(catalogInspection).toContain('.from("ai_models")');
+    expect(catalogInspection).toContain('.from("api_keys")');
+    expect(catalogInspection).toContain('.from("ai_budget_reservations")');
+    expect(catalogInspection).not.toContain('OPENAI_API_KEY');
+    expect(catalogInspection).not.toContain('OPENROUTER_API_KEY');
+    expect(catalogInspection).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
   });
 
   it('offers read-only OpenRouter diagnostics without model synchronization', () => {
