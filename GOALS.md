@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## V1.7 · Comparer les pièces fournisseurs d’un chantier · 14 décembre 2026
+
+À partir du poste EL-01 du devis accepté, présenter le coût livré pour 21 appareillages, reconnaître un article incompatible et tracer une facture partielle et un avoir. N’inscrire un prix daté qu’après validation explicite du responsable habilité. Aucun achat, paiement, engagement ou mouvement de stock réel. Étude synthétique sur la seule branche `codex/v17-fournisseurs`.
+
 ## V1.6 · Étude TCE privée
 
 Sur la branche `codex/v16-chiffrage-tce`, rapprocher le relevé BIM et un devis accepté, sans modifier ce dernier. Retrouver 69,12 m² de film, 14,3432 m² de doublage, 80,4232 m² de peinture et 21 points manuels. Les colis s’arrondissent à l’achat. Les heures dépendent de la pose. Accepter le lot après contre-calcul, contrôle des droits et révisions, vérification de l’export historique, parcours mobile, installation propre et CI sur la tête publiée. [Protocole](docs/operations/DEVISIA_V16_TCE.md).

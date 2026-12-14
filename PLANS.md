@@ -1,5 +1,12 @@
 # Plan de travail
 
+## V1.7 · Séquence de qualification du 14 décembre 2026
+
+1. Partir de la [PR #40](https://github.com/crashboom34/devisia/pull/40) au SHA `60b3ad89f8c64692dcbe484d6a7cc186458be037` après sa [CI verte](https://github.com/crashboom34/devisia/actions/runs/49365638327). Laisser la qualification distante à 71 et la production à 64 migrations.
+2. Installer localement la capacité fermée sur le profil à 74 versions. Contrôler les trois offres, un avantage temporaire, deux entreprises dont un membre commun, les révocations concurrentes, les documents et les reprises.
+3. Vérifier les origines sur les PDF synthétiques. Comparer les arrondis par pièce, la couverture et les écarts de référence, puis le rapprochement des entrées et retours. Interdire les doubles imputations et préserver le devis accepté.
+4. Qualifier le dossier sur mobile et ordinateur, y compris interruption, retrait des droits et réouverture. Documenter les sources admissibles et le repli. La bibliothèque V1.8 attend une autre branche et la CI complète de cette PR.
+
 ## 14 décembre 2026 · Chiffrage TCE
 
 1. Repartir du SHA `18cd1955223f7fe8e935df8c8efc5269cc010701` de la [PR #39](https://github.com/crashboom34/devisia/pull/39) et de sa [CI verte](https://github.com/crashboom34/devisia/actions/runs/49356568017). Conserver le modèle BIM de référence à 73 versions et les deux feuilles d’essai.
