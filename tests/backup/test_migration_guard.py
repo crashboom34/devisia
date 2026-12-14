@@ -120,6 +120,25 @@ class MigrationGuardTests(unittest.TestCase):
                     versions=other.versions, profile=expected,
                 )
 
+    def test_erp_site_profile_is_the_additive_77th_version_and_never_accepted_as_library(self):
+        library = load_profile(PROFILES, "candidate_work_library_v1_8")
+        erp = load_profile(PROFILES, "candidate_erp_site_v2_0")
+        version = "20261214170000"
+        self.assertEqual(erp.versions, (*library.versions, version))
+        self.assertEqual(len(erp.versions), 77)
+        self.assertEqual(erp.forbidden_versions, library.forbidden_versions)
+        self.assertEqual(
+            [path.name for path in (ROOT / "supabase" / "migrations").glob(f"{version}_*.sql")],
+            ["20261214170000_erp_site.sql"],
+        )
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        for expected, other in ((library, erp), (erp, library)):
+            with self.subTest(expected=expected.name, other=other.name), self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=expected.project, identity=identity,
+                    versions=other.versions, profile=expected,
+                )
+
     def test_plans_scan_queue_profile_is_additive_and_keeps_financial_phase_two_forbidden(self):
         baseline = load_profile(PROFILES, "production_v1_2_20261207")
         candidate = load_profile(PROFILES, "candidate_plans_v1_3_6")

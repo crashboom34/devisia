@@ -1,5 +1,23 @@
 # Avancement et preuves
 
+## V2.0 · Ouverture du lot le 14 décembre 2026
+
+La [CI 49381974476](https://github.com/crashboom34/devisia/actions/runs/49381974476) de la [V1.8](https://github.com/crashboom34/devisia/pull/43) est verte sur les deux environnements au SHA `107e5de87ae268cbe2ca6400711daffcce8716e6`. Le profil précédent comporte 76 migrations de test. L’étude prend trois lignes du devis accepté, soit 8 397 € HT avant avenant. Deux devis de même numéro dans deux projets de la même entreprise exigent de rattacher le budget et les pièces aux identifiants exacts.
+
+### Résultat de la qualification locale
+
+- [Exécution et repli](docs/operations/DEVISIA_V20_ERP.md). Profil de test `candidate_erp_site_v2_0` à 77 versions. La migration `20261214170000` laisse les deux capacités, la lecture, les écritures et les cinq familles fermées. Empreinte SHA-256 `42e1ad447c11d0749790735b49a4c9ddbdc73aec244cfa4c00768bd7451cb33f`. Le jeu d’essai seul ouvre les modules. Les contrôles de concurrence couvrent entre autres le rôle, la suspension, les sources, le stock et le pointage public dans les deux ordres.
+- 165 tests TypeScript sur onze fichiers et 34 tests de profils réussis. Lint ciblé et typage global sans erreur. Un calcul indépendant à 60 chiffres vérifie 190 113 résultats sur 5 761 études, dont 2 880 sans avenant et 2 880 au nouveau taux de A.
+- [Chromium avec les RPC PostgreSQL 17](tests/erp-project.e2e.mjs), session et transport simulés. Le parcours avec avenant conserve quinze événements après trois réponses perdues. Aucune écriture dans les quatre reprises qui simulent un dossier modifié, une lecture seule ou une révocation à deux instants. Le brouillon ne revient plus à la coupure suivante. Sur trois autres largeurs, 19 contrôles par largeur vérifient le rendu, les incohérences, la consultation et la disparition des détails en cas de révocation.
+- Deux clôtures synthétiques sur copies indépendantes. Avec avenant, 23 mécanismes posés, sept au dépôt, coût de 1 148,98 € HT et simulation explicitement approuvée. Sans avenant, 51 sorties cumulées, 30 retours et neuf unités au dépôt. L’inventaire précédent doit être refait. Pour 21 points, le coût des trois tâches est de 1 054,96 € HT. La clôture ne crée aucune décision Central. Les 55 tables publiques et leurs 396 lignes sont identiques à leur propre état initial dans les deux essais. Le devis accepté et le second dossier sont intacts.
+- La bibliothèque V1.8 reste utilisable avec la nouvelle page. Les contrôles locaux couvrent le développement de 320 à 1 440 px. Les mesures sur Worker et les échanges réels restent hors périmètre. La CI du SHA publié est à vérifier séparément.
+
+### Reprise du premier contrôle de la PR #44
+
+Le [premier passage Linux](https://github.com/crashboom34/devisia/actions/runs/49393718734) s’est arrêté avant le navigateur ERP. Pendant la capture de la révision d’ouvrage à 390 px, la lecture de la position commençait avant la fin du défilement animé. Reproduction locale au même endroit, avec le haut de la région à −308 px puis à 311 px une fois la page revenue en haut. Les six parcours du dossier utilisent désormais un [cadrage instantané contrôlé](tests/helpers/isolated-project.mjs). Les seuils restent à 70 px pour Vision et 55 px pour les autres régions. Les scénarios Bibliothèque et ERP ont réussi localement sur le correctif. L’animation de l’application reste inchangée.
+
+La lecture ERP réutilise le résultat des contrôles dans un seul appel. Chaque requête vérifie à nouveau les permissions. Chaque écriture les vérifie encore après attente. Le retrait individuel des cinq droits du chantier ferme le dossier et interdit le rejeu. Le retrait du sixième conserve l’historique et interdit la simulation Central, y compris au rejeu. Sur PostgreSQL 17 local, 100 paires sur le même état après échauffement, dans les ordres alternés, donnent des réponses JSONB identiques. La médiane passe de 176,307 à 56,976 ms et le p95 de 400,911 à 132,304 ms. Le nouveau lecteur est plus rapide dans 99 paires. Ces mesures excluent le réseau et le Worker. Les deux parcours avec et sans avenant, les contrôles d’accès et les essais concurrents ont été repris sur la migration intégrée.
+
 ## V1.8 · Ouverture du lot le 14 décembre 2026
 
 La [CI 49374143032](https://github.com/crashboom34/devisia/actions/runs/49374143032) a réussi sous Windows et Linux à la révision `a5d0b766ac5267071dc7d43b88282052ab3dd0d6` de la V1.7. Origine du besoin synthétique vérifiée dans DEV-TCE-001 v1, 21 appareillages à 25 € HT. La fiche de coût de l’étude TCE indique une boîte de 10 à 48 € HT, une cadence de 4 u/h et un coût de 46 €/h. Le lot suivant travaille sur une branche distincte.

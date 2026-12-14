@@ -44,6 +44,7 @@ export function usePrivateStudy<S extends StudyIdentity, D>(
       explain('');
       if (!value) expand(false);
     }
+    return value;
   }, [projectId, organizationId, service]);
 
   useEffect(() => {

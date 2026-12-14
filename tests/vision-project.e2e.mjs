@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect as browserExpect } from '@playwright/test';
-import { projectHarness } from './helpers/isolated-project.mjs';
+import { projectClip, projectHarness } from './helpers/isolated-project.mjs';
 
 const expect = browserExpect.configure({ timeout: 35000 });
 const { origin, projectId, sheets, evidence, read, mount } = await projectHarness('VISION');
@@ -25,9 +25,7 @@ async function check(browser, width) {
     const overflow = await studio.evaluate(el => el.scrollWidth - el.clientWidth);
     assert(overflow <= 1, 'Vision déborde de ' + overflow + ' pixels');
     if (evidence) {
-      await page.evaluate(() => window.scrollTo(0, 0));
-      const bounds = await studio.boundingBox();
-      assert(bounds && bounds.y > 70);
+      const bounds = await projectClip(page, studio, 70);
       assert.deepEqual(errors, []);
       await page.screenshot({ path: join(evidence, width + '-' + state + '.png'), fullPage: true,
         clip: bounds, animations: 'disabled', style: 'nextjs-portal { visibility: hidden !important }' });

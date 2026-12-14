@@ -1,5 +1,13 @@
 # Plan de travail
 
+## Étude ERP chantier · Plan de recette indépendant
+
+1. Confirmer le budget v1 des trois lignes, les deux tâches terminées, le taux applicable le jour travaillé et la part de chaque composant. Établir le contrôle de rôle, d’entreprise, des capacités, de la cohérence des pièces, du rejeu et de la révision avant toute écriture.
+2. Sur un seul poste ouvert, contrôler le créneau de l’équipe, l’engin commun, la journée d’un salarié, la saisie mobile hors connexion et la correction motivée. Garder l’opération en mémoire seulement dans l’onglet et demander l’envoi après reconnexion.
+3. Vérifier la commande, la réception, les réservations concurrentes, la sortie, le retour partiel, le comptage et les pièces de coût. Tester un avenant sans altérer la vente d’origine. Conserver les quantités d’entreprise hors du journal privé de l’autre projet.
+4. Refuser toute conclusion économique tant que la justification des coûts ou la clôture manque. Contrôler la contribution directe, les écarts et les heures au moyen d’un second calcul.
+5. Avec une décision de simulation séparée, préparer et rejouer le même message Central BTP en local. Vérifier le refus hors rôle et la reprise sans double événement. Aucun connecteur, fichier client ou service distant. Exercer le repli de chaque sous-module et la non-régression des lots antérieurs.
+
 ## V1.8 · Bibliothèque d’ouvrages · 14 décembre 2026
 
 1. Partir de la [V1.7 qualifiée](https://github.com/crashboom34/devisia/pull/41) et d’une copie locale neuve du profil à 75 versions. Fermer par défaut la capacité `work_library`, la lecture et les écritures. Démontrer les autorisations avant d’afficher un prix.

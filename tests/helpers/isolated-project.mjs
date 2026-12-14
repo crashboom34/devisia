@@ -11,8 +11,21 @@ for (const url of [origin, backend]) assert.match(url, /^http:\/\/127\.0\.0\.1:\
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_isolated_beta_fixture';
 assert.match(key, /^sb_publishable_isolated_[a-z_]+_fixture$/);
 
+// Screenshot clips use document coordinates. Avoid sampling the page mid-scroll
+// when the application's CSS applies smooth scrolling to the root element.
+export async function projectClip(page, region, minimumY) {
+  const offset = await page.evaluate(() => {
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+    return [window.scrollX, window.scrollY];
+  });
+  assert.deepEqual(offset, [0, 0], 'Project page must be at its origin before capture');
+  const bounds = await region.boundingBox();
+  assert(bounds && bounds.y > minimumY, `Project region top ${bounds?.y} must exceed ${minimumY}px`);
+  return bounds;
+}
+
 export async function projectHarness(family) {
-  const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16', SUPPLIER: 'sup17', LIBRARY: 'lib18' };
+  const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16', SUPPLIER: 'sup17', LIBRARY: 'lib18', ERP: 'erp20' };
   assert(Object.hasOwn(familyPrefix, family));
   const prefix = 'devisia137_' + familyPrefix[family] + '_demo_';
   const bim = family === 'BIM' || family === 'TCE';
@@ -59,6 +72,11 @@ export async function projectHarness(family) {
       p_measurement_mm: 'integer', p_idempotency_key: 'uuid' },
   };
   const studyMethods = {
+    ERP: {
+      get_erp_workspace: { p_project_id: 'uuid' },
+      record_erp_event: { p_project_id: 'uuid', p_expected_revision: 'integer', p_fingerprint: 'text',
+        p_action: 'text', p_payload: 'jsonb', p_request_id: 'uuid' },
+    },
     LIBRARY: {
       get_work_library: { p_project_id: 'uuid' },
       record_work_library: { p_project_id: 'uuid', p_expected_revision: 'integer', p_fingerprint: 'text',
@@ -99,7 +117,7 @@ export async function projectHarness(family) {
       "';select public." + name + '(' + fields.join(', ') + ');');
   }
   const readers = { VISION: 'get_vision_workspace', BIM: 'get_bim_workspace', TCE: 'get_project_tce_workspace',
-    SUPPLIER: 'get_supplier_workspace', LIBRARY: 'get_work_library' };
+    SUPPLIER: 'get_supplier_workspace', LIBRARY: 'get_work_library', ERP: 'get_erp_workspace' };
   const read = () => invoke(readers[family], { p_project_id: projectId });
   async function mount(browser, width) {
     const context = await browser.newContext({ viewport: { width, height: 980 }, serviceWorkers: 'block', timezoneId: 'Europe/Paris' });
@@ -145,7 +163,12 @@ export async function projectHarness(family) {
         if (path === '/rest/v1/projects') return respond({ id: projectId, user_id: userId, organization_id: organizationId,
           title: 'Maison des pins', description: 'Étude synthétique en boucle locale', status: 'draft', created_at: new Date().toISOString() });
         if (path === '/rest/v1/organization_members') return respond({ role: 'owner' });
-        if (path === '/rest/v1/rpc/get_organization_entitlements') return respond([{ tier: 'pro', feature_key: 'job_management', enabled: false, limits: null }]);
+        if (path === '/rest/v1/rpc/get_organization_entitlements') {
+          const features = family === 'ERP'
+            ? ['job_management', 'team_management', 'time_tracking', 'purchase_tracking', 'erp_site', 'central_btp_simulation']
+            : ['job_management'];
+          return respond(features.map(feature_key => ({ tier: 'pro', feature_key, enabled: family === 'ERP', limits: null })));
+        }
         if (path === '/rest/v1/rpc/get_ai_client_settings') return respond({ show_model_names: false });
         if (['/rest/v1/rpc/get_project_estimates_for_client', '/rest/v1/rpc/list_project_knowledge',
           '/rest/v1/project_refinements', '/rest/v1/profiles', '/rest/v1/admin_users'].includes(path)) return respond([]);
@@ -157,7 +180,7 @@ export async function projectHarness(family) {
           if (denied) return respond({ code: '42501', message: 'Access denied' }, 403);
           const args = req.postDataJSON();
           const data = invoke(method, args);
-          if (method.startsWith('save_') || method === 'record_work_library' ||
+          if (method.startsWith('save_') || method === 'record_work_library' || method === 'record_erp_event' ||
               method === 'approve_supplier_document' || method === 'confirm_bim_control_measurement') {
             writes.push(args.p_operation_key ?? args.p_idempotency_key ?? args.p_request_id);
             if (loseReply) {
@@ -171,7 +194,8 @@ export async function projectHarness(family) {
       unexpected.push(url.origin === backend ? url.pathname : url.hostname);
       return route.abort();
     });
-    return { context, errors, writes, unexpected, blockedFonts, before, page, deny: () => { denied = true; } };
+    return { context, errors, writes, unexpected, blockedFonts, before, page, deny: () => { denied = true; },
+      loseNextReply: () => { loseReply = true; } };
   }
   return { origin, projectId, sheets, evidence, read, mount };
 }
