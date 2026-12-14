@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## Correctif du kit Windows V1.3.8 · 14 décembre 2026
+
+Rendre le kit autonome pour le contrôle des signatures détachées ClamAV. Une vérification réussie doit couvrir le certificat éditeur et le chargement effectif des bases. Préserver la séparation entre la préparation du kit, l’installation utilisateur et le branchement du consommateur.
+
 ## Suite du 14 décembre 2026
 
 Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.

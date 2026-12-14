@@ -1,5 +1,11 @@
 # Avancement et preuves
 
+## Windows · Défaut du premier assemblage · 14 décembre 2026
+
+Sur la révision applicative [#37](https://github.com/crashboom34/devisia/pull/37) à `987aebd8262ec4f0ba92b6eebf83b40e33be9c62`, le manifeste et les vérifications statiques acceptaient le paquet portable sans le dossier `certs`. Le moteur 1.5.5 a refusé le chargement des bases, sans lire les cinq PDF synthétiques. Le certificat de 1 976 octets du répertoire de qualification est identique à celui de la distribution épinglée. En spécifiant ce répertoire au même moteur, une analyse autonome hors ligne a chargé 3 628 212 signatures et lu les cinq documents. Ce diagnostic ne qualifie pas encore un nouveau paquet.
+
+Les trois suites PowerShell corrigées ont réussi hors production, dont 15 scénarios du cycle de vie en boucle locale. Elles couvrent notamment l’absence ou l’altération de l’autorité, les fichiers ajoutés, un répertoire étranger, le refus d’installation et la récupération des actions de diagnostic. Une seconde lecture du correctif n’a identifié aucun défaut bloquant. Contrôler ensuite le moteur du kit construit sur la révision publiée.
+
 ## 14 décembre 2026 · séparation des quotas et centre IA
 
 - Sur PostgreSQL 17 synthétique, les étapes 64 → 70 et 70 → 71 préservent les quatre droits du pilote de test, les offres, les budgets, le routage et les historiques. La création déléguée reste comptée après suppression. Une entreprise étrangère est refusée. Deux créations concurrentes passent sans consommer de génération IA. Les prérequis incluent le câblage et les empreintes des trois déclencheurs. Conserver à part les reçus de la répétition sur données restaurées.

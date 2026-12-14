@@ -21,6 +21,10 @@ $vendor = Join-Path $KitRoot 'clamav-1.5.5.win.x64'
 $engine = Join-Path $vendor 'clamd.exe'
 $client = Join-Path $vendor 'clamdscan.exe'
 $fresh = Join-Path $vendor 'freshclam.exe'
+$certificateDirectory = Join-Path $vendor 'certs'
+$certificate = Join-Path $certificateDirectory 'clamav.crt'
+$certificateSha256 = '60200E4B4B1B1B7257BB4550487AEB142034341F3300A8526E77A3134A940E9D'
+$certificateBytes = 1976
 $adapter = Join-Path $KitRoot 'worker-portable.py'
 $config = Join-Path $runtime 'clamd.conf'
 $updateConfig = Join-Path $runtime 'freshclam.conf'
@@ -184,6 +188,48 @@ function Assert-LoopbackConfiguration {
     }
 }
 
+function Assert-ProductionCertificate {
+    if ($Profile -ne 'Production') { return }
+    if (-not (Test-Path -LiteralPath $certificateDirectory -PathType Container)) {
+        throw 'PRODUCTION_CERTIFICATE_DIRECTORY_MISSING'
+    }
+    $directoryItem = Get-Item -LiteralPath $certificateDirectory -Force
+    if ($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'PRODUCTION_CERTIFICATE_DIRECTORY_LINK_REFUSED'
+    }
+    $items = @(Get-ChildItem -LiteralPath $certificateDirectory -Force)
+    if ($items.Count -ne 1 -or $items[0].Name -cne 'clamav.crt' -or $items[0].PSIsContainer -or
+        ($items[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'PRODUCTION_CERTIFICATE_INVENTORY_REFUSED'
+    }
+    if ($items[0].Length -ne $certificateBytes -or
+        (Get-FileHash -LiteralPath $certificate -Algorithm SHA256).Hash -cne $certificateSha256) {
+        throw 'PRODUCTION_CERTIFICATE_PIN_MISMATCH'
+    }
+    foreach ($configuration in $config,$updateConfig) {
+        $directives = @(Get-Content -LiteralPath $configuration | ForEach-Object {
+            ($_ -replace '#.*$','').Trim()
+        } | Where-Object { $_ -match '^CVDCertsDirectory\s+' })
+        if ($directives.Count -ne 1) { throw "PRODUCTION_CERTIFICATE_DIRECTIVE_REFUSED:$([IO.Path]::GetFileName($configuration))" }
+        $configured = ($directives[0] -replace '^CVDCertsDirectory\s+','').Trim()
+        if ($configured.Length -ge 2 -and $configured[0] -eq '"' -and $configured[$configured.Length - 1] -eq '"') {
+            $configured = $configured.Substring(1, $configured.Length - 2)
+        }
+        try { $configured = [IO.Path]::GetFullPath($configured) }
+        catch { throw "PRODUCTION_CERTIFICATE_PATH_REFUSED:$([IO.Path]::GetFileName($configuration))" }
+        if ($configured -cne $certificateDirectory) {
+            throw "PRODUCTION_CERTIFICATE_PATH_REFUSED:$([IO.Path]::GetFileName($configuration))"
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:CVD_CERTS_DIR)) {
+        try { $environmentDirectory = [IO.Path]::GetFullPath($env:CVD_CERTS_DIR) }
+        catch { throw 'PRODUCTION_CERTIFICATE_ENVIRONMENT_REFUSED' }
+        if ($environmentDirectory -cne $certificateDirectory) {
+            throw 'PRODUCTION_CERTIFICATE_ENVIRONMENT_REFUSED'
+        }
+    }
+}
+
 function Assert-Dependencies {
     foreach ($file in $engine,$client,$fresh,$adapter,$config,$updateConfig) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
@@ -197,6 +243,7 @@ function Assert-Dependencies {
         throw 'Identifiant entreprise absent ou invalide.'
     }
     Assert-LoopbackConfiguration
+    Assert-ProductionCertificate
 }
 
 function Get-Python {
@@ -216,6 +263,9 @@ function Get-ReadyClam {
 }
 
 function Update-Signatures {
+    # A supervisor can live for days. Revalidate immediately before every
+    # FreshClam launch so maintenance cannot use a replaced certificate tree.
+    Assert-Dependencies
     if ((Get-OwnedProcess 'worker' (Get-Python)) -or (Get-OwnedProcess 'clamd' $engine)) {
         throw 'Le scanner doit être arrêté avant FreshClam.'
     }
@@ -236,6 +286,9 @@ function Update-Signatures {
 }
 
 function Start-Clam {
+    # Revalidate on every recovery/restart, not only when the supervisor first
+    # acquires its mutex.
+    Assert-Dependencies
     $owned = Get-OwnedProcess 'clamd' $engine
     if (-not $owned) {
         if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
@@ -575,6 +628,7 @@ switch ($Action) {
     }
     'PrepareAutostart' {
         if (-not $releaseAllowed) { throw 'La référence exacte de production est requise dans la préparation.' }
+        if ($Profile -eq 'Production') { Assert-Dependencies }
         $pwsh = (Get-Process -Id $PID).Path
         $script = [Security.SecurityElement]::Escape($PSCommandPath)
         $command = [Security.SecurityElement]::Escape($pwsh)
@@ -677,11 +731,11 @@ switch ($Action) {
         }
     }
     'Update' {
+        Assert-Dependencies
         if (Get-Supervisor) {
             Set-Content -LiteralPath $updateRequest -Value update -Encoding ascii
             Write-Output 'update_requested'
         } else {
-            Assert-Dependencies
             Update-Signatures
             Write-Output 'signatures_updated'
         }

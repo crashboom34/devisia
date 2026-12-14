@@ -1,5 +1,12 @@
 # Plan de travail
 
+## Windows · Complément du 14 décembre 2026
+
+1. Conserver le kit incomplet comme preuve non installable. Vérifier le certificat de la distribution historique par rapport à l’archive approuvée.
+2. Contrôler la copie, le manifeste, les deux configurations et les refus sur les variantes de test. Utiliser uniquement des pièces synthétiques hors réseau.
+3. Construire depuis une révision propre distincte de la PR applicative. Comparer les contrôles du kit et une analyse autonome avec le moteur embarqué. Aucun profil permanent, aucun appel en production et aucun secret copié.
+4. Après CI complète et accord distinct seulement, tester le démarrage de session, les mises à jour, les alertes et le signal dans l’administration.
+
 ## Séquence du 14 décembre 2026
 
 1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.

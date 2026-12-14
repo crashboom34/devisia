@@ -2,6 +2,12 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.3.8 · Correctif Windows sur `codex/v138-scanner-certificats`
+
+Base d’application [#37](https://github.com/crashboom34/devisia/pull/37), [CI 49335517182](https://github.com/crashboom34/devisia/actions/runs/49335517182). Le constructeur d’origine omet le certificat de vérification de ClamAV. Ne pas installer ce premier kit. Voir [le diagnostic](PROGRESS.md), [le plan](PLANS.md) et [le protocole](docs/operations/DEVISIA_V138_SCANNER.md). Ce correctif reste indépendant du Worker, des migrations et des droits commerciaux. L’installation automatique et la connexion de production restent soumises à une décision séparée.
+
+Les suites du lanceur, du démarrage de session simulé et du cycle de vie sur boucle locale sont vertes. Ne lancer aucune installation sans le contrôle indépendant du moteur, du paquet immuable et l’accord correspondant. Conserver la possibilité de consulter l’état, arrêter et désinstaller un kit dégradé.
+
 ## V1.3.8 · Candidat sur isolat
 
 Branche `codex/v138-atelier` issue du SHA V1.3.7 réellement servi. La qualification concerne uniquement le Worker et la base dédiés. Reprendre par les [critères](GOALS.md), l’[avancement](PROGRESS.md), le [plan](PLANS.md) et les [décisions](DECISIONS.md). Aucun changement de production, de main, de tarifs ou de droits réels. Garder les fournisseurs IA fermés dans l’isolat.

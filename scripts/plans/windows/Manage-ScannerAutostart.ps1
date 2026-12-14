@@ -20,6 +20,9 @@ $taskFile = Join-Path $KitRoot "runtime/$Profile/$taskName.xml"
 $scheduler = Join-Path $env:SystemRoot 'System32\schtasks.exe'
 $installAuthorization = "INSTALL:${taskName}:$reference"
 $uninstallAuthorization = "UNINSTALL:${taskName}:$reference"
+$certificateRelative = 'clamav-1.5.5.win.x64/certs/clamav.crt'
+$certificateSha256 = '60200e4b4b1b1b7257bb4550487aeb142034341f3300a8526e77a3134a940e9d'
+$certificateBytes = 1976
 
 foreach ($dependency in $scanner,$taskLibrary) {
     if (-not (Test-Path -LiteralPath $dependency -PathType Leaf)) { throw "KIT_DEPENDENCY_MISSING:$([IO.Path]::GetFileName($dependency))" }
@@ -27,7 +30,8 @@ foreach ($dependency in $scanner,$taskLibrary) {
 . $taskLibrary
 if ($Profile -eq 'Production' -and $ProductionRelease -cne $reference) { throw 'La référence exacte de production est requise.' }
 if ($SchedulerFixture) {
-    if ($Profile -ne 'Qualification' -or $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE -cne 'offline-test-v1') { throw 'TASK_FIXTURE_REFUSED' }
+    if ($env:DEVISIA_SCANNER_SCHEDULER_FIXTURE -cne 'offline-test-v1') { throw 'TASK_FIXTURE_REFUSED' }
+    if ($Profile -eq 'Production' -and -not $WhatIfPreference) { throw 'TASK_FIXTURE_PRODUCTION_REQUIRES_WHATIF' }
     if ($Action -in 'Install','Uninstall' -and -not $WhatIfPreference) { throw 'TASK_FIXTURE_MUTATION_REFUSED' }
 }
 
@@ -115,7 +119,28 @@ function Assert-KitAcl {
     }
 }
 
-function Assert-KitIntegrity([ValidateSet('Critical','Full')] [string] $Scope) {
+function Assert-ProductionCertificateConfiguration {
+    if ($Profile -ne 'Production') { return }
+    $expectedDirectory = Join-Path $KitRoot 'clamav-1.5.5.win.x64/certs'
+    foreach ($relative in 'runtime/Production/clamd.conf','runtime/Production/freshclam.conf') {
+        $configuration = Join-Path $KitRoot $relative
+        $directives = @(Get-Content -LiteralPath $configuration | ForEach-Object {
+            ($_ -replace '#.*$','').Trim()
+        } | Where-Object { $_ -match '^CVDCertsDirectory\s+' })
+        if ($directives.Count -ne 1) {
+            throw "KIT_CERTIFICATE_DIRECTIVE_REFUSED:$relative"
+        }
+        $configured = ($directives[0] -replace '^CVDCertsDirectory\s+','').Trim()
+        if ($configured.Length -ge 2 -and $configured[0] -eq '"' -and $configured[$configured.Length - 1] -eq '"') {
+            $configured = $configured.Substring(1, $configured.Length - 2)
+        }
+        try { $configured = [IO.Path]::GetFullPath($configured) }
+        catch { throw "KIT_CERTIFICATE_PATH_REFUSED:$relative" }
+        if ($configured -cne $expectedDirectory) { throw "KIT_CERTIFICATE_PATH_REFUSED:$relative" }
+    }
+}
+
+function Assert-KitIntegrity([ValidateSet('Recovery','Full')] [string] $Scope) {
     if (-not (Test-Path -LiteralPath $manifestFile -PathType Leaf)) { throw 'KIT_MANIFEST_MISSING' }
     $manifest = Get-Content -Raw -LiteralPath $manifestFile | ConvertFrom-Json
     if ($manifest.schema -ne 2 -or $manifest.sourceTreeDirty -ne $false -or [string]$manifest.approvedSourceSha -notmatch '^[0-9a-f]{40}$') {
@@ -128,16 +153,45 @@ function Assert-KitIntegrity([ValidateSet('Critical','Full')] [string] $Scope) {
         if ($paths.ContainsKey($relative)) { throw 'KIT_MANIFEST_DUPLICATE' }
         $paths[$relative] = $entry
     }
-    $required = @('Scanner-Documents.ps1','Manage-ScannerAutostart.ps1','TaskScheduler.ps1',"runtime/$Profile/$taskName.xml")
-    $selected = if ($Scope -eq 'Full') { $entries } else { @($required | ForEach-Object { if (-not $paths.ContainsKey($_)) { throw "KIT_MANIFEST_REQUIRED_MISSING:$_" }; $paths[$_] }) }
+    $recoveryRequired = @('Scanner-Documents.ps1','Manage-ScannerAutostart.ps1','TaskScheduler.ps1',"runtime/$Profile/$taskName.xml")
+    $fullRequired = @($recoveryRequired)
+    if ($Profile -eq 'Production') {
+        $fullRequired += @($certificateRelative,'runtime/Production/clamd.conf','runtime/Production/freshclam.conf')
+    }
+    $required = if ($Scope -eq 'Full') { $fullRequired } else { $recoveryRequired }
+    foreach ($relative in $required) {
+        if (-not $paths.ContainsKey($relative)) { throw "KIT_MANIFEST_REQUIRED_MISSING:$relative" }
+    }
+    if ($Profile -eq 'Production' -and $Scope -eq 'Full') {
+        $certificateEntry = $paths[$certificateRelative]
+        if ([long]$certificateEntry.bytes -ne $certificateBytes -or
+            [string]$certificateEntry.sha256 -cne $certificateSha256) {
+            throw 'KIT_CERTIFICATE_MANIFEST_REFUSED'
+        }
+        $certificateDirectory = Join-Path $KitRoot 'clamav-1.5.5.win.x64/certs'
+        if (-not (Test-Path -LiteralPath $certificateDirectory -PathType Container)) {
+            throw 'KIT_CERTIFICATE_DIRECTORY_MISSING'
+        }
+        $directoryItem = Get-Item -LiteralPath $certificateDirectory -Force
+        $certificateItems = @(Get-ChildItem -LiteralPath $certificateDirectory -Force)
+        if (($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $certificateItems.Count -ne 1 -or $certificateItems[0].Name -cne 'clamav.crt' -or
+            $certificateItems[0].PSIsContainer -or
+            ($certificateItems[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'KIT_CERTIFICATE_INVENTORY_REFUSED'
+        }
+    }
+    $selected = if ($Scope -eq 'Full') { $entries } else { @($required | ForEach-Object { $paths[$_] }) }
     foreach ($entry in $selected) {
         $file = [IO.Path]::GetFullPath((Join-Path $KitRoot ([string]$entry.path)))
         if (-not $file.StartsWith($KitRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or
             -not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "KIT_FILE_MISSING:$($entry.path)" }
         $item = Get-Item -LiteralPath $file
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "KIT_FILE_LINK_REFUSED:$($entry.path)" }
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($item.Length -ne [long]$entry.bytes -or $hash -cne [string]$entry.sha256) { throw "KIT_FILE_MISMATCH:$($entry.path)" }
     }
+    if ($Scope -eq 'Full') { Assert-ProductionCertificateConfiguration }
     if ($Scope -eq 'Full') {
         $actual = @(Get-ChildItem -LiteralPath $KitRoot -File -Recurse -Force | Where-Object Name -ne 'manifest.json' |
             ForEach-Object { $_.FullName.Substring($KitRoot.Length + 1).Replace('\','/') })
@@ -160,7 +214,7 @@ if ($Action -eq 'VerifyKit') {
     return
 }
 if ($Action -eq 'Status') {
-    [void](Assert-KitIntegrity Critical); $state = Get-TaskState; $identityVerified = $false
+    [void](Assert-KitIntegrity Recovery); $state = Get-TaskState; $identityVerified = $false
     if ($state.State -eq 'present') { [void](Assert-TaskIdentity $state); $identityVerified = $true }
     $scannerStatus = if ($SchedulerFixture) { @('offline_fixture_no_scanner_query') } else { Invoke-Scanner 'Status' }
     [pscustomobject]@{ Profile=$Profile; ProjectRef=$reference; TaskName=$taskName; Installed=($state.State -eq 'present'); TaskState=$state.State;
@@ -183,7 +237,7 @@ if ($Action -eq 'Install') {
 if ($Authorization -cne $uninstallAuthorization) { throw "Autorisation explicite absente. Valeur attendue : $uninstallAuthorization" }
 $state = Get-TaskState
 if ($state.State -eq 'absent') { Write-Output 'autostart_certainly_absent'; Write-Output 'runtime_and_evidence_retained'; return }
-[void](Assert-KitIntegrity Critical); [void](Assert-TaskIdentity $state)
+[void](Assert-KitIntegrity Recovery); [void](Assert-TaskIdentity $state)
 if (-not $PSCmdlet.ShouldProcess($taskName, 'Arrêter le scanner puis supprimer la tâche vérifiée')) { Write-Output 'autostart_uninstall_skipped_identity_verified'; return }
 [void](Assert-TaskIdentity (Get-TaskState))
 [void](Invoke-Scanner 'Stop')

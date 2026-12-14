@@ -1,5 +1,15 @@
 # Devisia V1.3.8 — scanner Windows supervisé
 
+## Correctif indispensable au kit portable du 14 décembre 2026
+
+Ne pas installer le premier paquet produit depuis la branche applicative. Une analyse effective y a échoué avant lecture des PDF. Les [notes officielles ClamAV](https://github.com/Cisco-Talos/clamav/blob/main/NEWS.md?plain=1) et le [modèle de configuration Windows](https://github.com/Cisco-Talos/clamav/blob/main/win32/conf_examples/clamd.conf.sample) expliquent le rôle du répertoire des autorités de vérification des signatures détachées.
+
+L’autorité attendue pour cette distribution est le fichier `clamav-1.5.5.win.x64/certs/clamav.crt` de 1 976 octets, SHA-256 `60200e4b4b1b1b7257bb4550487aeb142034341f3300a8526e77a3134a940e9d`. L’archive éditeur épinglée est `90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4`. Conserver cette autorité uniquement dans le répertoire du kit. Ne pas la verser dans le magasin Windows. Ne jamais contourner la vérification des bases.
+
+Le témoin des tests Windows dans `scripts/plans/windows/test-fixtures/clamav.crt` reproduit le certificat public fourni par [Cisco Talos dans ClamAV 1.5.5](https://github.com/Cisco-Talos/clamav/releases/tag/clamav-1.5.5). Il n’est jamais utilisé comme autorité de secours. La règle Git binaire préserve les octets de l’archive y compris sous Windows. La construction prélève le certificat dans la distribution qualifiée et conserve sa licence avec les exécutables.
+
+Après construction, comparer le manifeste complet au relevé externe. Avant toute inscription d’une tâche, vérifier le chargement des signatures avec l’exécutable autonome `clamscan.exe` du kit et son option `--database` pointant sur le dossier des bases du même paquet. Utiliser des PDF synthétiques aux empreintes connues sans transmettre leurs octets. Laisser le moteur résoudre sa propre autorité, sans variable de substitution. Contrôler le code de sortie, le nombre de signatures, le nombre exact de fichiers effectivement lus et chaque verdict. Zéro fichier analysé constitue un échec même avec zéro détection. La recette du service connecté et le démarrage de session restent deux preuves distinctes.
+
 ## Résultat préparé
 
 Le lanceur Windows reste gratuit, portable et sortant uniquement. Il supervise le moteur ClamAV et le consommateur, empêche deux superviseurs du même profil, reprend la file après interruption, actualise les signatures chaque jour UTC et arrête le consommateur avant FreshClam. Un arrêt normal laisse le document actif se terminer avant d’envoyer `SHUTDOWN` à ClamAV.
@@ -76,7 +86,7 @@ Contrôler dans l’XML : `InteractiveToken`, `LeastPrivilege`, `IgnoreNew`, le 
 
 ## Kit définitif privé préparé sur D
 
-Le générateur refuse tout arbre Git sale, tout SHA différent de `HEAD`, une destination non vide, un lien de répertoire, un coffre absent, une identité d’entreprise invalide, une tâche existante, une erreur de lecture du Planificateur, un service Devisia ou un port `23313` déjà occupé. Il protège la destination pour l’opérateur, `SYSTEM` et les administrateurs locaux. Les scripts et modules sont exportés octet pour octet depuis les blobs du SHA approuvé, sans conversion CRLF du checkout. Les 32 binaires ClamAV, la licence et les six fichiers de signatures sont limités à des empreintes épinglées ; aucun autre binaire du dossier source n’est copié. Le jeton n’est jamais copié : le profil pointe vers le coffre DPAPI de production déjà existant.
+Le générateur refuse tout arbre Git sale, tout SHA différent de `HEAD`, une destination non vide, un lien de répertoire, un coffre absent, une identité d’entreprise invalide, une tâche existante, une erreur de lecture du Planificateur, un service Devisia ou un port `23313` déjà occupé. Il protège la destination pour l’opérateur, `SYSTEM` et les administrateurs locaux. Les scripts et modules sont exportés octet pour octet depuis les blobs du SHA approuvé, sans conversion CRLF du checkout. Le constructeur vérifie les empreintes des 32 binaires ClamAV, du certificat, de la licence et des six fichiers de signatures. Il ne copie aucun autre binaire du dossier source. Le profil référence le coffre DPAPI de production existant. Le jeton reste dans ce coffre.
 
 Partir du SHA revu et d’un dépôt propre. Utiliser un nouveau chemin dans le répertoire privé de préparation. Le constructeur refuse une destination existante. Conserver les kits et preuves antérieurs. Les variables de chemin ci-dessous sont définies uniquement sur le poste opérateur.
 

@@ -11,9 +11,16 @@ $parseErrors = $null
 $null = [Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw "PowerShell parse failed: $($parseErrors[0].Message)" }
 
+function Expect-Failure([scriptblock] $Operation, [string] $Pattern) {
+    try { & $Operation; throw "Expected failure: $Pattern" }
+    catch { if ($_.Exception.Message -notmatch $Pattern) { throw } }
+}
+
 $scratch = [IO.Path]::GetFullPath($ScratchRoot)
 $testRoot = New-ScannerTestWorkspace -ScratchRoot $scratch -Prefix 'devisia-scanner-test-'
+$oldCvdCertsDirectory = $env:CVD_CERTS_DIR
 try {
+    $env:CVD_CERTS_DIR = $null
     $plan = & $script -Action Plan -Profile Qualification -KitRoot $testRoot
     if ($plan.ProjectRef -ne 'vibvekzkhadsiabfvhkp' -or -not $plan.InstallsNothing) {
         throw 'Plan did not stay offline and non-installing.'
@@ -104,7 +111,8 @@ try {
     # supervisor must keep running instead of treating recovery as a failure.
     $runtime = Join-Path $testRoot 'runtime/Qualification'
     $vendor = Join-Path $testRoot 'clamav-1.5.5.win.x64'
-    New-Item -ItemType Directory -Path $vendor -Force | Out-Null
+    $certificateDirectory = Join-Path $vendor 'certs'
+    New-Item -ItemType Directory -Path $vendor,$certificateDirectory -Force | Out-Null
     foreach ($name in 'clamd.exe','clamdscan.exe','freshclam.exe') {
         Set-Content -LiteralPath (Join-Path $vendor $name) -Value '' -Encoding ascii
     }
@@ -116,11 +124,16 @@ try {
 
     $productionRuntime = Join-Path $testRoot 'runtime/Production'
     New-Item -ItemType Directory -Path $productionRuntime -Force | Out-Null
+    $certificate = Join-Path $certificateDirectory 'clamav.crt'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-fixtures/clamav.crt') -Destination $certificate
+    $quotedCertificateDirectory = '"' + $certificateDirectory + '"'
     Set-Content -LiteralPath (Join-Path $productionRuntime 'clamd.conf') -Value @(
         'TCPSocket 23313'
         'TCPAddr 127.0.0.1'
+        "CVDCertsDirectory $quotedCertificateDirectory"
     ) -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value '' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value `
+        "CVDCertsDirectory $quotedCertificateDirectory" -Encoding ascii
     $productionToken = Join-Path $productionRuntime 'scanner-token.dpapi'
     ConvertTo-SecureString ('P' * 43) -AsPlainText -Force |
         Export-Clixml -LiteralPath $productionToken
@@ -135,6 +148,55 @@ try {
         $preflight.Loopback -ne '127.0.0.1:23313') {
         throw 'Production preflight was not offline and loopback-only.'
     }
+    $env:CVD_CERTS_DIR = 'D:\Foreign Scanner\certs'
+    Expect-Failure { & $script -Action Preflight -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot } `
+        'PRODUCTION_CERTIFICATE_ENVIRONMENT_REFUSED'
+    $env:CVD_CERTS_DIR = $null
+    $originalCertificate = [IO.File]::ReadAllBytes($certificate)
+    $modifiedCertificate = [byte[]]$originalCertificate.Clone()
+    $modifiedCertificate[100] = $modifiedCertificate[100] -bxor 1
+    [IO.File]::WriteAllBytes($certificate,$modifiedCertificate)
+    & {
+        $null = . $script -Action Plan -Profile Production `
+            -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot
+        Expect-Failure { Update-Signatures } 'PRODUCTION_CERTIFICATE_PIN_MISMATCH'
+        Expect-Failure { Start-Clam } 'PRODUCTION_CERTIFICATE_PIN_MISMATCH'
+    }
+    foreach ($productionAction in 'Preflight','Start','RunSupervisor','Update','Once') {
+        Expect-Failure { & $script -Action $productionAction -Profile Production `
+            -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot } 'PRODUCTION_CERTIFICATE_PIN_MISMATCH'
+    }
+    if ((Test-Path -LiteralPath (Join-Path $productionRuntime 'supervisor.json')) -or
+        (Test-Path -LiteralPath (Join-Path $productionRuntime 'clamd.json'))) {
+        throw 'Certificate rejection started a Production process.'
+    }
+    $damagedStatus = (& $script -Action Status -Profile Production -KitRoot $testRoot) -join "`n"
+    if ($damagedStatus -notmatch 'supervisor_stopped') { throw 'Status was blocked by certificate damage.' }
+    $damagedStop = @(& $script -Action Stop -Profile Production -KitRoot $testRoot)
+    if ($damagedStop -notcontains 'worker_stopped clamd_stopped') { throw 'Stop was blocked by certificate damage.' }
+    [IO.File]::WriteAllBytes($certificate,$originalCertificate)
+
+    $savedCertificate = Join-Path $productionRuntime 'clamav.crt.saved'
+    Move-Item -LiteralPath $certificate -Destination $savedCertificate
+    Expect-Failure { & $script -Action Preflight -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot } 'PRODUCTION_CERTIFICATE_INVENTORY_REFUSED'
+    $missingStatus = (& $script -Action Status -Profile Production -KitRoot $testRoot) -join "`n"
+    if ($missingStatus -notmatch 'supervisor_stopped') { throw 'Status was blocked by a missing certificate.' }
+    [void](& $script -Action Stop -Profile Production -KitRoot $testRoot)
+    Move-Item -LiteralPath $savedCertificate -Destination $certificate
+
+    Set-Content -LiteralPath (Join-Path $certificateDirectory 'unexpected.crt') -Value 'refused' -Encoding ascii
+    Expect-Failure { & $script -Action Preflight -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot } 'PRODUCTION_CERTIFICATE_INVENTORY_REFUSED'
+    Remove-Item -LiteralPath (Join-Path $certificateDirectory 'unexpected.crt') -Force
+
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value '# missing cert directory' -Encoding ascii
+    Expect-Failure { & $script -Action Preflight -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot } `
+        'PRODUCTION_CERTIFICATE_DIRECTIVE_REFUSED:freshclam\.conf'
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value `
+        "CVDCertsDirectory $quotedCertificateDirectory" -Encoding ascii
     @{
         schema = 1; profile = 'Production'; projectRef = 'fwuwzoxanrmsobwfnbxe'
         organization = '00000000-0000-4000-8000-000000000002'; state = 'stopped'
@@ -211,5 +273,6 @@ Start-Sleep -Seconds 30
     }
     Write-Output 'SCANNER_LAUNCHER_TESTS_OK'
 } finally {
+    $env:CVD_CERTS_DIR = $oldCvdCertsDirectory
     if (-not $KeepArtifacts) { Remove-ScannerTestWorkspace -Path $testRoot -ScratchRoot $scratch -Prefix 'devisia-scanner-test-' }
 }
