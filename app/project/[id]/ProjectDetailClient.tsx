@@ -63,6 +63,7 @@ const ProjectVision = dynamic(() => import('@/components/vision/ProjectVision'),
 const ProjectTce = dynamic(() => import('@/components/tce/ProjectTce'), { ssr: false });
 const ProjectSuppliers = dynamic(() => import('@/components/suppliers/ProjectSuppliers'), { ssr: false });
 const ProjectLibrary = dynamic(() => import('@/components/library/ProjectLibrary'), { ssr: false });
+const ProjectErp = dynamic(() => import('@/components/erp/ProjectErp'), { ssr: false });
 const ProjectBim = dynamic(() => import('@/components/bim/ProjectBim'), { ssr: false });
 import type { Project } from '@/lib/supabase';
 import type { PlanAction } from '@/lib/workspace';
@@ -441,6 +442,10 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                 }} onStateChanged={onRefinementChanged} />
               </TabsContent>
 
+              {process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ERP_STUDY_ENABLED === 'true' &&
+                user && project.id === projectId && project.organization_id && <ProjectErp
+                  key={['erp', user.id, projectId, project.organization_id].join('/')}
+                  projectId={projectId} organizationId={project.organization_id} userId={user.id} visible={activeTab === 'infos'} />}
               <TabsContent value="infos" className="space-y-4">
                 <Card className="border-0 bg-brand-darkCard/70 shadow-sm ring-1 ring-white/5">
                   <CardHeader className="pb-3">

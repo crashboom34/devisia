@@ -2,6 +2,12 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V2.0 · Suivi d’exécution sur `codex/v20-erp-chantier`
+
+Branche distincte issue de [#43](https://github.com/crashboom34/devisia/pull/43) à `107e5de87ae268cbe2ca6400711daffcce8716e6`, [CI complète](https://github.com/crashboom34/devisia/actions/runs/49381974476). [Plan du lot](PLANS.md) et [preuves](PROGRESS.md). La production reste en V1.3.7, la qualification distante en V1.3.8 et le kit Windows corrigé sur [#42](https://github.com/crashboom34/devisia/pull/42). Le périmètre de cette étude est local et synthétique. Aucun nouvel accord de mise en service, de fusion ou d’installation.
+
+La [notice ERP](docs/operations/DEVISIA_V20_ERP.md) couvre les deux autorisations commerciales, les permissions, le parcours et le repli. La [qualification locale](PROGRESS.md) inclut une réponse perdue après validation, une seconde coupure après révocation et une reprise sans avenant. Le banc de développement est fermé hors essai. Les autorisations de l’utilisateur pour les versions antérieures ne s’étendent à aucune de ces capacités. Pour poursuivre, comparer la CI au SHA de la branche et garder la proposition de contrat Central BTP en simulation locale. Les conditions de généralisation du suivi et d’un futur raccordement sont détaillées dans la notice.
+
 ## V1.8 · Bibliothèque sur `codex/v18-ouvrages`
 
 Base [#41](https://github.com/crashboom34/devisia/pull/41) à `a5d0b766ac5267071dc7d43b88282052ab3dd0d6`, [CI complète](https://github.com/crashboom34/devisia/actions/runs/49374143032). [Plan du lot](PLANS.md) et [preuves](PROGRESS.md). Périmètre de développement local et données artificielles. La production reste en V1.3.7 et le Worker de qualification en V1.3.8. Le [correctif du scanner](https://github.com/crashboom34/devisia/pull/42) suit une branche indépendante de cette étude. Aucun accord complémentaire de livraison, de fusion ou d’installation.

@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## V2.0 · De la commande au coût du chantier
+
+Sur Maison des pins, partir du devis accepté et du budget initial, préparer une intervention de deux personnes, pointer le travail hors connexion et corriger une durée. Expliquer le coût direct des points posés et le stock restant après retour. Relier la contribution de chaque tâche au résultat du chantier, à condition d’avoir toutes les pièces. Terminer par le rejeu privé d’un message de clôture fictif pour Central BTP. Aucune facturation client, écriture sur un chantier réel ou communication externe.
+
 ## V1.8 · Réutiliser un ouvrage sans perdre ses hypothèses
 
 À partir du poste EL-01 du chantier témoin, rendre visibles le temps de pose, les fournitures et le prix de vente d’une unité. Permettre à une personne habilitée de copier le modèle, d’en réviser les paramètres pour son entreprise, puis de choisir la version destinée à un brouillon d’étude. Chaque décision est explicite et vérifiable. Les devis antérieurs et le modèle commun restent inchangés.

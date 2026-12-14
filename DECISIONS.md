@@ -1,5 +1,13 @@
 # Décisions d’architecture
 
+## V2.0 · Sources et périmètre de l’étude
+
+La démonstration utilise un chantier synthétique, son budget v1 et deux tâches réalisées. Elle conserve le devis accepté DEV-TCE-001 v1 et simule le complément pour EL-01 dans un journal privé. Les mécanismes de coût horaire, d’avenant et d’ouvrage existants servent de références. Une facture d’achat explique un prix de revient. Seuls les mécanismes consommés sont imputés et le reliquat est conservé au dépôt.
+
+Le cas métier fixe la date de situation au 14 décembre 2026. La saisie sans réseau se limite à l’onglet et à la session courante. L’utilisateur confirme la transmission à la reprise. La clôture ne remplace pas un résultat comptable. Le format Central BTP est une hypothèse versionnée testée localement, sans interface fournisseur ni envoi. Les droits et les contrôles d’arrêt de ce lot sont propres au banc de développement.
+
+Les réservations, sorties et retours doivent rester vérifiables sur un dépôt partagé. Le solde net et les réservations sont bornés par la quantité disponible, tandis que le cumul des mouvements autorise les retours suivis d’une nouvelle sortie. Le serveur calcule son propre constat à la clôture. Il relit aussi les pointages publics après attente sous verrou et suspend le banc en cas de dérive, sans bloquer une saisie métier ultérieure. Au retour du réseau, retirer le brouillon de l’onglet dès la perte du droit. L’accord de clôture et l’accord de simulation restent deux actes distincts.
+
 ## V1.8 · Une version de prix et une décision d’emploi
 
 La fiche commune EL-01 est une hypothèse réutilisable de l’étude TCE. Le coût unitaire concerne les quantités consommées en supposant le stock disponible. Le nombre de boîtes à commander relève du chiffrage d’achats. Un même composant peut être présent dans deux sous-ensembles, à raison d’une occurrence par emploi.
