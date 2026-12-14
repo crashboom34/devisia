@@ -76,7 +76,8 @@ def expect_stale(result):
         raise RuntimeError(f'Expected SQLSTATE 40001 for the outdated confirmation: {result.stderr}')
 
 
-def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, while_blocked=None):
+def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, while_blocked=None,
+                                    check_result=expect_stale):
     command = [*pg.args, '-d', database, '-f', '-']
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env={**pg.environment, 'PGAPPNAME': 'commercial-race-writer'}, encoding='utf-8') as writer:
@@ -102,7 +103,54 @@ def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, whi
                 if writer.returncode:
                     raise RuntimeError(f'Writer failed: {writer_error}')
             result = competing.result(timeout=12)
-    expect_stale(result)
+    check_result(result)
+
+
+def prove_project_limit(pg, database):
+    """Create two projects concurrently while the separate AI quota is full."""
+    if not re.fullmatch(r'devisia137_[a-z0-9_]+_project_limits', database):
+        raise RuntimeError('Project race requires the separate synthetic clone')
+    if one_line(pg, database, "select inet_server_addr()='127.0.0.1'::inet;") != 't':
+        raise RuntimeError('Project race requires loopback')
+    read = f"select public.check_project_limit('{STARTER}'::uuid);"
+    actor = user_session(STARTER)
+    count = f"select count(*) from public.projects where user_id='{STARTER}';"
+    untouched = """
+      select count(*) from private.monthly_estimate_slots;
+      select count(*) from public.estimates;
+      select count(*) from public.ai_budget_reservations;
+      select md5(string_agg(to_jsonb(s)::text, ',' order by id)) from public.user_subscriptions s;
+    """
+    pg.run(database, sql="""
+      update public.user_subscriptions subscription
+      set projects_used_this_period=tier.max_projects_per_month
+      from public.subscription_tiers tier
+      where subscription.user_id='13700000-0000-4000-8000-000000000002'
+        and subscription.status='active' and tier.id=subscription.tier_id;
+    """)
+    before = one_line(pg, database, untouched)
+    initial_count = int(one_line(pg, database, count))
+    initial_usage = json.loads(one_line(pg, database, actor + read))
+    if (initial_usage['limit'] != -1 or initial_usage['remaining'] != -1
+            or initial_usage['has_reached_limit'] or initial_usage['used'] != initial_count):
+        raise RuntimeError('Project activity is still coupled to the AI quota')
+
+    def create(title):
+        return actor + (f"insert into public.projects(user_id, organization_id, title) "
+                        f"values ('{STARTER}', '{STARTER}', '{title}');")
+
+    def accept_both(result):
+        if result.returncode != 0:
+            raise RuntimeError(f'Concurrent project creation was restricted: {result.stderr}')
+
+    commit_while_confirmation_waits(pg, database, create('Place finale A'), create('Place finale B'),
+                                    check_result=accept_both)
+    decision = json.loads(one_line(pg, database, actor + read))
+    if (int(one_line(pg, database, count)) != initial_count + 2 or decision['used'] != initial_usage['used'] + 2
+            or decision['limit'] != -1 or decision['remaining'] != -1 or decision['has_reached_limit']
+            or one_line(pg, database, untouched) != before):
+        raise RuntimeError('Concurrent project tracking changed a separate AI meter or lost an insertion')
+    print('OK V1.3.8 Two concurrent projects tracked, no project ceiling, AI meters unchanged.', flush=True)
 
 
 def prove_conflict(pg, database):

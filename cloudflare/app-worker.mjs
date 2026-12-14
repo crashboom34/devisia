@@ -1,6 +1,7 @@
 import openNextWorker from '../.open-next/worker.js';
-import { html, commercialHtml, client } from '../.open-next/devisia.mjs';
+import { html, commercialHtml, navigation, client } from '../.open-next/devisia.mjs';
 import { documentShell } from './project-shell.ts';
+import { staticNavigation } from './static-navigation.ts';
 import { routePlans } from './plans-router.ts';
 
 export { DOQueueHandler, DOShardedTagCache, BucketCachePurge } from '../.open-next/worker.js';
@@ -9,6 +10,8 @@ const appWorker = {
   async fetch(request, env, ctx) {
     const shell = documentShell(request, html, commercialHtml);
     if (shell) return shell;
+    const flight = staticNavigation(request, navigation);
+    if (flight) return flight;
     const plans = await routePlans(request, {
       ...client,
       PLAN_MEASUREMENTS_BACKEND_ENABLED: env.PLAN_MEASUREMENTS_BACKEND_ENABLED,

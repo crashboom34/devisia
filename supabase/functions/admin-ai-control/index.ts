@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.58.0";
 import { isProviderConfigured, listAccessibleOpenAiModels } from "../_shared/ai-provider.ts";
 
 import { verifyOpenRouterKey } from "./connection.ts";
+import { inspectCatalog } from "./inspect-catalog.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -54,14 +55,24 @@ Deno.serve(async (request: Request) => {
   if (adminError || admin?.role !== "super_admin") return json({ error: "Accès Super Administrateur requis" }, 403);
 
   let action: unknown;
-  let provider: "openai" | "openrouter";
+  let provider: unknown;
   try {
     const body = await request.json();
     action = body?.action;
-    provider = body?.provider ?? "openai";
+    provider = body?.provider;
   } catch {
     return json({ error: "Requête invalide" }, 400);
   }
+  if (action === "inspect_catalog") {
+    if (provider !== undefined) return json({ error: "Action ou fournisseur invalide" }, 400);
+    try {
+      return json(await inspectCatalog(supabase));
+    } catch (error) {
+      console.error("inspect_catalog", error instanceof Error ? error.message : "unknown");
+      return json({ error: "Inspection du catalogue indisponible" }, 503);
+    }
+  }
+  provider ??= "openai";
   if ((provider !== "openai" && provider !== "openrouter")
     || (action !== "test_connection" && !(action === "sync_models" && provider === "openai"))) {
     return json({ error: "Action ou fournisseur invalide" }, 400);
@@ -101,7 +112,7 @@ Deno.serve(async (request: Request) => {
     }
 
     const { data: existing, error: readError } = await supabase.from("ai_models")
-      .select("id, model_id, is_active").eq("provider", "openai");
+      .select("id, model_id, is_active, catalog_category").eq("provider", "openai");
     if (readError) throw readError;
     const accessibleSet = new Set(accessible);
     const existingById = new Map((existing || []).map((model) => [model.model_id, model]));
@@ -118,6 +129,7 @@ Deno.serve(async (request: Request) => {
           provider: "openai", model_id: modelId, display_name: displayName(modelId),
           description: "Modèle découvert via l’API OpenAI. Capacités et tarifs à vérifier avant activation.",
           availability: "available", last_discovered_at: checkedAt, is_active: false,
+          catalog_category: "experimental",
           input_cost_usd_per_million: null, cached_input_cost_usd_per_million: null,
           output_cost_usd_per_million: null,
         });
@@ -141,6 +153,7 @@ Deno.serve(async (request: Request) => {
       discovered: accessible.length, updated,
       checkedAt, latencyMs: Date.now() - startedAt,
       models: accessible.map((modelId) => ({ modelId, available: true })),
+      archivedProtected: (existing || []).filter((model) => model.catalog_category === "archived").length,
     });
   } catch (error) {
     const status = typeof error === "object" && error && "status" in error ? Number(error.status) : undefined;

@@ -1,4 +1,7 @@
-// Only real project paths. Next owns /new and /create.
+import type { PlanAction } from '../lib/workspace';
+
+// /project/new is a distinct, prerendered page. Only UUIDs can select a dossier.
+const intents: readonly (PlanAction | 'cadrage')[] = ['import', 'measures', 'purchases', 'volume', 'cadrage'];
 const projectPath = /^\/project\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i;
 const nextRequestHeaders = [
   'RSC', 'Next-Action', 'Next-Router-State-Tree', 'Next-Router-Prefetch',
@@ -9,7 +12,9 @@ export function projectLocation(url: URL) {
   const projectId = projectPath.exec(url.pathname)?.[1];
   if (!projectId) return null;
   const quotes = url.searchParams.getAll('devis');
-  return { projectId, focusedQuoteId: quotes.length === 1 ? quotes[0] : undefined };
+  const targets = url.searchParams.getAll('atelier');
+  const intent = !quotes.length && targets.length === 1 ? intents.find(item => item === targets[0]) : undefined;
+  return { projectId, focusedQuoteId: quotes.length === 1 ? quotes[0] : undefined, intent };
 }
 
 export function documentShell(

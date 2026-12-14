@@ -1,244 +1,170 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FileText, ArrowLeft, Shield, Database, TrendingUp, Users, Eye, Sparkles, KeyRound } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { Activity, ArrowRight, BookOpen, Boxes, BriefcaseBusiness, Building2, ChevronRight, CircleDollarSign,
+  Clock3, Cpu, CreditCard, Database, Eye, Gift, RefreshCw, Settings2, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 import AdminPlanPreview from '@/components/AdminPlanPreview';
+import { WorkspaceHeader } from '@/components/WorkspaceHeader';
+import ScannerStatus from '@/components/admin/ScannerStatus';
+import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { supabase } from '@/lib/supabase';
+import { folded, pageRows } from '@/lib/workspace';
+
+const panels = ['utilisateurs', 'services', 'simulation'] as const;
+type Panel = typeof panels[number];
+type Destination = [LucideIcon, string, string, string, boolean?];
+const business: Destination[] = [
+  [Building2, 'Entreprises', 'Droits par entreprise', '/admin/beta#entreprises', true],
+  [Users, 'Utilisateurs', 'Comptes inscrits', '#utilisateurs', true],
+  [CreditCard, 'Abonnements', 'Offres et souscriptions', '/admin/subscriptions'],
+  [Boxes, 'Fonctionnalités', 'Matrice des offres', '/admin/beta#offres', true],
+  [Gift, 'Avantages commerciaux', 'Campagnes et durées', '/admin/beta#avantages', true],
+  [Clock3, 'Historique commercial', 'Décisions et motifs', '/admin/beta#historique', true],
+  [Eye, 'Aperçu des offres', 'Simuler le parcours client', '#simulation'],
+];
+const technical: Destination[] = [
+  [Cpu, 'Modèles IA', 'Catalogue et capacités', '/admin/ai#modeles', true],
+  [Activity, 'Consommation', 'Usage et coûts estimés', '/admin/ai#consommation', true],
+  [CircleDollarSign, 'Budgets', 'Plafonds et réservations', '/admin/ai#budgets', true],
+  [ShieldCheck, 'Sécurité', 'Arrêt d’urgence et contrôles IA', '/admin/ai#securite', true],
+  [Database, 'État des services', 'Application, base et scanner', '#services', true],
+  [Settings2, 'Paramètres avancés', 'Configuration du système', '/admin/config', true],
+  [BookOpen, 'Journal API', 'Consulter les appels historiques', '/admin/usage'],
+];
 
 export default function AdminDashboard() {
-  const { loading, adminRole } = useAuthGuard({ requireAdmin: true });
-  const [stats, setStats] = useState({
-    totalUsers: 0,
-    activeSubscriptions: 0,
-    totalApiCalls: 0,
-    totalCost: 0,
-  });
+  const { loading, adminRole, user, error } = useAuthGuard({ requireAdmin: true });
+  if (error) return <p role="alert" className="p-6">{error.message}</p>;
+  if (loading || !adminRole || !user) return <p className="workspace min-h-screen p-6" role="status">Vérification de vos droits…</p>;
+  return <Administration key={user.id} isSuper={adminRole === 'super_admin'} />;
+}
 
+function Administration({ isSuper }: { isSuper: boolean }) {
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [stats, setStats] = useState<number[] | null>();
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (loading) return;
-    loadStats();
-  }, [loading]);
-
-  const loadStats = async () => {
-    try {
-      const { count: usersCount } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true });
-
-      const { count: subsCount } = await supabase
-        .from('user_subscriptions')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'active');
-
-      const { count: apiCallsCount } = await supabase
-        .from('api_usage_logs')
-        .select('*', { count: 'exact', head: true });
-
-      const { data: costData } = await supabase
-        .from('api_usage_logs')
-        .select('cost');
-
-      const totalCost = costData?.reduce((sum, log) => sum + (parseFloat(log.cost) || 0), 0) || 0;
-
-      setStats({
-        totalUsers: usersCount || 0,
-        activeSubscriptions: subsCount || 0,
-        totalApiCalls: apiCallsCount || 0,
-        totalCost: totalCost,
-      });
-    } catch (error) {
-      console.error('Error loading stats:', error);
+    function showPanel() {
+      const match = panels.find(item => '#' + item === location.hash);
+      setPanel(match && (isSuper || match === 'simulation') ? match : null);
     }
-  };
+    showPanel();
+    window.addEventListener('hashchange', showPanel);
+    return () => window.removeEventListener('hashchange', showPanel);
+  }, [isSuper]);
+  useEffect(() => {
+    if (panel) document.getElementById(panel)?.focus();
+  }, [panel]);
+  useEffect(() => {
+    let current = true;
+    setStats(undefined);
+    async function read() {
+      const [profiles, active, logs, costs] = await Promise.all([
+        supabase.from('profiles').select('id', { count: 'exact', head: true }),
+        supabase.from('user_subscriptions').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+        supabase.from('api_usage_logs').select('id', { count: 'exact', head: true }),
+        pageRows<{cost: number | string | null}>((lo, hi) => supabase.from('api_usage_logs').select('cost').order('id').range(lo, hi)),
+      ]);
+      if ([profiles,active,logs].some(x => x.error || x.count == null) || (logs.count !== costs.length)) throw new Error();
+      const sum = costs.reduce((total, row) => total + Number(row.cost ?? 0), 0);
+      if (current) setStats([profiles.count!,active.count!,logs.count!,sum]);
+    }
+    void read().catch(() => { if (current) setStats(null); });
+    return () => { current = false; };
+  }, [refresh]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex items-center gap-3">
-          <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-muted-foreground">Chargement...</p>
+  return <div className="workspace work-admin">
+    <div className="work-wrap"><WorkspaceHeader space="admin" superAdmin={isSuper} /></div>
+    <main className="work-wrap">
+      <div className="work-heading">
+        <div>
+          <h1>{isSuper ? 'Super Administration' : 'Dashboard Administrateur'}</h1>
+          <p>Accès et indicateurs de votre périmètre</p>
         </div>
+        <button type="button" className="work-secondary" onClick={() => setRefresh(x => x + 1)}>
+          <RefreshCw size={16} aria-hidden="true" />Actualiser
+        </button>
       </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-background">
-      <header className="bg-card border-b border-border shadow-sm">
-        <div className="container mx-auto px-4 py-4 flex items-center gap-4">
-          <Link href="/dashboard">
-            <Button variant="ghost" size="icon">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-          </Link>
-          <div className="flex items-center gap-2">
-            <Shield className="h-8 w-8 text-primary" />
-            <span className="text-2xl font-bold text-foreground">Administration</span>
-          </div>
+      {stats ? <dl className="admin-summary">
+        {['Utilisateurs', 'Abonnements actifs', 'Appels API historiques', 'Coût API historique'].map((title, i) =>
+          <div key={title}><dt>{title}</dt><dd>{Number.isFinite(stats[i]) ? stats[i].toLocaleString('fr-FR',
+            i === 3 ? { style: 'currency', currency: 'USD', maximumFractionDigits: 4 } : {}) : 'Indisponible'}</dd></div>)}
+      </dl> : stats === null ? <p role="alert" className="work-warning">Les indicateurs n’ont pas pu être vérifiés. Les autres accès restent disponibles.</p>
+        : <p role="status">Chargement des indicateurs…</p>}
+      <div className="admin-columns">
+        {([['Administration commerciale', BriefcaseBusiness, business, '/admin/beta', 'Ouvrir le centre commercial'],
+          ['IA et technique', Cpu, technical, '/admin/ai', 'Ouvrir le centre IA']] as const).map(([label,Icon,links,url,cta]) =>
+          <section className="work-panel" key={label}>
+            <div className="admin-title"><Icon size={20} aria-hidden="true" /><h2>{label}</h2></div>
+            <ul>{links.map(([Item, name, note, href, privileged]) =>
+              (!privileged || isSuper) && <li key={href}>
+                <a className="work-row" href={href} aria-current={href === '#' + panel ? 'location' : undefined}>
+                  <Item size={18} aria-hidden="true" />
+                  <span className="min-w-0 flex-1"><strong>{name}</strong><small>{note}</small></span>
+                  <ChevronRight size={17} aria-hidden="true" />
+                </a>
+              </li>)}</ul>
+            {isSuper && <a className="work-link" href={url}>{cta}<ArrowRight size={15} aria-hidden="true" /></a>}
+          </section>)}
+      </div>
+      {panel && <section id={panel} tabIndex={-1} className="admin-detail">
+        <div className="work-section-head">
+          <h2>{panel === 'services' ? 'État des services' : panel === 'utilisateurs' ? 'Utilisateurs' : 'Aperçu des offres'}</h2>
+          <a className="work-link" href="#accueil" onClick={() => window.scrollTo(0,0)}>Fermer le détail</a>
         </div>
-      </header>
+        {panel === 'utilisateurs' && isSuper && <Accounts key={refresh} />}
+        {panel === 'services' && isSuper && <ServiceChecks key={refresh} />}
+        {panel === 'simulation' && <AdminPlanPreview />}
+      </section>}
+    </main>
+  </div>;
+}
 
-      <main className="container mx-auto px-4 py-8 max-w-7xl">
-        <h1 className="text-3xl font-bold text-foreground mb-8">Dashboard Administrateur</h1>
+function Accounts() {
+  const [items, setItems] = useState<Array<{id:string; full_name:string|null; company_name:string|null; created_at:string}> | null>();
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void pageRows<{id:string; full_name:string|null; company_name:string|null; created_at:string}>((lo, hi) =>
+      supabase.from('profiles').select('id,full_name,company_name,created_at').order('created_at', { ascending:false }).order('id')
+        .range(lo,hi).abortSignal(controller.signal))
+      .then(rows => { if (!controller.signal.aborted) setItems(rows); })
+      .catch(() => { if (!controller.signal.aborted) setItems(null); });
+    return () => controller.abort();
+  }, []);
+  const rows = items?.filter(row => folded([row.full_name,row.company_name].join(' ')).includes(folded(query)));
+  if (!rows) return items === null ? <p role="alert">Lecture des comptes indisponible.</p> : <p role="status">Lecture des comptes…</p>;
+  return <div className="work-panel">
+    <input type="search" className="work-input" value={query} aria-label="Filtrer les utilisateurs"
+      placeholder="Nom ou entreprise" onChange={event => setQuery(event.target.value)} />
+    <ul className="work-results">
+      {rows.map(item => <li className="work-row" key={item.id}>
+        <span className="min-w-0 flex-1"><strong>{item.full_name || 'Nom à renseigner'}</strong>
+          <small>{item.company_name || 'Entreprise à renseigner'}</small></span>
+        <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString('fr-FR')}</time>
+      </li>)}
+    </ul>
+    {!rows.length && <p className="work-state">Aucun utilisateur correspondant.</p>}
+  </div>;
+}
 
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-          <Card className="hover:shadow-md transition-shadow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Utilisateurs</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.totalUsers}</div>
-              <p className="text-xs text-muted-foreground">Utilisateurs inscrits</p>
-            </CardContent>
-          </Card>
-
-          <Card className="hover:shadow-md transition-shadow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Abonnements</CardTitle>
-              <TrendingUp className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.activeSubscriptions}</div>
-              <p className="text-xs text-muted-foreground">Abonnements actifs</p>
-            </CardContent>
-          </Card>
-
-          <Card className="hover:shadow-md transition-shadow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Appels API</CardTitle>
-              <Database className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.totalApiCalls}</div>
-              <p className="text-xs text-muted-foreground">Requetes totales</p>
-            </CardContent>
-          </Card>
-
-          <Card className="hover:shadow-md transition-shadow">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Cout Total</CardTitle>
-              <FileText className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{stats.totalCost.toFixed(2)} EUR</div>
-              <p className="text-xs text-muted-foreground">Cout API cumule</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {adminRole === 'super_admin' && <Card className="mb-8 border-primary/30 bg-gradient-to-br from-primary/10 via-background to-background">
-          <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-primary/10 p-3 text-primary"><Sparkles className="h-6 w-6" /></div>
-              <div>
-                <h2 className="text-xl font-semibold">Intelligence artificielle</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Pilotez les connexions, modèles, abonnements, routage, consommation et budgets.</p>
-              </div>
-            </div>
-            <Button asChild className="shrink-0"><Link href="/admin/ai">Ouvrir le centre IA</Link></Button>
-          </CardContent>
-        </Card>}
-
-        {adminRole === 'super_admin' && <Card className="mb-8">
-          <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-primary/10 p-3 text-primary"><KeyRound className="h-6 w-6" aria-hidden="true" /></div>
-              <div>
-                <h2 className="text-xl font-semibold">Centre commercial</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Gérez les fonctionnalités par offre, les droits des entreprises et les avantages commerciaux.</p>
-              </div>
-            </div>
-            <Button asChild className="shrink-0"><Link href="/admin/beta">Ouvrir le centre commercial</Link></Button>
-          </CardContent>
-        </Card>}
-
-        <Tabs defaultValue="models" className="space-y-4">
-          <TabsList className="flex-wrap">
-            <TabsTrigger value="models">Modeles IA</TabsTrigger>
-            <TabsTrigger value="config">Configuration</TabsTrigger>
-            <TabsTrigger value="subscriptions">Abonnements</TabsTrigger>
-            <TabsTrigger value="usage">Utilisation</TabsTrigger>
-            <TabsTrigger value="preview" className="gap-1.5">
-              <Eye className="h-3.5 w-3.5" />
-              Preview Plans
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="models">
-            <Card>
-              <CardHeader>
-                <CardTitle>Modeles IA Disponibles</CardTitle>
-                <CardDescription>
-                  Gerez les modeles IA disponibles pour les utilisateurs
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link href="/admin/models">
-                  <Button>Gerer les modeles</Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="config">
-            <Card>
-              <CardHeader>
-                <CardTitle>Configuration Systeme</CardTitle>
-                <CardDescription>
-                  Configurez les cles API et parametres systeme
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link href="/admin/config">
-                  <Button>Configuration systeme</Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="subscriptions">
-            <Card>
-              <CardHeader>
-                <CardTitle>Gestion des Abonnements</CardTitle>
-                <CardDescription>
-                  Gerez les tiers d&apos;abonnement et les souscriptions
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link href="/admin/subscriptions">
-                  <Button>Gerer les abonnements</Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="usage">
-            <Card>
-              <CardHeader>
-                <CardTitle>Logs d&apos;Utilisation</CardTitle>
-                <CardDescription>
-                  Consultez les logs d&apos;utilisation des APIs
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link href="/admin/usage">
-                  <Button>Voir les logs</Button>
-                </Link>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="preview">
-            <AdminPlanPreview />
-          </TabsContent>
-        </Tabs>
-      </main>
+function ServiceChecks() {
+  const [checks, setChecks] = useState<boolean[]>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 9000);
+    let active = true;
+    void Promise.allSettled([
+      fetch('/health', { cache:'no-store', redirect:'error', signal:controller.signal }).then(r => r.ok),
+      supabase.from('profiles').select('id',{ head:true, count:'exact' }).abortSignal(controller.signal).then(r => !r.error),
+    ]).then(results => { if (active) setChecks(results.map(r => r.status === 'fulfilled' && r.value)); });
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, []);
+  return <div className="space-y-4">
+    <div className="work-panel">{['Application · page de santé','Base · lecture protégée'].map((title,i) =>
+      <div key={title} className="work-row justify-between">{title}
+        <strong>{checks ? checks[i] ? 'Joignable' : 'Non vérifié' : 'Vérification…'}</strong></div>)}
     </div>
-  );
+    <ScannerStatus />
+  </div>;
 }

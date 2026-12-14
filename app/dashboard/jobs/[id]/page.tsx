@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AlertTriangle, BarChart3, CheckCircle2, Clock3, Euro, FilePlus2, History, ReceiptText, TrendingDown, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
+import { workspaceLink } from '@/lib/workspace';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -321,9 +322,9 @@ export default function JobDetailPage() {
     .sort((left, right) => right.varianceCents - left.varianceCents);
 
   return (
-    <DashboardLayout>
+    <DashboardLayout org={job.organization_id}>
       <div className="max-w-7xl mx-auto space-y-6">
-        <PageHeader title={job.name} subtitle={[job.client_name, job.address].filter(Boolean).join(' · ') || 'Pilotage du chantier'} breadcrumbs={[{ label: 'Chantiers', href: '/dashboard/jobs' }, { label: job.name }]} />
+        <PageHeader title={job.name} subtitle={[job.client_name, job.address].filter(Boolean).join(' · ') || 'Pilotage du chantier'} breadcrumbs={[{ label: 'Chantiers', href: workspaceLink('/dashboard/jobs', job.organization_id) }, { label: job.name }]} />
         <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3">
           {metrics.map(({ label, value, icon: Icon, color }) => <Card key={label} className="bg-slate-800/50 border-slate-700/40 min-w-0"><CardContent className="p-4 min-w-0"><Icon className={`h-4 w-4 ${color} mb-2`} /><p className="text-xs text-slate-500">{label}</p><p className={`text-base sm:text-lg font-bold break-words ${color}`}>{formatCurrencyEUR(value / 100)}</p></CardContent></Card>)}
         </div>

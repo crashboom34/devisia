@@ -36,6 +36,9 @@ const tabs = [
   { id: 'campaigns', label: 'Avantages', Icon: Gift },
   { id: 'audit', label: 'Historique', Icon: ClipboardList },
 ];
+const tabHashes: Record<string, string> = {
+  overview: 'synthese', offers: 'offres', organizations: 'entreprises', campaigns: 'avantages', audit: 'historique',
+};
 const tabClass = 'min-h-11 w-full justify-start gap-2 px-2.5 text-left text-xs sm:w-auto sm:justify-center sm:px-4 sm:text-sm';
 
 export default function BetaAccessPanel() {
@@ -58,6 +61,22 @@ export default function BetaAccessPanel() {
   const refreshButton = useRef<HTMLButtonElement>(null);
   const request = useRef(0);
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    function syncTab() {
+      setTab(tabs.find(item => '#' + tabHashes[item.id] === window.location.hash)?.id ?? 'overview');
+    }
+    syncTab();
+    window.addEventListener('hashchange', syncTab);
+    return () => window.removeEventListener('hashchange', syncTab);
+  }, []);
+
+  function navigate(value: string) {
+    if (!tabs.some(item => item.id === value)) return;
+    setReviewError('');
+    setTab(value);
+    window.location.hash = tabHashes[value];
+  }
 
   const refresh = useCallback(async () => {
     const current = ++request.current;
@@ -159,13 +178,13 @@ export default function BetaAccessPanel() {
       {reviewError && !review && <Notice error>{reviewError}</Notice>}
       {snapshot && !loading && <>
         {!snapshot.plans_globally_enabled && <Notice>Plans &amp; Métrés est à l’arrêt au niveau global. Les droits restent enregistrés et les accès sont suspendus.</Notice>}
-        <Tabs value={tab} onValueChange={value => { setReviewError(''); setTab(value); }} className="min-w-0 space-y-5">
+        <Tabs value={tab} onValueChange={navigate} className="min-w-0 space-y-5">
           <TabsList aria-label="Centre commercial" className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card/85 p-1 sm:flex sm:flex-wrap sm:justify-start">
             {tabs.map(({ id, label, Icon }) => <TabsTrigger key={id} value={id} className={tabClass}>
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
             </TabsTrigger>)}
           </TabsList>
-          <TabsContent value="overview"><CommercialOverview key={revision} snapshot={snapshot} now={now} setTab={setTab} /></TabsContent>
+          <TabsContent value="overview"><CommercialOverview key={revision} snapshot={snapshot} now={now} setTab={navigate} /></TabsContent>
           <TabsContent value="offers"><CommercialMatrix key={revision} snapshot={snapshot} busy={busy} onReview={onReview} /></TabsContent>
           <TabsContent value="organizations"><CommercialOrganizations now={now} key={revision} snapshot={snapshot} organizationId={organizationId} setOrganizationId={setOrganizationId} busy={busy} onReview={onReview} /></TabsContent>
           <TabsContent value="campaigns"><CommercialCampaigns key={revision} snapshot={snapshot} now={now} busy={busy} onReview={onReview} /></TabsContent>

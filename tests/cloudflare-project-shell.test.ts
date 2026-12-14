@@ -5,6 +5,10 @@ const id = '11111111-2222-4333-8444-555555555555';
 const origin = 'https://app.test';
 const projectUrl = origin + '/project/' + id;
 const commercial = {
+  '/dashboard': '<html>Mon activité</html>',
+  '/dashboard/quotes': '<html>Mes devis</html>',
+  '/project/new': '<html>Nouveau chantier</html>',
+  '/admin/ai': '<html>Administration IA</html>',
   '/admin': '<html>Administration</html>',
   '/admin/beta': '<html>Centre commercial</html>',
   '/pricing': '<html>Offres</html>',
@@ -19,6 +23,14 @@ describe('static project document', () => {
     expect(projectLocation(new URL(projectUrl + '?devis=a&devis=b'))?.focusedQuoteId).toBeUndefined();
     expect(projectLocation(new URL('https://app.test/project/shell'))).toBeNull();
   });
+  it('accepts one known workspace destination without competing quote or duplicate parameters', () => {
+    for (const intent of ['import', 'measures', 'purchases', 'volume', 'cadrage']) {
+      expect(projectLocation(new URL(projectUrl + '?atelier=' + intent))?.intent).toBe(intent);
+    }
+    for (const params of ['atelier=denied', 'atelier=volume&atelier=import', 'atelier=cadrage&devis=abc', 'atelier=//host']) {
+      expect(projectLocation(new URL(projectUrl + '?' + params))?.intent).toBeUndefined();
+    }
+  });
   it('returns one private document without interpolating identifiers', async () => {
     const r = shell(projectUrl + '?devis=abc')!;
     expect(await r.text()).toBe('<html>Chantier</html>');
@@ -26,8 +38,9 @@ describe('static project document', () => {
     expect(r.headers.get('X-Devisia-Route')).toBe('project-shell');
     expect(shell(projectUrl, { method: 'HEAD' })?.body).toBeNull();
   });
-  it('leaves other project routes to Next.js', () => {
-    for (const suffix of ['new','create','shell','bad%2Fid',id + '/nested']) {
+  it('never treats the creation page as a project and leaves unknown paths to Next.js', () => {
+    expect(projectLocation(new URL(origin + '/project/new?mode=devis'))).toBeNull();
+    for (const suffix of ['create','shell','bad%2Fid',id + '/nested']) {
       expect(shell(origin + '/project/' + suffix)).toBeNull();
     }
   });
@@ -48,7 +61,7 @@ describe('static commercial documents', () => {
   });
 
   it('lets Next.js handle redirects, RSC endpoints, and all other routes', () => {
-    for (const path of ['/admin/', '/admin/ai', '/admin/beta/', '/admin/beta.rsc', '/pricing/compare',
+    for (const path of ['/admin/', '/admin/ai/', '/dashboard/quotes/', '/project/new/', '/project/create', '/admin/beta/', '/admin/beta.rsc', '/pricing/compare',
       '/pricing/new/details', '/api/admin', '/__qualification/version']) {
       expect(shell(origin + path)).toBeNull();
     }

@@ -1,317 +1,195 @@
 'use client';
-/* eslint-disable react/no-unescaped-entities, react-hooks/exhaustive-deps */
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Sidebar } from '@/components/Sidebar';
+import { useMemo, useState } from 'react';
+import { ArrowRight, Building2, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, FilePenLine,
+  FolderOpen, FolderPlus, Plus, RefreshCw, Send, Settings2, Star } from 'lucide-react';
+import { Sidebar, WorkspaceBrand } from '@/components/Sidebar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import UserMenu from '@/components/UserMenu';
 import { StatusBadge } from '@/components/ui/status-badge';
 import AdminPlanSimulator from '@/components/AdminPlanSimulator';
-import {
-  FileText, Plus, Clock, Euro, RefreshCw, ChevronRight,
-  Loader as Loader2, CircleCheck as CheckCircle2,
-} from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import type { Project } from '@/lib/supabase';
-import { checkProjectLimit, isUserAdmin, type ProjectLimitInfo } from '@/lib/subscription-helper';
-import { cn } from '@/lib/utils';
+import { WorkspaceActions } from '@/components/dashboard/WorkspaceActions';
+import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
+import { useWorkspace } from '@/components/dashboard/useWorkspace';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { calculateDashboardEstimateMetrics, type DashboardEstimateMetrics } from '@/lib/dashboard-metrics';
+import { calculateDashboardEstimateMetrics } from '@/lib/dashboard-metrics';
+import { filterProjects, projectLink, workspaceLink, type ProjectFilter, type QuoteSummary } from '@/lib/workspace';
 
-const formatCurrencyFromCents = (value: number) => new Intl.NumberFormat('fr-FR', {
-  style: 'currency',
-  currency: 'EUR',
-}).format(value / 100);
+const currency = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const shortDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const when = (date: string) => Number.isFinite(Date.parse(date)) ? shortDate.format(new Date(date)) : '';
+const quoteLink = (quote: QuoteSummary) => projectLink(quote.project_id) + '?devis=' + encodeURIComponent(quote.id);
 
 export default function DashboardPage() {
-  const { user, loading: authLoading } = useAuthGuard();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [showAllProjects, setShowAllProjects] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [estimateMetrics, setEstimateMetrics] = useState<DashboardEstimateMetrics>({
-    total: 0,
-    drafts: 0,
-    accepted: 0,
-    acceptedValueCents: 0,
-  });
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [projectLimits, setProjectLimits] = useState<ProjectLimitInfo | null>(null);
+  const { user, loading, error } = useAuthGuard();
+  if (error) return <p role="alert" className="p-6">{error.message}</p>;
+  if (loading || !user) return <p className="workspace min-h-screen p-6" role="status">Ouverture de votre espace…</p>;
+  return <Activity key={user.id} userId={user.id} />;
+}
 
-  useEffect(() => {
-    if (authLoading || !user) return;
-    initDashboard(user.id);
-  }, [authLoading, user]);
-
-  const initDashboard = async (userId: string) => {
-    const [adminStatus, limits, projectsResult, estimatesResult] = await Promise.all([
-      isUserAdmin(userId),
-      checkProjectLimit(userId),
-      supabase.from('projects').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-      supabase.from('estimates').select('quote_status, total_ttc, discount_amount').eq('user_id', userId).eq('estimate_kind', 'quote'),
-    ]);
-
-    setIsAdmin(adminStatus);
-    setProjectLimits(limits);
-
-    const projectsData = projectsResult.data || [];
-    setProjects(projectsData);
-
-    setEstimateMetrics(calculateDashboardEstimateMetrics(estimatesResult.data || []));
-
-    setLoading(false);
-  };
-
-  const handleRefreshData = async () => {
-    if (!user) return;
-    setLoading(true);
-    const [projectsResult, estimatesResult, limits] = await Promise.all([
-      supabase.from('projects').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
-      supabase.from('estimates').select('quote_status, total_ttc, discount_amount').eq('user_id', user.id).eq('estimate_kind', 'quote'),
-      checkProjectLimit(user.id),
-    ]);
-
-    const projectsData = projectsResult.data || [];
-    setProjects(projectsData);
-    setProjectLimits(limits);
-
-    setEstimateMetrics(calculateDashboardEstimateMetrics(estimatesResult.data || []));
-
-    setLoading(false);
-  };
-
-  const getFirstName = () => {
-    if (!user?.email) return 'Utilisateur';
-    return user.email.split('@')[0].charAt(0).toUpperCase() + user.email.split('@')[0].slice(1);
-  };
+function Activity({ userId }: { userId: string }) {
+  const { view, refresh, setRequested, requested, error, save, saveError, saving } = useWorkspace(userId);
+  const scope = view?.scope;
+  const org = scope?.organization_id;
+  const organization = scope?.organizations.find(o => o.id === org)?.name;
+  const [filter, setFilter] = useState<ProjectFilter>('recent');
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [showPlan, setShowPlan] = useState(false);
+  const canPin = !!scope?.enabled.includes('workspace_favorites');
+  const activeFilter = filter === 'favorites' && !canPin ? 'recent' : filter;
+  const projects = useMemo(() => view ? filterProjects(view.projects, activeFilter, view.scope.favorites, query) : [],
+    [view, activeFilter, query]);
+  const metrics = useMemo(() => calculateDashboardEstimateMetrics(view?.quotes ?? []), [view?.quotes]);
+  const draft = view?.quotes.find(item => item.quote_status === 'draft');
+  const sent = view?.quotes.find(item => item.quote_status === 'sent');
+  const plan = view?.plan;
+  function changeOrg(id: string) {
+    setFilter('recent'); setQuery(''); setExpanded(false); setRequested(id);
+  }
 
   return (
-    <div className="min-h-screen bg-[#020617] flex">
-      <Sidebar />
-
-      <div className="flex-1 min-w-0 lg:ml-64 flex flex-col min-h-screen">
-        {/* Mobile Header */}
-        <header className="bg-slate-900/98 backdrop-blur-xl border-b border-slate-800/50 sticky top-0 z-30">
-          <div className="px-4 sm:px-6 lg:px-8 h-14 lg:h-16 flex items-center justify-between">
-            <Link href="/dashboard" className="flex items-center gap-2.5 lg:hidden">
-              <div className="p-1.5 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-600">
-                <FileText className="h-4 w-4 text-white" />
-              </div>
-              <span className="text-lg font-bold text-white">Devisia</span>
-            </Link>
-
-            <div className="hidden lg:block flex-1" />
-
-            <div className="flex items-center gap-2.5">
-              <div className="hidden sm:block">
-                <Button asChild variant="primary" size="sm"><Link href="/project/new">
-                  <Plus className="h-4 w-4" />
-                  Nouveau chantier
-                </Link></Button>
-              </div>
+    <div className="workspace work-home">
+      <a href="#main-content" className="work-skip">Aller au contenu</a>
+      <Sidebar admin={!!view?.admin} organization={organization} org={org} />
+      <div className="min-w-0 lg:ml-64">
+        <header className="work-top">
+          <div className="work-wrap">
+            <div className="lg:hidden"><WorkspaceBrand org={org} /></div>
+            {scope?.enabled.includes('workspace_search') && org && <WorkspaceSearch key={org} org={org} />}
+            <div className="work-account">
+              <button type="button" className="work-icon" aria-label="Actualiser le tableau de bord" disabled={saving || (!view && !error)}
+                onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
               <UserMenu />
             </div>
           </div>
         </header>
-
-        {/* Main Content */}
-        <main className="flex-1 pb-24 lg:pb-8">
-          <div className="px-4 sm:px-6 lg:px-8 py-5 lg:py-8 max-w-7xl mx-auto space-y-5 lg:space-y-8">
-
-            {/* Greeting */}
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-xl sm:text-2xl lg:text-4xl font-bold text-white tracking-tight">
-                  Bonjour, {getFirstName()}
-                </h1>
-                <p className="text-xs sm:text-sm lg:text-base text-slate-400 mt-0.5">
-                  Voici un aperçu de votre activité
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Actualiser le tableau de bord"
-                onClick={handleRefreshData}
-                className="h-9 w-9 text-slate-400"
-              >
-                <RefreshCw className="h-4 w-4" />
-              </Button>
+        <main className="work-wrap work-body" id="main-content" tabIndex={-1}>
+          <div className="work-heading">
+            <div>
+              <h1>Mon activité</h1>
+              {scope && scope.organizations.length > 1 ? <label className="work-company">
+                <Building2 size={17} aria-hidden="true" />
+                <select className="work-select" value={org} title={organization}
+                  aria-label="Entreprise affichée" disabled={saving} onChange={event => changeOrg(event.target.value)}>
+                  {scope.organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label> : <p>{organization ? organization + ' · ' : ''}Mes dossiers et devis</p>}
             </div>
-
-            {isAdmin && <AdminPlanSimulator userId={user?.id} />}
-
-            {/* KPI Strip -- horizontal scroll on mobile */}
-            <div className="-mx-3 px-3 min-[380px]:-mx-4 min-[380px]:px-4 sm:mx-0 sm:px-0 min-w-0">
-              <div role="region" aria-label="Indicateurs des devis" tabIndex={0} className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-4 lg:gap-6 sm:overflow-visible scrollbar-hide">
-                {[
-                  { title: 'Total devis', value: estimateMetrics.total, sub: 'Versions commerciales', color: 'cyan', icon: FileText },
-                  { title: 'Brouillons', value: estimateMetrics.drafts, sub: 'À vérifier ou envoyer', color: 'orange', icon: Clock },
-                  { title: 'Acceptés', value: estimateMetrics.accepted, sub: 'Statut client confirmé', color: 'emerald', icon: CheckCircle2 },
-                  { title: 'Montant accepté', value: formatCurrencyFromCents(estimateMetrics.acceptedValueCents), sub: 'Devis acceptés, TTC', color: 'cyan', icon: Euro },
-                ].map((kpi) => {
-                  const Icon = kpi.icon;
-                  const colorMap: Record<string, string> = {
-                    cyan: 'text-cyan-400 bg-cyan-500/10',
-                    orange: 'text-orange-400 bg-orange-500/10',
-                    emerald: 'text-emerald-400 bg-emerald-500/10',
-                  };
-                  const textColor: Record<string, string> = {
-                    cyan: 'text-cyan-400',
-                    orange: 'text-orange-400',
-                    emerald: 'text-emerald-400',
-                  };
-                  return (
-                    <div
-                      key={kpi.title}
-                      className="min-w-[140px] sm:min-w-0 bg-slate-800/60 border border-slate-700/40 rounded-2xl p-3.5 sm:p-4 lg:p-5 flex-shrink-0 sm:flex-shrink"
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider">{kpi.title}</span>
-                        <div className={cn('p-1.5 rounded-lg', colorMap[kpi.color])}>
-                          <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                        </div>
-                      </div>
-                      <p className={cn('text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight', textColor[kpi.color] || 'text-white')}>
-                        {kpi.value}
-                      </p>
-                      <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">{kpi.sub}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Recent Quotes + Plan -- stack on mobile, side by side on desktop */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6">
-              {/* Recent Quotes */}
-              <Card className="bg-slate-800/40 border-slate-700/40">
-                <CardHeader className="p-4 lg:p-6 pb-3">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-white text-base sm:text-lg font-bold">Dossiers de chantier</CardTitle>
-                    <Link href="/dashboard/quotes" className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
-                      Tous les devis
-                      <ChevronRight className="h-3 w-3" />
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-4 lg:p-6 pt-0 lg:pt-0">
-                  {loading ? (
-                    <div className="flex justify-center py-10">
-                      <Loader2 className="h-6 w-6 animate-spin text-cyan-600" />
-                    </div>
-                  ) : projects.length === 0 ? (
-                    <div className="text-center py-8 bg-slate-900/30 rounded-xl border border-dashed border-slate-700/40">
-                      <FileText className="h-8 w-8 text-slate-600 mx-auto mb-2" />
-                      <p className="text-sm text-slate-400 mb-3">Aucun dossier de chantier</p>
-                      <Button asChild variant="primary" size="xs"><Link href="/project/new">
-                          <Plus className="h-3.5 w-3.5" />
-                          Créer un chantier
-                      </Link></Button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {(showAllProjects ? projects : projects.slice(0, 5)).map((project) => (
-                        <a key={project.id} href={`/project/${project.id}`}>
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-900/40 hover:bg-slate-900/70 active:scale-[0.99] transition-all border border-slate-800/40 group">
-                            <div className="flex-1 min-w-0 mr-3">
-                              <p className="font-medium text-sm text-white truncate group-hover:text-cyan-400 transition-colors">
-                                {project.title}
-                              </p>
-                              <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">
-                                {new Date(project.created_at).toLocaleDateString('fr-FR', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                })}
-                              </p>
-                            </div>
-                            <StatusBadge status={project.status} />
-                          </div>
-                        </a>
-                      ))}
-                      {projects.length > 5 && (
-                        <Button variant="ghost" aria-expanded={showAllProjects} onClick={() => setShowAllProjects(!showAllProjects)}>
-                          {showAllProjects ? 'Voir les cinq plus récents' : `Afficher les ${projects.length} dossiers`}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Subscription */}
-              <div className="space-y-5">
-                <Card className="bg-slate-800/40 border-slate-700/40">
-                  <CardContent className="p-4 lg:p-6">
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-semibold text-white">Plan d&apos;abonnement</h3>
-                    </div>
-                    <div className="flex items-center justify-between p-3 bg-slate-900/40 rounded-xl border border-slate-800/40">
-                      <div>
-                        <p className="text-sm font-semibold text-white">{projectLimits?.tier_name || 'Plan en cours de chargement'}</p>
-                        <p className="text-[10px] sm:text-xs text-slate-400">Droits appliqués côté serveur</p>
-                      </div>
-                      <Button asChild variant="outline" size="xs"><Link href="/pricing">
-                          Voir les formules
-                      </Link></Button>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="bg-slate-800/40 border-slate-700/40">
-                  <CardContent className="p-4 lg:p-6">
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-semibold text-white">Consommation</h3>
-                      <span className="text-xs font-bold text-slate-400">
-                        {projectLimits?.used || 0}
-                        {projectLimits?.limit === -1 ? '' : ` / ${projectLimits?.limit || 0}`}
-                      </span>
-                    </div>
-
-                    <div className="w-full bg-slate-900/60 rounded-full h-2 overflow-hidden">
-                      {(() => {
-                        const used = projectLimits?.used || 0;
-                        const limit = projectLimits?.limit || 1;
-                        const isUnlimited = limit === -1;
-                        const pct = isUnlimited ? 100 : Math.min((used / limit) * 100, 100);
-                        const atLimit = projectLimits?.has_reached_limit;
-                        const barColor = isUnlimited || isAdmin
-                          ? 'from-cyan-500 to-cyan-600'
-                          : atLimit
-                            ? 'from-red-500 to-red-600'
-                            : 'from-emerald-500 to-emerald-600';
-
-                        return (
-                          <div
-                            className={cn('bg-gradient-to-r h-full rounded-full transition-all duration-500', barColor)}
-                            style={{ width: `${pct}%` }}
-                          />
-                        );
-                      })()}
-                    </div>
-
-                    <p className="text-[10px] sm:text-xs text-slate-400 mt-2">
-                      {isAdmin && projectLimits?.limit === -1
-                        ? 'Accès illimité (admin)'
-                        : projectLimits?.has_reached_limit
-                          ? 'Limite atteinte - passez à un plan supérieur'
-                          : projectLimits?.remaining === -1
-                            ? 'Projets illimités'
-                            : `${projectLimits?.remaining || 0} projet${(projectLimits?.remaining || 0) > 1 ? 's' : ''} restant${(projectLimits?.remaining || 0) > 1 ? 's' : ''}`
-                      }
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-
+            {org && <div className="work-cta">
+              <a className="work-secondary" href={workspaceLink('/project/new', org)}><FolderPlus size={17} aria-hidden="true" />Nouveau chantier</a>
+              <a className="work-primary" href={workspaceLink('/project/new?mode=devis', org)}><Plus size={19} aria-hidden="true" />Créer un devis</a>
+            </div>}
           </div>
-        </main>
+          {error ? <div role="alert" className="work-panel work-state">
+            <CircleAlert aria-hidden="true" />Impossible de charger votre activité.
+            <button type="button" className="work-link" onClick={refresh}>Réessayer</button>
+            {requested !== null && <button className="work-link" onClick={() => setRequested(null)}>Revenir à mon entreprise</button>}
+          </div> : !view || !scope ? <div role="status" className="work-panel work-state">Chargement des dossiers et des devis…</div> : <>
+            <section aria-label="Indicateurs des devis" className="work-metrics">
+              {[
+                { label: 'Brouillons', key: 'draft', count: metrics.drafts, Icon: FilePenLine },
+                { label: 'Envoyés', key: 'sent', count: metrics.sent, Icon: Send },
+                { label: 'Acceptés', key: 'accepted', count: metrics.accepted, Icon: CheckCircle2 },
+              ].map(({ label, key, count, Icon }) => (
+                <a key={key} href={workspaceLink('/dashboard/quotes?statut=' + key, org)} data-state={key}>
+                  <span><Icon size={16} aria-hidden="true" />{label}</span>
+                  <strong>{count}</strong>
+                  <ChevronRight className="work-go" size={16} aria-hidden="true" />
+                </a>
+              ))}
+              <div><span>Devis acceptés TTC</span>
+                <strong>{currency.format(metrics.acceptedValueCents / 100)}</strong>
+                <small>Encaissements non suivis</small>
+              </div>
+            </section>
+            <div className="work-columns">
+              <section className="work-panel work-projects" aria-labelledby="latest-title">
+                <div className="work-section-head">
+                  <h2 id="latest-title">Chantiers récents</h2>
+                  <select className="work-select" value={activeFilter} aria-label="Filtrer les chantiers" onChange={event => {
+                    setFilter(event.target.value as ProjectFilter); setExpanded(false);
+                  }}>
+                    <option value="recent">Tous</option>
+                    {canPin && <option value="favorites">Favoris</option>}
+                    <option value="current">En cours</option>
+                    <option value="completed">Terminés</option>
+                    <option value="archived">Archivés</option>
+                  </select>
+                </div>
+                {view.projects.length > 0 && <input type="search" className="work-input" aria-label="Filtrer mes dossiers par nom"
+                  placeholder="Chantier ou client" value={query} maxLength={80}
+                  onChange={event => { setExpanded(false); setQuery(event.target.value); }} />}
+                {saveError && <p className="work-warning" role="alert">{saveError}</p>}
+                {!projects.length ? <div className="work-state">
+                  <FolderOpen aria-hidden="true" size={26} />
+                  <p>{!view.projects.length ? 'Aucun dossier de chantier.' : activeFilter === 'favorites' && !query
+                    ? 'Sélectionnez l’étoile d’un chantier pour le retrouver ici.' : 'Aucun chantier pour ce filtre.'}</p>
+                  {!view.projects.length ? <a className="work-link" href={workspaceLink('/project/new', org)}>Créer mon premier chantier</a>
+                    : <button className="work-link" onClick={() => { setQuery(''); setFilter('recent'); }}>Afficher tous les dossiers</button>}
+                </div> : <ul>
+                  {(expanded ? projects : projects.slice(0, 5)).map(p => {
+                    const pinned = canPin && scope.favorites.includes(p.id);
+                    return <li key={p.id} className="work-project">
+                      {canPin && <button className="work-icon" type="button" disabled={saving} aria-pressed={pinned}
+                        aria-label={(pinned ? 'Retirer des favoris · ' : 'Ajouter aux favoris · ') + p.title}
+                        onClick={() => void save({ project: p.id, pinned: !pinned })}>
+                        <Star fill={pinned ? 'currentColor' : 'none'} size={18} aria-hidden="true" />
+                      </button>}
+                      <a className="work-row" href={projectLink(p.id)}>
+                        <span className="min-w-0 flex-1"><strong>{p.title}</strong>
+                          <small>{[p.client_name, when(p.updated_at || p.created_at)].filter(Boolean).join(' · ')}</small>
+                        </span>
+                        <StatusBadge status={p.status} />
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </a>
+                    </li>;
+                  })}
+                </ul>}
+                {projects.length > 5 && <button className="work-link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                  {expanded ? 'Voir les cinq plus récents' : 'Afficher les ' + projects.length + ' dossiers'} <ChevronDown size={16} aria-hidden="true" />
+                </button>}
+              </section>
 
-        <MobileBottomNav />
+              <div className="work-today">
+                <section className="work-panel work-priorities" aria-labelledby="priorities-title">
+                  <div className="work-section-head"><h2 id="priorities-title">À suivre</h2>
+                    <a className="work-link" href={workspaceLink('/dashboard/quotes', org)}>Mes devis ({metrics.total})</a>
+                  </div>
+                  {[draft, sent].map((quote, index) => {
+                    if (!quote) return null;
+                    const project = view.projects.find(item => item.id === quote.project_id);
+                    return <a key={quote.id} className="work-priority" href={quoteLink(quote)}>
+                      <div className="work-type">{index === 0 ? 'Reprendre le brouillon' : 'Suivre le devis envoyé'}
+                        <ArrowRight size={17} aria-hidden="true" /></div>
+                      <strong>{quote.quote_title || project?.title || quote.estimate_number || 'Devis'}</strong>
+                      <small>{[quote.estimate_number, quote.client_name, when(quote.created_at)].filter(Boolean).join(' · ')}</small>
+                    </a>;
+                  })}
+                  {!draft && !sent && <div className="work-state"><CheckCircle2 size={24} aria-hidden="true" />
+                    <p>{metrics.total ? 'Aucun devis en attente.' : 'Aucun devis pour le moment.'}</p>
+                    <a className="work-link" href={workspaceLink('/project/new?mode=devis', org)}>Préparer un devis</a>
+                  </div>}
+                </section>
+                <WorkspaceActions key={scope.organization_id} scope={scope} projects={view.projects} saving={saving} saveError={saveError}
+                  onSave={actions => save({ actions })} />
+              </div>
+            </div>
+            <div className="work-plan">
+              <div>
+                <span>Abonnement</span><strong>{plan?.tier_name || 'Formule indisponible'}</strong>
+                {plan && <span>{plan.used} chantier{plan.used > 1 ? 's' : ''} créé{plan.used > 1 ? 's' : ''} ce mois · aucun plafond commercial</span>}
+                <a href="/pricing" className="work-link">Voir les formules <ChevronRight size={14} aria-hidden="true" /></a>
+              </div>
+              {view.admin && <button type="button" className="work-link" aria-expanded={showPlan} onClick={() => setShowPlan(!showPlan)}>
+                <Settings2 size={16} aria-hidden="true" />Simuler une offre
+              </button>}
+            </div>
+            {view.admin && showPlan && <AdminPlanSimulator userId={userId} />}
+          </>}
+        </main>
       </div>
+      <MobileBottomNav admin={!!view?.admin} org={org} />
     </div>
   );
 }

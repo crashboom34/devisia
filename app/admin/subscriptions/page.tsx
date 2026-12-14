@@ -11,28 +11,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Plus, Edit, Shield, CreditCard, Sparkles, AlertCircle } from 'lucide-react';
+import { Plus, Edit, CreditCard, Sparkles } from 'lucide-react';
+import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { supabase } from '@/lib/supabase';
 import { PageHeader } from '@/components/dashboard/PageHeader';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PLAN_LABELS } from '@/lib/plan-labels';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { toast } from 'sonner';
-import { getPlanSwitchError, isSuccessfulPlanSwitch } from '@/lib/admin-plan';
-
-interface AIModel {
-  id: string;
-  provider: string;
-  model_id: string;
-  display_name: string;
-  description: string;
-  cost_per_1k_tokens_input: number;
-  cost_per_1k_tokens_output: number;
-  is_active: boolean;
-  max_tokens: number;
-}
-
 interface SubscriptionTier {
   id: string;
   name: string;
@@ -41,7 +25,7 @@ interface SubscriptionTier {
   price_monthly: number;
   price_yearly: number;
   tier_level: number;
-  ai_model_id: string;
+  ai_model_id: string | null;
   max_projects_per_month: number;
   max_estimates_per_project: number;
   priority_support: boolean;
@@ -57,10 +41,9 @@ interface TierWithModel extends SubscriptionTier {
 }
 
 export default function AdminSubscriptionsPage() {
-  const { loading } = useAuthGuard({ requireAdmin: true });
+  const { loading, adminRole, error: authError } = useAuthGuard({ requireAdmin: true });
   const [tiers, setTiers] = useState<TierWithModel[]>([]);
-  const [aiModels, setAIModels] = useState<AIModel[]>([]);
-  const [savingModelTierId, setSavingModelTierId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTier, setEditingTier] = useState<SubscriptionTier | null>(null);
 
@@ -71,7 +54,6 @@ export default function AdminSubscriptionsPage() {
     price_monthly: 0,
     price_yearly: 0,
     tier_level: 1,
-    ai_model_id: '',
     max_projects_per_month: 10,
     max_estimates_per_project: 3,
     priority_support: false,
@@ -81,10 +63,9 @@ export default function AdminSubscriptionsPage() {
   });
 
   useEffect(() => {
-    if (loading) return;
-    Promise.all([loadTiers(), loadAIModels()]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
+    if (loading || !adminRole || authError) return;
+    void loadTiers();
+  }, [loading, adminRole, authError]);
 
   const loadTiers = async () => {
     const { data, error } = await supabase
@@ -92,26 +73,8 @@ export default function AdminSubscriptionsPage() {
       .select('*')
       .order('tier_level', { ascending: true });
 
-    if (error) {
-      console.error('Error loading tiers:', error);
-    } else {
-      setTiers(data || []);
-    }
-  };
-
-  const loadAIModels = async () => {
-    const { data, error } = await supabase
-      .from('ai_models')
-      .select('id,provider,model_id,display_name,description,cost_per_1k_tokens_input,cost_per_1k_tokens_output,is_active,max_tokens')
-      .eq('is_active', true)
-      .eq('provider', 'openrouter')
-      .order('display_name', { ascending: true });
-
-    if (error) {
-      console.error('Error loading AI models:', error);
-    } else {
-      setAIModels(data || []);
-    }
+    setLoadError(!!error);
+    setTiers(error ? [] : data ?? []);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -129,8 +92,7 @@ export default function AdminSubscriptionsPage() {
         .eq('id', editingTier.id);
 
       if (error) {
-        console.error('Error updating tier:', error);
-        alert('Error updating subscription tier');
+        alert('Impossible de modifier l’offre.');
       } else {
         setDialogOpen(false);
         setEditingTier(null);
@@ -142,8 +104,7 @@ export default function AdminSubscriptionsPage() {
         .insert([dataToSubmit]);
 
       if (error) {
-        console.error('Error creating tier:', error);
-        alert('Error creating subscription tier');
+        alert('Impossible de créer l’offre.');
       } else {
         setDialogOpen(false);
         loadTiers();
@@ -160,7 +121,6 @@ export default function AdminSubscriptionsPage() {
       price_monthly: tier.price_monthly,
       price_yearly: tier.price_yearly,
       tier_level: tier.tier_level,
-      ai_model_id: tier.ai_model_id,
       max_projects_per_month: tier.max_projects_per_month,
       max_estimates_per_project: tier.max_estimates_per_project,
       priority_support: tier.priority_support,
@@ -178,29 +138,9 @@ export default function AdminSubscriptionsPage() {
       .eq('id', tier.id);
 
     if (error) {
-      console.error('Error toggling tier:', error);
+      setLoadError(true);
     } else {
       loadTiers();
-    }
-  };
-
-  const assignModel = async (tier: TierWithModel, modelId: string) => {
-    if (savingModelTierId || !aiModels.some((model) => model.id === modelId)) return;
-    setSavingModelTierId(tier.id);
-    try {
-      const { data, error } = await supabase.rpc('set_subscription_tier_model', {
-        p_tier_id: tier.id,
-        p_model_id: modelId,
-      });
-      if (error) throw error;
-      if (!isSuccessfulPlanSwitch(data)) throw new Error(getPlanSwitchError(data));
-      await loadTiers();
-      toast.success(`Modèle du plan ${tier.display_name} mis à jour`);
-    } catch {
-      console.error('Admin model assignment failed');
-      toast.error('Impossible de modifier le modèle du plan.');
-    } finally {
-      setSavingModelTierId(null);
     }
   };
 
@@ -212,7 +152,6 @@ export default function AdminSubscriptionsPage() {
       price_monthly: 0,
       price_yearly: 0,
       tier_level: 1,
-      ai_model_id: '',
       max_projects_per_month: 10,
       max_estimates_per_project: 3,
       priority_support: false,
@@ -223,87 +162,18 @@ export default function AdminSubscriptionsPage() {
     setEditingTier(null);
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#020617] flex items-center justify-center">
-        <div className="text-white">Loading...</div>
-      </div>
-    );
-  }
-
+  if (authError) return <p role="alert" className="p-6">{authError.message}</p>;
+  if (loading || !adminRole) return <p role="status" className="p-6">Vérification de vos droits…</p>;
   return (
-    <div className="min-h-screen bg-[#020617]">
-      {/* Header */}
-      <header className="bg-slate-900/95 backdrop-blur-xl border-b border-slate-800/50 sticky top-0 z-50 shadow-2xl">
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 shadow-lg shadow-emerald-500/20">
-              <Shield className="h-6 w-6 text-white" />
-            </div>
-            <span className="text-xl sm:text-2xl font-bold text-white tracking-tight">Admin - Subscriptions</span>
-          </div>
-          <Link href="/admin">
-            <Button variant="ghost" className="text-slate-300 hover:text-white">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back
-            </Button>
-          </Link>
+    <div className="workspace min-h-screen">
+      <div className="work-wrap"><WorkspaceHeader space="admin" superAdmin={adminRole === 'super_admin'} /></div>
+      <main className="work-wrap space-y-5 py-6">
+        <PageHeader title="Abonnements" subtitle="Offres, limites et paramètres commerciaux" showBackButton={false} />
+        {loadError && <p role="alert" className="work-warning">Offres indisponibles. <button onClick={loadTiers}>Réessayer</button></p>}
+        <div className="work-panel flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+          <span>Le centre IA regroupe les modèles et les autorisations par abonnement.</span>
+          {adminRole === 'super_admin' && <Link prefetch={false} href="/admin/ai#abonnements" className="work-link">Gérer les droits IA</Link>}
         </div>
-      </header>
-
-      <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 max-w-7xl">
-        <PageHeader
-          title="Subscription Tier Management"
-          subtitle="Configure subscription plans and their AI model assignments"
-          showBackButton={false}
-        />
-
-        <Alert className="mb-6 border-cyan-500/30 bg-cyan-500/10">
-          <AlertCircle className="h-4 w-4 text-cyan-400" />
-          <AlertDescription className="text-slate-300">
-            Choisissez un modèle OpenRouter différent pour chaque plan. Le nouveau choix s’applique aux prochaines analyses et générations ; les devis déjà créés conservent leur modèle.
-          </AlertDescription>
-        </Alert>
-
-        <Card className="bg-gradient-to-br from-slate-800/90 to-slate-800/50 border border-slate-700/50 shadow-2xl mb-6">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-white flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-cyan-400" />
-                  Modèle IA par abonnement
-                </CardTitle>
-                <CardDescription className="text-slate-400">
-                  Configuration actuelle utilisée lors de chaque génération et des questions de chantier.
-                </CardDescription>
-              </div>
-              <Link href="/admin/models" className="text-sm text-cyan-300 hover:text-cyan-200">Gérer les modèles OpenRouter</Link>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {tiers.filter((tier) => ['starter', 'business', 'pro'].includes(tier.name)).map((entry) => (
-                <div
-                  key={entry.id}
-                  className="rounded-lg border border-slate-700/50 bg-slate-900/40 p-4"
-                >
-                  <div className="text-xs text-slate-500 uppercase tracking-wider mb-1">Plan</div>
-                  <div className="text-lg font-semibold text-white capitalize mb-3">{entry.name}</div>
-                  <div className="text-xs text-slate-500 uppercase tracking-wider mb-1">Modele IA</div>
-                  <Select value={entry.ai_model_id || undefined} onValueChange={(value) => assignModel(entry, value)} disabled={!!savingModelTierId}>
-                    <SelectTrigger aria-label={`Modèle IA du plan ${entry.name}`} className="border-slate-600 bg-slate-800 text-white">
-                      <SelectValue placeholder="Sélectionner un modèle" />
-                    </SelectTrigger>
-                    <SelectContent className="border-slate-700 bg-slate-800">
-                      {aiModels.map((model) => <SelectItem key={model.id} value={model.id} className="text-white">{model.display_name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <div className="mt-2 text-xs text-slate-500 font-mono break-all">{entry.ai_model_identifier || 'Aucun modèle affecté'}</div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
 
         <Card className="bg-gradient-to-br from-slate-800/90 to-slate-800/50 border border-slate-700/50 shadow-2xl">
           <CardHeader>
@@ -311,10 +181,10 @@ export default function AdminSubscriptionsPage() {
               <div>
                 <CardTitle className="text-white flex items-center gap-2">
                   <CreditCard className="h-5 w-5 text-cyan-400" />
-                  Subscription Tiers
+                  Offres disponibles
                 </CardTitle>
                 <CardDescription className="text-slate-400">
-                  Manage pricing plans and AI model mappings
+                  Tarifs et limites enregistrés
                 </CardDescription>
               </div>
               <Dialog open={dialogOpen} onOpenChange={(open) => {
@@ -324,36 +194,36 @@ export default function AdminSubscriptionsPage() {
                 <DialogTrigger asChild>
                   <Button className="bg-gradient-to-r from-cyan-600 to-cyan-700 hover:from-cyan-700 hover:to-cyan-800 text-white shadow-lg shadow-cyan-600/20">
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Tier
+                    Ajouter une offre
                   </Button>
                 </DialogTrigger>
                 <DialogContent className="bg-slate-900 border-slate-700 text-white max-w-2xl max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
-                    <DialogTitle>{editingTier ? 'Edit' : 'Create'} Subscription Tier</DialogTitle>
+                    <DialogTitle>{editingTier ? 'Modifier l’offre' : 'Créer une offre'}</DialogTitle>
                     <DialogDescription className="text-slate-400">
-                      Configure the subscription plan and assign an AI model
+                      Vérifiez les tarifs et les limites avant d’enregistrer.
                     </DialogDescription>
                   </DialogHeader>
                   <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="name" className="text-slate-300">Plan ID (slug)</Label>
+                        <Label htmlFor="name" className="text-slate-300">Identifiant du plan</Label>
                         <Input
                           id="name"
                           value={formData.name}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          placeholder="e.g., professional"
+                          placeholder="ex. professionnel"
                           required
                           className="bg-slate-800/50 border-slate-700 text-white"
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="display_name" className="text-slate-300">Display Name</Label>
+                        <Label htmlFor="display_name" className="text-slate-300">Nom affiché</Label>
                         <Input
                           id="display_name"
                           value={formData.display_name}
                           onChange={(e) => setFormData({ ...formData, display_name: e.target.value })}
-                          placeholder="e.g., Professional"
+                          placeholder="ex. Professionnel"
                           required
                           className="bg-slate-800/50 border-slate-700 text-white"
                         />
@@ -366,7 +236,7 @@ export default function AdminSubscriptionsPage() {
                         id="description"
                         value={formData.description}
                         onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                        placeholder="User-facing description of the plan"
+                        placeholder="Description visible par les clients"
                         className="bg-slate-800/50 border-slate-700 text-white"
                         rows={3}
                       />
@@ -374,7 +244,7 @@ export default function AdminSubscriptionsPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="price_monthly" className="text-slate-300">Monthly Price ($)</Label>
+                        <Label htmlFor="price_monthly" className="text-slate-300">Tarif mensuel</Label>
                         <Input
                           id="price_monthly"
                           type="number"
@@ -385,7 +255,7 @@ export default function AdminSubscriptionsPage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="price_yearly" className="text-slate-300">Yearly Price ($)</Label>
+                        <Label htmlFor="price_yearly" className="text-slate-300">Tarif annuel</Label>
                         <Input
                           id="price_yearly"
                           type="number"
@@ -399,7 +269,7 @@ export default function AdminSubscriptionsPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="tier_level" className="text-slate-300">Tier Level</Label>
+                        <Label htmlFor="tier_level" className="text-slate-300">Niveau</Label>
                         <Input
                           id="tier_level"
                           type="number"
@@ -412,7 +282,7 @@ export default function AdminSubscriptionsPage() {
                         <p className="text-xs text-slate-500">1=Basic, 2=Pro, 3=Premium, 4+=Enterprise</p>
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="sort_order" className="text-slate-300">Sort Order</Label>
+                        <Label htmlFor="sort_order" className="text-slate-300">Ordre d’affichage</Label>
                         <Input
                           id="sort_order"
                           type="number"
@@ -424,23 +294,7 @@ export default function AdminSubscriptionsPage() {
                     </div>
 
                     <div className="space-y-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4">
-                      <Label htmlFor="ai_model_id" className="text-cyan-400 flex items-center gap-2">
-                        <Sparkles className="h-4 w-4" />
-                        AI Model Assignment (Admin Only)
-                      </Label>
-                      <Select value={formData.ai_model_id} onValueChange={(value) => setFormData({ ...formData, ai_model_id: value })}>
-                        <SelectTrigger className="bg-slate-800/50 border-slate-700 text-white">
-                          <SelectValue placeholder="Select AI model for this tier" />
-                        </SelectTrigger>
-                        <SelectContent className="bg-slate-800 border-slate-700">
-                          {aiModels.map((model) => (
-                            <SelectItem key={model.id} value={model.id} className="text-white hover:bg-slate-700">
-                              {model.display_name} ({model.provider})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-slate-500">This information is hidden from users</p>
+                      <p className="text-sm text-slate-300">Les changements d’offre conservent les droits IA configurés séparément.</p>
                       {formData.name && PLAN_LABELS[formData.name.toLowerCase()] && (
                         <div className="mt-2 flex items-center gap-2 px-3 py-2 bg-slate-700/40 border border-slate-600 rounded-md">
                           <span className="text-xs text-slate-400">Label affiché aux utilisateurs :</span>
@@ -453,7 +307,7 @@ export default function AdminSubscriptionsPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="max_projects" className="text-slate-300">Max Projects/Month</Label>
+                        <Label htmlFor="max_projects" className="text-slate-300">Générations IA de devis par mois</Label>
                         <Input
                           id="max_projects"
                           type="number"
@@ -463,7 +317,7 @@ export default function AdminSubscriptionsPage() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="max_estimates" className="text-slate-300">Max Estimates/Project</Label>
+                        <Label htmlFor="max_estimates" className="text-slate-300">Devis par chantier</Label>
                         <Input
                           id="max_estimates"
                           type="number"
@@ -480,7 +334,7 @@ export default function AdminSubscriptionsPage() {
                         checked={formData.priority_support}
                         onCheckedChange={(checked) => setFormData({ ...formData, priority_support: checked })}
                       />
-                      <Label htmlFor="priority_support" className="text-slate-300">Priority Support</Label>
+                      <Label htmlFor="priority_support" className="text-slate-300">Assistance prioritaire</Label>
                     </div>
 
                     <div className="flex items-center space-x-2">
@@ -494,10 +348,10 @@ export default function AdminSubscriptionsPage() {
 
                     <DialogFooter>
                       <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} className="border-slate-700 text-slate-300">
-                        Cancel
+                        Annuler
                       </Button>
                       <Button type="submit" className="bg-gradient-to-r from-cyan-600 to-cyan-700 hover:from-cyan-700 hover:to-cyan-800">
-                        {editingTier ? 'Update' : 'Create'} Tier
+                        {editingTier ? 'Enregistrer' : 'Créer l’offre'}
                       </Button>
                     </DialogFooter>
                   </form>
@@ -510,12 +364,12 @@ export default function AdminSubscriptionsPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="border-slate-700/50 hover:bg-slate-800/50">
-                    <TableHead className="text-slate-300">Tier</TableHead>
-                    <TableHead className="text-slate-300">Level</TableHead>
-                    <TableHead className="text-slate-300">Price</TableHead>
-                    <TableHead className="text-slate-300">AI Model</TableHead>
+                    <TableHead className="text-slate-300">Offre</TableHead>
+                    <TableHead className="text-slate-300">Niveau</TableHead>
+                    <TableHead className="text-slate-300">Tarifs</TableHead>
+                    <TableHead className="text-slate-300">Modèle IA</TableHead>
                     <TableHead className="text-slate-300">Limites</TableHead>
-                    <TableHead className="text-slate-300">Status</TableHead>
+                    <TableHead className="text-slate-300">Statut</TableHead>
                     <TableHead className="text-slate-300 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -529,12 +383,12 @@ export default function AdminSubscriptionsPage() {
                         </div>
                       </TableCell>
                       <TableCell className="text-slate-300">
-                        <span className="px-2 py-1 rounded bg-slate-700/50 text-xs">Level {tier.tier_level}</span>
+                        <span className="px-2 py-1 rounded bg-slate-700/50 text-xs">Niveau {tier.tier_level}</span>
                       </TableCell>
                       <TableCell className="text-slate-300">
                         <div className="text-sm">
-                          <div>${tier.price_monthly}/mo</div>
-                          <div className="text-xs text-slate-500">${tier.price_yearly}/yr</div>
+                          <div>{tier.price_monthly} €/mois</div>
+                          <div className="text-xs text-slate-500">{tier.price_yearly} €/an</div>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -554,11 +408,11 @@ export default function AdminSubscriptionsPage() {
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-500 text-sm">No model assigned</span>
+                          <span className="text-slate-500 text-sm">Aucun modèle affecté</span>
                         )}
                       </TableCell>
                       <TableCell className="text-slate-300 text-sm">
-                        <div>{tier.max_projects_per_month >= 999999 ? 'Illimités' : `${tier.max_projects_per_month} devis/mois`}</div>
+                        <div>{tier.max_projects_per_month >= 999999 ? 'Générations IA illimitées' : `${tier.max_projects_per_month} générations IA/mois`}</div>
                         <div className="text-xs text-slate-500">
                           {(tier as any).max_clients >= 999999 ? 'Clients illimités' : `${(tier as any).max_clients ?? '—'} clients max`}
                         </div>
@@ -571,6 +425,7 @@ export default function AdminSubscriptionsPage() {
                       </TableCell>
                       <TableCell>
                         <Switch
+                          aria-label={'Activer l’offre ' + tier.display_name}
                           checked={tier.is_active}
                           onCheckedChange={() => handleToggleActive(tier)}
                         />
@@ -579,6 +434,7 @@ export default function AdminSubscriptionsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={'Modifier l’offre ' + tier.display_name}
                           onClick={() => handleEdit(tier)}
                           className="text-slate-300 hover:text-white hover:bg-slate-700"
                         >

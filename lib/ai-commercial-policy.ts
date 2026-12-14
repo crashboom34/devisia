@@ -33,6 +33,15 @@ function commercialApiId(model: CommercialAiModel | undefined): string | undefin
   return model.provider === 'openai' ? model.model_id : `${model.provider}/${model.model_id}`;
 }
 
+export function commercialReferenceFor(model: CommercialAiModel): string | undefined {
+  if (model.provider !== 'openai') return undefined;
+  return Object.keys(EXPECTED_MODEL_IDS).find((tier) => EXPECTED_MODEL_IDS[tier] === model.model_id);
+}
+
+export function canSelectCommercialDefault(tier: string, model: CommercialAiModel): boolean {
+  return commercialReferenceFor(model) === tier && model.is_active && model.availability === 'available';
+}
+
 function unique(values: Array<string | null | undefined>): string[] {
   return Array.from(new Set(values.filter((value): value is string => Boolean(value))));
 }
@@ -52,7 +61,10 @@ export function activeModelsAllowedForTier<T extends CommercialAiModel>(
   if (!tier) return [];
   const allowed = new Set(effectiveTierModelIds(tier));
   return models.filter((model) =>
-    allowed.has(model.id) && model.is_active && model.availability === 'available'
+    allowed.has(model.id) && model.is_active && model.availability === 'available' && (
+      canSelectCommercialDefault(tier.name, model)
+      || (tier.name === 'business' && commercialReferenceFor(model) === 'pro' && tier.ai_allowed_model_ids.includes(model.id))
+    )
   );
 }
 

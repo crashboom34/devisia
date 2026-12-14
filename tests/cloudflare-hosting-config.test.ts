@@ -17,7 +17,10 @@ describe('hébergement Cloudflare Workers Free', () => {
 
   it('empêche Vercel de publier main lors d’une future fusion', () => {
     expect(JSON.parse(read('vercel.json')).git.deploymentEnabled.main).toBe(false);
-    for (const branch of ['codex/v13-plans-metres', 'codex/cf-opennext-experiment']) {
+    const rules = JSON.parse(read('vercel.json')).git.deploymentEnabled;
+    expect(Object.values(rules).every(value => value === false)).toBe(true);
+    for (const branch of ['codex/v13-plans-metres', 'codex/cf-opennext-experiment',
+      'codex/v137-commercial-control-center', 'codex/v138-atelier', 'codex/v14-vision']) {
       expect(JSON.parse(read('vercel.json')).git.deploymentEnabled[branch]).toBe(false);
     }
   });

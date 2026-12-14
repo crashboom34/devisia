@@ -28,11 +28,37 @@ async function readStaticDocument(route) {
   return document;
 }
 
-const routes = ['/admin', '/admin/beta', '/pricing', '/pricing/new'];
+const routes = ['/dashboard', '/dashboard/quotes', '/project/new', '/admin', '/admin/ai', '/admin/beta', '/pricing', '/pricing/new'];
 const [html, ...commercialDocuments] = await Promise.all(
   ['/project/shell', ...routes].map(readStaticDocument),
 );
 const commercialHtml = Object.fromEntries(routes.map((route, index) => [route, commercialDocuments[index]]));
+// A change of prerender protocol must be qualified again. Never choose a file
+// from a request header or interpolate a query, cookie or router-state value.
+async function navigationFor(route) {
+  const entry = manifest.routes[route];
+  assert.equal(entry.dataRoute, route + '.rsc');
+  const base = `.next/server/app${route}`;
+  const meta = JSON.parse(await readFile(base + '.meta', 'utf8'));
+  const page = route + '/__PAGE__';
+  assert.deepEqual([...meta.segmentPaths].sort(), ['/_tree', '/_full', page].sort());
+  assert.equal(meta.headers['x-nextjs-prerender'], '1');
+  assert.equal(meta.headers['x-nextjs-stale-time'], '300');
+  const read = async suffix => {
+    const bytes = await readFile(base + suffix);
+    const text = bytes.toString('utf8');
+    assert.ok(bytes.length > 0 && bytes.length <= 128 * 1024 && Buffer.from(text).equals(bytes));
+    assert.ok(!/service_role|sb_secret_|access_token|refresh_token|authorization:|set-cookie:/i.test(text),
+      `Indicateur privé dans la navigation ${route}`);
+    return text;
+  };
+  const full = await read('.rsc');
+  assert.equal(await read('.segments/_full.segment.rsc'), full);
+  return [route, {
+    full, tree: await read('.segments/_tree.segment.rsc'), page: await read('.segments' + page + '.segment.rsc'),
+  }];
+}
+const navigation = Object.fromEntries(await Promise.all(routes.map(navigationFor)));
 const client = { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: key };
 await writeFile('.open-next/devisia.mjs',
-  `export const html = ${JSON.stringify(html)};\nexport const commercialHtml = ${JSON.stringify(commercialHtml)};\nexport const client = ${JSON.stringify(client)};\n`);
+  `export const html = ${JSON.stringify(html)};\nexport const commercialHtml = ${JSON.stringify(commercialHtml)};\nexport const navigation = ${JSON.stringify(navigation)};\nexport const client = ${JSON.stringify(client)};\n`);

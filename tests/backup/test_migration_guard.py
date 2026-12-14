@@ -78,6 +78,36 @@ class MigrationGuardTests(unittest.TestCase):
                     profile=final,
                 )
 
+    def test_workspace_candidate_has_six_explicit_additions_and_no_alias(self):
+        baseline = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
+        candidate = load_profile(PROFILES, "candidate_workspace_v1_3_8")
+        added = ("20261214080000", "20261214081000", "20261214092000", "20261214100000", "20261214103000", "20261214110000")
+        self.assertEqual(candidate.versions, (*baseline.versions, *added))
+        self.assertEqual(len(candidate.versions), 70)
+        self.assertEqual(candidate.forbidden_versions, baseline.forbidden_versions)
+        self.assertNotIn("20261212171405", candidate.versions)
+        for version in added:
+            self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+
+    def test_workspace_quota_fix_keeps_the_70_checkpoint_and_requires_the_71st_version(self):
+        baseline = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
+        checkpoint = load_profile(PROFILES, "candidate_workspace_v1_3_8")
+        fixed = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        version = "20261214113000"
+        self.assertEqual(len(fixed.versions), 71)
+        self.assertEqual(fixed.versions, (*checkpoint.versions, version))
+        self.assertEqual(fixed.versions[:64], baseline.versions)
+        self.assertEqual(fixed.forbidden_versions, baseline.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        for profile in (baseline, checkpoint, fixed):
+            for other in (baseline, checkpoint, fixed):
+                if profile is not other:
+                    with self.subTest(profile=profile.name, other=other.name), self.assertRaises(MigrationGuardError):
+                        validate_migration_state(
+                            project=profile.project, identity=identity, versions=other.versions, profile=profile,
+                        )
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

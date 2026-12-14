@@ -1,5 +1,130 @@
 export type RoutingMode = 'manual' | 'automatic' | 'economic' | 'performance';
 
+export type AiCatalogCategory = 'operational' | 'specialized' | 'experimental' | 'archived';
+
+export interface AiModelPreparationInput {
+  model_id: string;
+  display_name: string;
+  availability: string;
+  catalog_category: AiCatalogCategory;
+  input_cost_usd_per_million: number | null;
+  output_cost_usd_per_million: number | null;
+  pricing_verified_at: string | null;
+  metadata_source: string | null;
+  context_window_tokens: number | null;
+  max_output_tokens: number | null;
+  supports_structured_outputs: boolean;
+  supports_tools: boolean;
+  supports_vision: boolean;
+  supports_audio: boolean;
+  reasoning_efforts: string[];
+  last_discovered_at: string | null;
+  provider_connection_status: string | null;
+}
+
+export interface AiModelPreparationRequest {
+  structuredOutputs: boolean;
+  tools: boolean;
+  vision: boolean;
+  audio: boolean;
+}
+
+export interface AiModelPreparationResult {
+  ready: boolean;
+  blockers: string[];
+  verified: string[];
+}
+
+export const AI_CATALOG_CATEGORY_LABELS: Record<AiCatalogCategory, string> = {
+  operational: 'Modèles opérationnels',
+  specialized: 'Modèles spécialisés',
+  experimental: 'Modèles expérimentaux',
+  archived: 'Modèles archivés',
+};
+
+export const AI_ADMIN_HASH_TARGETS = {
+  abonnements: { tab: 'plans', sectionId: 'abonnements' },
+  modeles: { tab: 'models', sectionId: 'modeles' },
+  consommation: { tab: 'usage', sectionId: 'consommation' },
+  budgets: { tab: 'budgets', sectionId: 'budgets' },
+  securite: { tab: 'budgets', sectionId: 'securite' },
+  parametres: { tab: 'modes', sectionId: 'parametres' },
+} as const;
+
+export function isForbiddenAstra63Model(model: Pick<AiModelPreparationInput, 'model_id' | 'display_name'>): boolean {
+  const identity = `${model.model_id} ${model.display_name}`.toLocaleLowerCase('en-US');
+  return identity.includes('astra') && /(?:^|[^0-9])6[._/-]?3(?:[^0-9]|$)/.test(identity);
+}
+
+export function simulateModelPreparation(
+  model: AiModelPreparationInput,
+  requested: AiModelPreparationRequest,
+): AiModelPreparationResult {
+  const blockers: string[] = [];
+  const verified: string[] = [];
+
+  if (isForbiddenAstra63Model(model)) blockers.push('GPT-6.3 Astra n’est pas autorisé dans ce candidat.');
+
+  if (model.catalog_category === 'archived') blockers.push('Le modèle est archivé. Reclassez-le avant toute activation.');
+  else verified.push('Catégorie compatible avec une préparation');
+
+  if (
+    model.availability !== 'available'
+    || !model.last_discovered_at
+    || model.provider_connection_status !== 'connected'
+  ) blockers.push('La disponibilité fournisseur n’est pas attestée par une synchronisation connectée.');
+  else verified.push('Disponibilité fournisseur attestée');
+
+  const hasVerifiedPricing = model.input_cost_usd_per_million !== null
+    && model.input_cost_usd_per_million >= 0
+    && model.output_cost_usd_per_million !== null
+    && model.output_cost_usd_per_million >= 0
+    && Boolean(model.pricing_verified_at)
+    && Boolean(model.metadata_source?.match(/^https:\/\/\S+$/i));
+  if (!hasVerifiedPricing) blockers.push('Tarifs, date ou source de métadonnées incomplets.');
+  else verified.push('Tarifs datés et sourcés');
+
+  if (!model.context_window_tokens || !model.max_output_tokens) blockers.push('Limites de contexte ou de sortie manquantes.');
+  else verified.push('Limites techniques renseignées');
+
+  const hasCapabilityProfile = model.supports_structured_outputs
+    || model.supports_tools
+    || model.supports_vision
+    || model.supports_audio
+    || model.reasoning_efforts.length > 0;
+  if (!hasCapabilityProfile) blockers.push('Le profil de capacités n’est pas renseigné.');
+  else verified.push('Profil de capacités renseigné');
+
+  const capabilities: Array<[keyof AiModelPreparationRequest, keyof AiModelPreparationInput, string]> = [
+    ['structuredOutputs', 'supports_structured_outputs', 'sorties structurées'],
+    ['tools', 'supports_tools', 'outils'],
+    ['vision', 'supports_vision', 'vision'],
+    ['audio', 'supports_audio', 'audio'],
+  ];
+  for (const [requestKey, modelKey, label] of capabilities) {
+    if (!requested[requestKey]) continue;
+    if (!model[modelKey]) blockers.push(`Capacité requise absente : ${label}.`);
+    else verified.push(`Capacité compatible : ${label}`);
+  }
+
+  return { ready: blockers.length === 0, blockers, verified };
+}
+
+export function modelActivationBlockers(model: AiModelPreparationInput): string[] {
+  const preparation = simulateModelPreparation(model, {
+    structuredOutputs: false,
+    tools: false,
+    vision: false,
+    audio: false,
+  });
+  return [
+    ...(model.catalog_category === 'operational'
+      ? []
+      : ['Classez le modèle comme opérationnel avant de l’activer.']),
+    ...preparation.blockers,
+  ];
+}
+
 export interface AiUsageEvent {
   id: string;
   organization_id: string | null;

@@ -22,6 +22,16 @@ export interface ProjectLimitInfo {
   tier_name: string;
 }
 
+function isProjectLimit(data: unknown): data is ProjectLimitInfo {
+  if (!data || typeof data !== 'object' || 'error' in data) return false;
+  const { limit, used, remaining, has_reached_limit: reached, tier_name: tier } = data as ProjectLimitInfo;
+  if (![limit, used, remaining].every(Number.isSafeInteger) || limit < -1 || used < 0 ||
+      typeof reached !== 'boolean' || typeof tier !== 'string' || !tier.trim()) return false;
+  return limit === -1
+    ? !reached && remaining === -1
+    : remaining === Math.max(0, limit - used) && reached === (used >= limit);
+}
+
 /**
  * Get user's current subscription information
  * Returns generic capability info WITHOUT exposing AI model details
@@ -92,86 +102,13 @@ export async function isUserAdmin(userId: string): Promise<boolean> {
 }
 
 /**
- * Check if user has reached their project limit
- * Uses database function for secure calculation
- * Admins see their simulated plan limits OR unlimited if no plan simulation
+ * Read monthly project activity. Project creation has no commercial ceiling;
+ * AI estimate quotas are enforced by the separate reservation RPC.
  */
 export async function checkProjectLimit(userId: string): Promise<ProjectLimitInfo> {
-  try {
-    // First, check if admin has a simulated plan (active subscription)
-    const { data: subscription } = await supabase
-      .from('user_subscriptions')
-      .select(`
-        *,
-        subscription_tiers:tier_id (
-          name,
-          display_name,
-          max_projects_per_month
-        )
-      `)
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .maybeSingle();
-
-    // If admin is simulating a plan, use the RPC to get real limits
-    if (subscription) {
-      const { data, error } = await supabase.rpc('check_project_limit', {
-        p_user_id: userId,
-      });
-
-      if (error) {
-        console.error('Error checking project limit:', error);
-        return {
-          limit: 5,
-          used: 0,
-          remaining: 5,
-          has_reached_limit: false,
-          tier_name: 'Free',
-        };
-      }
-
-      return data;
-    }
-
-    // If no subscription but is admin, give unlimited access
-    const isAdmin = await isUserAdmin(userId);
-    if (isAdmin) {
-      return {
-        limit: -1,
-        used: 0,
-        remaining: -1,
-        has_reached_limit: false,
-        tier_name: 'Admin - Illimite',
-      };
-    }
-
-    // Regular user with no subscription - use RPC
-    const { data, error } = await supabase.rpc('check_project_limit', {
-      p_user_id: userId,
-    });
-
-    if (error) {
-      console.error('Error checking project limit:', error);
-      return {
-        limit: 5,
-        used: 0,
-        remaining: 5,
-        has_reached_limit: false,
-        tier_name: 'Free',
-      };
-    }
-
-    return data;
-  } catch (error) {
-    console.error('Error in checkProjectLimit:', error);
-    return {
-      limit: 5,
-      used: 0,
-      remaining: 5,
-      has_reached_limit: false,
-      tier_name: 'Free',
-    };
-  }
+  const { data, error } = await supabase.rpc('check_project_limit', { p_user_id: userId });
+  if (error || !isProjectLimit(data)) throw new Error('Limites indisponibles');
+  return data;
 }
 
 /**
@@ -208,9 +145,8 @@ export function getAICapabilityDescription(tierLevel: number): string {
 }
 
 /**
- * Check if user can create a new project
- * Returns both permission and helpful message
- * Respects simulated plan limits for admins
+ * Compatibility helper for callers that still ask before creating a project.
+ * Availability of the usage counter never creates a commercial restriction.
  */
 export async function canCreateProject(userId: string): Promise<{
   allowed: boolean;
@@ -218,53 +154,16 @@ export async function canCreateProject(userId: string): Promise<{
   upgrade_url?: string;
   isAdmin?: boolean;
 }> {
-  const limitInfo = await checkProjectLimit(userId);
+  const limitInfo = await checkProjectLimit(userId).catch(() => null);
   const isAdmin = await isUserAdmin(userId);
-
-  if (limitInfo.has_reached_limit) {
-    return {
-      allowed: false,
-      message: `Vous avez atteint votre limite de ${limitInfo.limit} projets par mois sur le plan ${limitInfo.tier_name}.`,
-      upgrade_url: '/pricing/new',
-      isAdmin: isAdmin,
-    };
-  }
-
-  const remainingText = limitInfo.limit === -1
-    ? 'Projets illimites'
-    : `${limitInfo.remaining} projet${limitInfo.remaining > 1 ? 's' : ''} restant${limitInfo.remaining > 1 ? 's' : ''} ce mois`;
 
   return {
     allowed: true,
-    message: remainingText,
+    message: limitInfo
+      ? `${limitInfo.used} chantier${limitInfo.used > 1 ? 's' : ''} créé${limitInfo.used > 1 ? 's' : ''} ce mois, sans plafond commercial.`
+      : 'Création de chantier sans plafond commercial.',
     isAdmin: isAdmin,
   };
-}
-
-/**
- * Increment user's project usage counter
- * Called after successful project creation
- */
-export async function incrementProjectUsage(userId: string): Promise<void> {
-  try {
-    const { data: subscription } = await supabase
-      .from('user_subscriptions')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .single();
-
-    if (subscription) {
-      await supabase
-        .from('user_subscriptions')
-        .update({
-          projects_used_this_period: (subscription.projects_used_this_period || 0) + 1,
-        })
-        .eq('id', subscription.id);
-    }
-  } catch (error) {
-    console.error('Error incrementing project usage:', error);
-  }
 }
 
 /**
@@ -274,9 +173,9 @@ export function getUpgradeSuggestion(tierLevel: number): string | null {
   switch (tierLevel) {
     case 0:
     case 1:
-      return 'Passez à Business pour augmenter vos limites de projets';
+      return 'Passez à Business pour augmenter vos générations IA de devis';
     case 2:
-      return 'Passez à Pro pour davantage de projets et le support prioritaire';
+      return 'Passez à Pro pour davantage de générations IA et le support prioritaire';
     case 3:
       return null; // Already on highest tier
     default:
