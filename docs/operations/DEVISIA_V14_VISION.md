@@ -1,8 +1,44 @@
-# Devisia Vision · prototype V1.4
+# Devisia Vision · V1.4 sur environnement isolé
+
+## Deux modes vérifiables
+
+Le [prototype autonome](../../prototype/vision) reste disponible sans compte. La [PR #38](https://github.com/crashboom34/devisia/pull/38) ajoute une étude dans le dossier chantier. Elle reprend la séparation des quotas de V1.3.8 et utilise le profil local à 72 versions. Aucune migration Vision n’est envoyée aux services hébergés. Le rendu distant reste fermé. Production et isolat Cloudflare continuent à utiliser leur version propre.
+
+### Essai depuis le chantier
+
+1. Dans la recette locale, ouvrir le chantier « Maison des pins », puis Plans et Devisia Vision. Sélectionner la version validée du plan de séjour et de la façade sud. Les deux pièces proviennent du [générateur synthétique](../../scripts/vision/synthetic-sheets.mjs). L’interface vérifie leurs SHA-256 avant d’utiliser la géométrie commune.
+2. Contrôler les cotes, les ouvertures et la page source. Choisir la vue extérieure, le revêtement, la teinte et les menuiseries. Passer à l’intérieur pour régler le mobilier. Une modification des finitions conserve les cotes.
+3. Enregistrer une variante, puis comparer une autre finition au moyen du séparateur. Les touches de direction déplacent le curseur. Seules les variantes fondées sur la même vue, les mêmes versions et les mêmes pages sont proposées.
+4. Recharger le dossier et reprendre la variante dans l’historique de l’entreprise. Déplier les sources pour retrouver le nom, la validation, la page, la version, l’empreinte et le barème utilisé. Une reprise après une perte de réponse réutilise la même opération et confronte aussi les paramètres enregistrés.
+5. Le super-administrateur peut consulter les plafonds et le cumul fictif du mois dans les centres commercial et IA. Cette lecture ne contient aucun identifiant de chantier ou d’entreprise. Les plafonds affichés pour le chantier et le cumul de tous les chantiers ont des périmètres différents.
+
+### Conditions serveur
+
+La [migration locale](../../supabase/migrations/20261214120000_vision_persistence.sql) ne change aucun avantage ni tarif. La liste blanche des documents est vide par défaut. Seule la [fixture](../../supabase/tests/vision-persistence-fixture.sql) inscrit les deux empreintes et ouvre une simulation limitée à une entreprise fictive. Les drapeaux du navigateur ne confèrent jamais de droit.
+
+| Usage | Contrôle obligatoire |
+| --- | --- |
+| Étude vectorielle locale, y compris les deux vues | Session, membre de l’entreprise du chantier, Plans activé, droits `plans_metres` et `plan_vision`, simulation disponible, IA Vision arrêtée et fournisseur interdit |
+| Lecture, comparaison, enregistrement et reprise | Pièces du même dossier, versions validées et présentes, pages admissibles, empreintes autorisées et provenance cohérente. La lecture directe suit les mêmes restrictions que les RPC. |
+| Rendu distant à partir des plans | Hors périmètre. `architectural_render` et ses prérequis restent fermés. Une perspective locale ne donne aucun droit de transmettre un plan. |
+| Supervision globale | `get_vision_simulation_admin` en lecture seule réservée au super-administrateur. Une lecture indisponible ne confère aucun accès. |
+
+La simulation dispose de **12 variantes et 400 000 micro-USD fictifs par chantier et par mois UTC**. Ces valeurs d’exercice ne sont pas des plafonds d’abonnement. La base fixe le coût, verrouille l’admission concurrente et garantit l’unicité d’une opération par auteur et entreprise. Un retrait de droit ou de document masque l’historique concerné, sans rembourser artificiellement le compteur ni supprimer les lignes. Le champ de coût réel reste nul au sens SQL. Les devis, réservations, usages et budgets IA restent indépendants.
+
+Le [contrat de rendu](../../lib/vision/workspace.ts) reçoit uniquement une vue, des dimensions de démonstration et des finitions. Il n’accepte aucun transport réseau, secret, plan brut ou instruction libre. Une future intégration aurait besoin d’un adaptateur serveur distinct, avec vérification des droits sur chaque source, consentement par opération, réservation budgétaire, reprise idempotente et rapprochement de la facture réelle. Aucun fournisseur n’est activé dans cette branche.
+
+### Reproduire et revenir en arrière
+
+- [La CI](../../.github/workflows/qualification.yml) prépare des bases PostgreSQL 17 dédiées sur la boucle locale. Exécuter d’abord `commercial-rehearse.py --workspace --with-browser`, puis [vision-rehearse.py](../../supabase/tests/vision-rehearse.py) sur la copie à 71. La seconde commande refuse une cible inattendue et crée des bases distinctes pour le schéma, la concurrence et le navigateur.
+- Le serveur Next en mode développement et Supabase doivent tous deux rester en HTTP de boucle locale. L’environnement d’essai exige `NEXT_PUBLIC_VISION_SIMULATION_ENABLED=true`, `NEXT_PUBLIC_PLANS_METRES_ENABLED=true` et `NEXT_PUBLIC_PLAN_VISION_ENABLED=false`. Aucun droit réel ni donnée professionnelle n’est requis.
+- [Le parcours Playwright](../../tests/vision-project.e2e.mjs) remplace l’authentification, les données générales du chantier et le transport PostgREST par des fixtures. Les requêtes Vision sont exécutées sur PostgreSQL sous le rôle authentifié avec les règles RLS. Cela ne qualifie ni une authentification hébergée ni le traitement de plans réels.
+- Pour fermer l’essai, arrêter le serveur de développement et la base locale puis désactiver le drapeau de simulation. Une fermeture commerciale est également testée côté serveur. Les migrations locales restent hors de V1.3.8. Aucune restauration sur la production n’est nécessaire.
+
+## Prototype autonome initial
 
 ## Ce que l’on peut essayer
 
-La branche `codex/v14-vision` part du candidat V1.3.8 `a60a02d7f32a6b47039642ce3d242a18ae0f91ef`. Elle ne crée aucune route publique de génération, migration, clé ou dépendance. Le livrable principal est un fichier HTML autonome qui fonctionne depuis le disque. Les deux encarts de préparation dans l’administration sont réservés au Super Administrateur.
+Le prototype du 13 décembre partait du candidat V1.3.8 `a60a02d7f32a6b47039642ce3d242a18ae0f91ef`. Ce fichier HTML fonctionne depuis le disque. Sa consultation seule ne requiert ni migration, ni clé, ni compte. Les deux encarts de préparation dans l’administration sont réservés au Super Administrateur.
 
 Depuis un dépôt muni des versions du fichier de verrouillage, avec Node 22.23.5, exécuter `npm run vision:build`. Le fichier est créé sous `out/`. Un chemin HTML explicite peut être passé après `--`. Un fichier existant est refusé pour préserver l’exemplaire précédent. Ouvrir le fichier généré dans un navigateur moderne.
 
@@ -28,21 +64,21 @@ Il s’agit de perspectives vectorielles illustratives. L’analyse de documents
 
 ## Contrôle commercial et technique
 
-Le [registre des opérations](../../lib/vision/rules.ts) est partagé par les deux panneaux administratifs. Les capacités sont réutilisées pour éviter une deuxième définition des droits. Les six actions présentent le même état fermé dans les centres commercial et IA.
+Le [registre des opérations](../../lib/vision/rules.ts) est partagé par les deux panneaux administratifs. Les capacités sont réutilisées pour éviter une deuxième définition des droits. Les cartes décrivent les futures opérations distantes. La simulation vectorielle locale relève du contrat de dossier décrit plus haut.
 
 | Opération prévue | Contrôle associé | Condition pour une version ultérieure |
 | --- | --- | --- |
 | Dossier, palette, comparaison et historique | `plan_vision` | Rôle, entreprise, chantier et pièces autorisés. Toute lecture distante de document nécessite aussi les contrôles du format et du module. |
-| Projection extérieure ou intérieure | `architectural_render` | Conserver le prérequis `plans_architectural`, le droit sur les sources, le quota de génération et le contrôle IA. |
+| Rendu fournisseur extérieur ou intérieur | `architectural_render` | Conserver le prérequis `plans_architectural`, le droit sur les sources, le quota de génération et le contrôle IA. |
 | Lecture ou contre-lecture distante | `plans_document_ai`, `plan_visual_image`, `plan_visual_pdf`, `plan_cross_review` selon le cas | Aucun de ces traitements ne figure dans le prototype. |
 
 Les sept clés réelles sont fermées, indisponibles et non modifiables dans le registre contrôlé. Le [test PostgreSQL](../../supabase/tests/vision-closed.sql) s’exécute en transaction annulée sur base locale. Il vérifie les sept refus sur le serveur, 21 tentatives de matrice d’offre et sept droits individuels temporaires, ainsi que l’absence d’accès depuis le chantier. Les demandes de contrôle sur Plans doivent réussir, sinon la répétition échoue.
 
 Le [simulateur](../../prototype/vision/simulator.ts) ne représente qu’une entreprise fictive. Il exerce l’affectation aux trois offres, un avantage ciblé dans une période semi-ouverte, le retrait, le refus explicite et la suspension prioritaire. Les variantes conservées ne sont pas effacées à l’expiration. Le scénario Business local n’accorde aucun droit réel. Aucun contrôle local ne vaut autorisation serveur. Les paramètres envoyés par un futur navigateur ne feront jamais foi.
 
-Le plafond d’exercice est de 400 000 micro-USD et le quota de douze variantes pour cette session seulement. Chaque demande admissible ajoute une seule entrée. Une erreur de géométrie, de droit ou de plafond laisse le cumul et les variantes précédentes intacts. Le plafond réel, les réservations, les tarifs Stripe et le routage des devis restent intacts.
+Pour le fichier HTML autonome seulement, le plafond d’exercice est de 400 000 micro-USD et le quota de douze variantes pour cette session seulement. Chaque demande admissible ajoute une seule entrée. Une erreur de géométrie, de droit ou de plafond laisse le cumul et les variantes précédentes intacts. Le plafond réel, les réservations, les tarifs Stripe et le routage des devis restent intacts.
 
-## Étude de coût au 13 décembre 2026
+## Étude de coût vérifiée le 14 décembre 2026
 
 Les références sont des coûts unitaires documentés en dollars américains. Leur accès par le compte Devisia n’a pas été essayé. Il n’y a eu ni appel de découverte fournisseur ni génération facturée. Le coût supplémentaire de cette démonstration est de **0 €**.
 
@@ -54,7 +90,7 @@ Les références sont des coûts unitaires documentés en dollars américains. L
 
 Pour une requête indépendante, on suppose 500 jetons de texte et 1 536 jetons visuels en entrée. Le [calculateur OpenAI](https://developers.openai.com/api/docs/guides/image-generation) donne pour l’exemple 824 jetons de sortie à 0,02472 USD hors entrées. Le calcul complet en micro-USD vaut `500 × 5 + 1536 × 8 + 824 × 30 = 39508`. Sunburst est à évaluer pour la composition détaillée, Flare pour les itérations interactives. Leur qualité relative n’a pas été mesurée.
 
-Pour Google, l’exemple vaut `(500 + 1536) × 1,5 + 1120 × 30 = 36654` micro-USD. Le [barème Google](https://ai.google.dev/gemini-api/docs/pricing) donne 0,0336 USD en 1K et 0,0504 USD en 2K pour la sortie image seule. Il facture aussi le texte et le raisonnement de sortie à 7,50 USD par million de jetons. Aucun raisonnement additionnel, remise de cache, traitement par lots, aperçu partiel, échec réessayé, taxe ou conversion de devise n’est supposé ici. Les résolutions et critères de qualité diffèrent. On ne peut pas en déduire un fournisseur gagnant.
+Pour Google, l’exemple vaut `(500 + 1536) × 1,5 + 1120 × 30 = 36654` micro-USD. Le [barème Google](https://ai.google.dev/gemini-api/docs/pricing) donne 0,0336 USD en 1K et 0,0504 USD en 2K pour la sortie image seule. Il facture aussi le texte et le raisonnement de sortie à 7,50 USD par million de jetons. Aucun raisonnement additionnel, remise de cache, traitement par lots, aperçu partiel, échec réessayé, taxe ou conversion de devise n’est supposé ici. Les résolutions et critères de qualité diffèrent. Le calcul Google exclut les jetons de texte de sortie et de raisonnement facturables en supplément, affichés à 7,50 USD par million au barème standard. Aucun coût réel par rendu n’a été mesuré. Les tarifs ne permettent pas de conclure sur la fidélité géométrique.
 
 Avant tout essai réel, revalider la disponibilité, les conditions de conservation et la grille tarifaire. Fixer pour chaque opération les entrées, la qualité, les sorties et le maximum de reprises. Calculer une borne haute incluant tous les postes, la réserver côté serveur avec une clé d’idempotence, rapprocher l’usage mesuré de la facture et conserver toute réservation ambiguë. Refuser en cas de donnée tarifaire manquante ou de plafond insuffisant. Ces exemples ne fixent aucun prix commercial.
 
@@ -64,6 +100,6 @@ Avant tout essai réel, revalider la disponibilité, les conditions de conservat
 - `npm run vision:test` construit un exemplaire unique et vérifie le parcours Chromium hors ligne. En local, indiquer si nécessaire `PLAYWRIGHT_CHROMIUM_PATH` et `PLAYWRIGHT_PATH` selon l’environnement de test existant. On peut passer un HTML déjà construit et un dossier neuf de captures après `--`.
 - Les tests des deux centres vérifient les panneaux, le refus hors rôle et les tarifs de quatre requêtes. La répétition commerciale exécute également les contrôles SQL. Vérifier la CI du SHA courant avant de parler de candidature qualifiée.
 - Le HTML autonome intègre React, React DOM, Scheduler et les icônes Lucide avec leurs licences. Le script est protégé par une empreinte et la politique de sécurité interdit toute connexion réseau, soumission, objet ou travailleur. Aucun compte, SDK, clé, téléversement, cookie ou stockage persistant. Tester l’absence de requête et de violation, y compris au rechargement.
-- Pour revenir en arrière, fermer le fichier de démonstration et conserver le candidat V1.3.8 sur l’isolat. Aucun objet serveur Vision n’a été créé. Il n’y a ni migration inverse ni droit à retirer pour cette branche.
+- Pour revenir en arrière, fermer le fichier de démonstration et conserver le candidat V1.3.8 sur l’isolat. Le module de chantier intégré et ses tables ne résident que dans la recette locale. Le prototype HTML reste indépendant de cette base.
 
 Une ouverture ultérieure exigerait un objectif séparé, des pièces autorisées avec consentement explicite et traçable, des documents déjà contrôlés, une revue de confidentialité, des sorties marquées comme projections, un contrôle interentreprises, une recette sur géométries connues et une décision de livraison. L’accord de dépenser et celui d’envoyer un document professionnel sont distincts.

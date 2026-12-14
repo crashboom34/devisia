@@ -30,6 +30,20 @@ class MigrationGuardTests(unittest.TestCase):
         cls.pre_release = load_profile(PROFILES, "pre_release_20261129")
         cls.production = load_profile(PROFILES, "production_p0b_p1")
 
+    def test_vision_profile_is_additive_and_never_accepted_as_workspace(self):
+        fixed = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        study = load_profile(PROFILES, "candidate_vision_v1_4_simulation")
+        self.assertEqual(study.versions, (*fixed.versions, "20261214120000"))
+        self.assertEqual(len(study.versions), 72)
+        self.assertEqual(study.forbidden_versions, fixed.forbidden_versions)
+        self.assertTrue((ROOT / "supabase/migrations/20261214120000_vision_persistence.sql").is_file())
+        for expected, other in ((fixed, study), (study, fixed)):
+            with self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=expected.project, identity=parse_identity("postgres|postgres|t|t|t\n"),
+                    versions=other.versions, profile=expected,
+                )
+
     def test_plans_scan_queue_profile_is_additive_and_keeps_financial_phase_two_forbidden(self):
         baseline = load_profile(PROFILES, "production_v1_2_20261207")
         candidate = load_profile(PROFILES, "candidate_plans_v1_3_6")
@@ -88,6 +102,25 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertNotIn("20261212171405", candidate.versions)
         for version in added:
             self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+
+    def test_workspace_quota_fix_keeps_the_70_checkpoint_and_requires_the_71st_version(self):
+        baseline = load_profile(PROFILES, "candidate_commercial_v1_3_7_batch")
+        checkpoint = load_profile(PROFILES, "candidate_workspace_v1_3_8")
+        fixed = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        version = "20261214113000"
+        self.assertEqual(len(fixed.versions), 71)
+        self.assertEqual(fixed.versions, (*checkpoint.versions, version))
+        self.assertEqual(fixed.versions[:64], baseline.versions)
+        self.assertEqual(fixed.forbidden_versions, baseline.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        for profile in (baseline, checkpoint, fixed):
+            for other in (baseline, checkpoint, fixed):
+                if profile is not other:
+                    with self.subTest(profile=profile.name, other=other.name), self.assertRaises(MigrationGuardError):
+                        validate_migration_state(
+                            project=profile.project, identity=identity, versions=other.versions, profile=profile,
+                        )
 
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)

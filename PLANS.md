@@ -1,13 +1,12 @@
 # Plan de travail
 
-## Branche Vision V1.4
+## Séquence du 14 décembre 2026
 
-1. Partir de la tête qualifiée de #37 et préserver son environnement. Construire le [dossier fictif et les projections](docs/operations/DEVISIA_V14_VISION.md) en dehors des routes de production.
-2. Relier les opérations aux deux centres existants. Éprouver le budget simulé, l’absence d’envoi et les refus réels sur PostgreSQL local.
-3. Examiner les vues, le clavier, les petits écrans et la cohérence des sources. Publier la branche et contrôler sa CI, sans remplacer le Worker de qualification.
-4. Réserver tout essai sur pièces réelles, fournisseur, tarification, accès client ou intégration BIM à des décisions ultérieures. Une ouverture nécessitera une validation serveur propre à chaque opération.
-
-## Séquence V1.3.8
+1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.
+2. Corriger la confusion des quotas par ajout après le jalon à 70. Conserver ce jalon pour la répétition de restauration. Valider les garde-fous sur PostgreSQL 17 puis sur l’isolat.
+3. Qualifier les deux fonctions IA, l’archivage à blanc, l’atelier multi-entreprises et le superviseur non installé. Lier le build au nouveau SHA et refaire les mesures dépendant de ce build.
+4. Préparer le paquet intégral, sa vérification par le propriétaire, le rejeu privé des migrations et une copie indépendante. Tenir à part les accords d’accès et de transfert.
+5. Présenter un dossier de livraison avec choix séparables. Continuer sur #38 avec des documents synthétiques. N’engager les jalons métier suivants qu’après qualification des prérequis, un jalon par branche.
 
 1. Vérifier les deux bases et le Worker. Contrôler les dépendances Git, la sauvegarde, le rapprochement IA et les gardes de déploiement.
 2. Capturer les vues avant changement sur comptes synthétiques. Construire les parcours quotidiens et les deux espaces d’administration sur les composants existants. Préserver les contrôles côté serveur et les URL.
@@ -78,3 +77,19 @@ La recette de chaque version comprend un jeu métier indépendant, des comptes d
 3. Rapprocher prévisionnel, engagé, consommé et réalisé par tâche et chantier. Montrer les pièces manquantes avant de conclure à une rentabilité. Préparer un contrat Central BTP versionné avec identifiants stables, consentement, rejeu idempotent et simulateur local sans connexion réelle.
 
 **Acceptation.** Sur un chantier témoin, rejouer un pointage hors connexion, un retour partiel, deux réservations concurrentes, un avenant et une clôture. Les balances de stock doivent s’expliquer par les mouvements, les coûts par les pièces et les heures. Un rejeu Central BTP simulé ne crée aucun doublon. Repli sous-module par sous-module. La facturation client, les paiements et la phase financière 2 restent hors de ce plan.
+
+## 14 décembre 2026 · Intégration de Vision
+
+1. Reprendre le profil d’atelier à 71 et le qualifier dans une base de développement jetable. Le profil de simulation à 72 demeure spécifique à cette branche.
+2. Relier la simulation au chantier, aux autorisations Plans et Vision et à la lecture agrégée dans les deux centres. Comparer les cotes, les sources et les paramètres au rechargement.
+3. Vérifier les accès croisés, l’arrêt, le retrait de documents, les admissions concurrentes et le budget fictif. Publier sur #38 et contrôler sa CI, sans publication Cloudflare de Vision.
+4. Isoler le jalon de reconstruction géométrique de la branche actuelle. Les rendus vectoriels ne constituent pas une maquette BIM.
+
+### Archive du prototype initial · Branche Vision V1.4
+
+1. Partir de la tête qualifiée de #37 et préserver son environnement. Construire le [dossier fictif et les projections](docs/operations/DEVISIA_V14_VISION.md) en dehors des routes de production.
+2. Relier les opérations aux deux centres existants. Éprouver le budget simulé, l’absence d’envoi et les refus réels sur PostgreSQL local.
+3. Examiner les vues, le clavier, les petits écrans et la cohérence des sources. Publier la branche et contrôler sa CI, sans remplacer le Worker de qualification.
+4. Réserver tout essai sur pièces réelles, fournisseur, tarification, accès client ou intégration BIM à des décisions ultérieures. Une ouverture nécessitera une validation serveur propre à chaque opération.
+
+## Séquence V1.3.8

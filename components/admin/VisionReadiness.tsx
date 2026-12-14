@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import type { SimulationReading } from '@/lib/vision/simulation-reading';
 import { ChevronDown, CircleDollarSign, Eye, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { referenceCost, referenceModels, visionOperations, type ReferenceModel } from '@/lib/vision/rules';
 import { Chip, surfaceClass } from './CommercialControls';
@@ -25,13 +26,38 @@ function formatReferenceCost(microUsd: number) {
   }).format(microUsd / 1_000_000);
 }
 
+function SimulationControl() {
+  const [reading, setReading] = useState<SimulationReading | null | undefined>();
+  useEffect(() => {
+    const request = new AbortController();
+    void import('@/lib/vision/project-api')
+      .then(module => module.readSimulationControl(request.signal))
+      .catch(() => null)
+      .then(result => { if (!request.signal.aborted) setReading(result); });
+    return () => request.abort();
+  }, []);
+  if (reading === undefined) return <p role="status">Lecture des compteurs de simulation…</p>;
+  if (!reading) return <p role="status">Compteurs indisponibles. Aucun accès supplémentaire accordé.</p>;
+  const mode = reading.simulationEnabled && reading.visionAvailable
+    ? ({ closed: 'fermée', beta: 'bêta restreinte', commercial: 'selon les droits' } as const)[reading.visionMode]
+    : 'fermée';
+  return <section aria-label="Suivi de simulation" className="space-y-2 rounded-lg border border-border p-3 text-sm">
+    <h3 className="font-semibold">Simulation locale · {mode}</h3>
+    <p>Par chantier et par mois · {reading.limitPerProject} variantes · {formatReferenceCost(reading.budgetPerProjectMicros)} simulés</p>
+    <p>Tous les chantiers ce mois · {reading.totalVariants} variante{reading.totalVariants > 1 ? 's' : ''}
+      {' · '}{formatReferenceCost(reading.totalSimulatedMicros)} simulés</p>
+    <p className="text-muted-foreground">IA Vision arrêtée · Rendu distant fermé · Aucun débit fournisseur</p>
+  </section>;
+}
+
 export default function VisionReadiness({ center }: VisionReadinessProps) {
   const [images, setImages] = useState(1);
+  const [expanded, setExpanded] = useState(false);
   const imageCountId = useId();
   const commercial = center === 'commercial';
 
   return (
-    <details className={`${surfaceClass} group overflow-hidden`}>
+    <details className={`${surfaceClass} group overflow-hidden`} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary className="flex min-h-[56px] cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden sm:px-5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-400/10 text-cyan-200">
           <Eye className="h-4 w-4" aria-hidden="true" />
@@ -39,7 +65,7 @@ export default function VisionReadiness({ center }: VisionReadinessProps) {
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
             Devisia Vision
-            <Chip><LockKeyhole className="h-3 w-3" aria-hidden="true" /> Fermé</Chip>
+            <Chip><LockKeyhole className="h-3 w-3" aria-hidden="true" /> Rendu distant fermé</Chip>
           </span>
           <span className="mt-0.5 block text-xs leading-5 text-muted-foreground sm:text-sm">
             {commercial ? 'Préparation des droits et quotas, sans accord automatique.' : 'Fournisseur simulé, sans appel ni débit.'}
@@ -52,11 +78,13 @@ export default function VisionReadiness({ center }: VisionReadinessProps) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2.5 text-sm text-amber-100">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p className="min-w-0 [overflow-wrap:anywhere]">
-            Le serveur maintient l’analyse et le rendu fermés, y compris les accès historiques et la lecture d’images ou de PDF.
+            La comparaison locale utilise des plans fictifs. L’analyse par IA et le rendu distant restent fermés.
             Cet aperçu ne modifie aucun droit, routage, plafond ou fournisseur.
           </p>
         </div>
 
+        {expanded && process.env.NODE_ENV !== 'production' &&
+          process.env.NEXT_PUBLIC_VISION_SIMULATION_ENABLED === 'true' && <SimulationControl/>}
         <div className="grid gap-3 md:grid-cols-2">
           {visionOperations.map(operation => (
             <div key={operation.key} className="min-w-0 rounded-lg border border-border bg-muted/30 p-3">

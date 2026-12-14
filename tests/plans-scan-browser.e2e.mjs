@@ -128,6 +128,8 @@ async function checkScan(browser, width, terminal) {
       return respond([{ tier: 'pro', feature_key: 'job_management', enabled: false, limits: null }]);
     }
     if (url.pathname === '/rest/v1/rpc/get_ai_client_settings') return respond({ show_model_names: false });
+    // This scanning fixture has no Vision entitlement, even in the local simulation job.
+    if (url.pathname === '/rest/v1/rpc/get_vision_workspace') return respond(null);
     if (['get_project_estimates_for_client', 'list_project_knowledge'].some((rpc) => url.pathname === `/rest/v1/rpc/${rpc}`)
       || ['/rest/v1/project_refinements', '/rest/v1/profiles', '/rest/v1/admin_users'].includes(url.pathname)) return respond([]);
     requests.unexpected.push(url.pathname);

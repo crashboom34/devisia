@@ -6,7 +6,7 @@ vi.mock('../lib/supabase', () => ({ supabase: query }));
 
 const available = { limit: 5, used: 1, remaining: 4, tier_name: 'Free', has_reached_limit: false };
 
-describe('vérification du plafond avant création de chantier', () => {
+describe('séparation du suivi chantier et du quota IA', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     query.from.mockImplementation(() => ({
@@ -21,19 +21,19 @@ describe('vérification du plafond avant création de chantier', () => {
     { data: { ...available, remaining: null }, error: null },
     { data: { ...available, has_reached_limit: 'false' }, error: null },
     { data: { ...available, used: 5, remaining: 0 }, error: null },
-  ])('ne déduit aucune autorisation d’un résultat indisponible ou incohérent %#', async response => {
+  ])('ne transforme pas un compteur indisponible ou incohérent en restriction chantier %#', async response => {
     query.rpc.mockResolvedValue(response);
     const permission = await canCreateProject('fixture');
-    expect(permission.allowed).toBe(false);
+    expect(permission.allowed).toBe(true);
     expect(permission.upgrade_url).toBeUndefined();
-    expect(permission.message).toMatch(/vérifier/i);
+    expect(permission.message).toMatch(/sans plafond commercial/i);
   });
 
-  it('conserve les plafonds connus et la décision du serveur', async () => {
-    query.rpc.mockResolvedValueOnce({ data: available, error: null }).mockResolvedValueOnce({
-      data: { ...available, used: 6, remaining: 0, has_reached_limit: true }, error: null,
-    });
-    expect((await canCreateProject('fixture')).allowed).toBe(true);
-    expect(await canCreateProject('fixture')).toMatchObject({ allowed: false, upgrade_url: '/pricing/new' });
+  it('présente le compteur chantier comme informatif et sans lien de montée en gamme', async () => {
+    query.rpc.mockResolvedValue({ data: { ...available, limit: -1, remaining: -1 }, error: null });
+    const permission = await canCreateProject('fixture');
+    expect(permission.allowed).toBe(true);
+    expect(permission.upgrade_url).toBeUndefined();
+    expect(permission.message).toMatch(/1 chantier créé ce mois/i);
   });
 });

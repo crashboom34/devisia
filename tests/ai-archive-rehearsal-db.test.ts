@@ -22,6 +22,21 @@ const archiveCandidateValues = ARCHIVE_CANDIDATES
 
 const candidateCte = `candidate(provider, model_id) as (values ${archiveCandidateValues})`;
 
+const legacyDependencyTables = `
+  create table if not exists user_preferences (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null,
+    preferred_model_id uuid references ai_models(id)
+  );
+  create table if not exists api_keys (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null,
+    provider text not null,
+    model_id text,
+    is_active boolean not null default true
+  );
+`;
+
 async function activeDependencyCount(db: PGlite): Promise<number> {
   const result = await db.query<{ count: number }>(`
     with ${candidateCte}, candidate_models as (
@@ -58,6 +73,21 @@ async function activeDependencyCount(db: PGlite): Promise<number> {
       from ai_user_preferences preference
       join candidate_models candidate on candidate.id=preference.preferred_model_id
       union all
+      select preference.preferred_model_id
+      from user_preferences preference
+      join candidate_models candidate on candidate.id=preference.preferred_model_id
+      union all
+      select model.id
+      from ai_models model
+      join candidate_models candidate on candidate.id=model.id
+      where model.is_default
+      union all
+      select candidate.id
+      from api_keys key
+      join ai_models candidate on candidate.provider=key.provider and candidate.model_id=key.model_id
+      join candidate_models selected on selected.id=candidate.id
+      where key.is_active
+      union all
       select reservation.model_id
       from ai_budget_reservations reservation
       join candidate_models candidate on candidate.id=reservation.model_id
@@ -81,6 +111,7 @@ describe('OpenRouter archive rehearsal', () => {
     const db = new PGlite();
     try {
       await db.exec(prerequisites);
+      await db.exec(legacyDependencyTables);
       await db.exec(controlCenter);
       await db.exec(`
         insert into ai_models(provider,model_id,display_name,is_active,availability)
@@ -96,10 +127,26 @@ describe('OpenRouter archive rehearsal', () => {
         where tier.name='starter'
           and model.provider='openrouter'
           and model.model_id='openai/gpt-4.1';
+
+        update ai_models set is_default=true
+        where provider='openrouter' and model_id='openai/gpt-4.1-mini';
+
+        insert into user_preferences(user_id,preferred_model_id)
+        select '13700000-0000-4000-8000-000000000001',model.id
+        from ai_models model
+        where model.provider='openrouter' and model.model_id='openai/gpt-5.6-luna';
+
+        insert into api_keys(user_id,provider,model_id,is_active)
+        values (
+          '13700000-0000-4000-8000-000000000001',
+          'openrouter',
+          'openai/gpt-5.6-sol',
+          true
+        );
       `);
 
       await db.exec('begin');
-      expect(await activeDependencyCount(db)).toBe(1);
+      expect(await activeDependencyCount(db)).toBe(4);
       await db.exec('rollback');
 
       const unchanged = await db.query<{ active: number; operational: number }>(`
@@ -119,6 +166,7 @@ describe('OpenRouter archive rehearsal', () => {
     const db = new PGlite();
     try {
       await db.exec(prerequisites);
+      await db.exec(legacyDependencyTables);
       await db.exec(controlCenter);
       await db.exec(`
         update ai_models

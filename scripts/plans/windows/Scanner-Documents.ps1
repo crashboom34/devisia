@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Start','RunSupervisor','Status','Update','Once','Stop','PrepareAutostart','TestNotification')]
+    [ValidateSet('Plan','Preflight','Start','RunSupervisor','Status','Update','Once','Stop','PrepareAutostart','TestNotification')]
     [string] $Action = 'Status',
     [ValidateSet('Qualification','Production')]
     [string] $Profile = 'Qualification',
@@ -517,6 +517,20 @@ function Get-Supervisor {
     return $null
 }
 
+function Test-AutostartInstalled {
+    $taskLibrary = Join-Path $PSScriptRoot 'TaskScheduler.ps1'
+    if (-not (Test-Path -LiteralPath $taskLibrary -PathType Leaf)) { throw 'TASK_STATE_LIBRARY_MISSING' }
+    . $taskLibrary
+    $fixture = ''
+    if ($Profile -eq 'Qualification' -and $env:DEVISIA_SCANNER_SCHEDULER_FIXTURE -ceq 'offline-test-v1') {
+        $fixture = [string]$env:DEVISIA_SCANNER_SCHEDULER_FIXTURE_PATH
+    }
+    $state = Get-ScannerTaskState -TaskName "Devisia-Scanner-$Profile" -FixturePath $fixture
+    # Keep the public script contract deterministic without masking scheduler failures.
+    $global:LASTEXITCODE = 0
+    return $state.State -eq 'present'
+}
+
 if ($Action -eq 'TestNotification') {
     if ($Profile -ne 'Qualification') { throw 'Test réservé au profil Qualification.' }
     if ($NoPopup) { return 'notice_suppressed' }
@@ -526,9 +540,18 @@ if ($Action -eq 'TestNotification') {
 }
 
 if ($Action -eq 'Plan') {
-    [pscustomobject]@{
-        Profile=$Profile; ProjectRef=$reference; Endpoint=$endpoint; Organization=$organization
-        Port=$port; TokenFile=$tokenFile; KitRoot=$KitRoot; InstallsNothing=$true
+    if ($Profile -eq 'Production') {
+        [pscustomobject]@{
+            Profile=$Profile; ProjectRef=$reference; Endpoint=$endpoint
+            OrganizationConfigured=($organization -match '^[0-9a-f-]{36}$')
+            Port=$port; TokenConfigured=(Test-Path -LiteralPath $tokenFile -PathType Leaf)
+            InstallsNothing=$true
+        }
+    } else {
+        [pscustomobject]@{
+            Profile=$Profile; ProjectRef=$reference; Endpoint=$endpoint; Organization=$organization
+            Port=$port; TokenFile=$tokenFile; KitRoot=$KitRoot; InstallsNothing=$true
+        }
     }
     return
 }
@@ -536,6 +559,20 @@ if ($Action -eq 'Plan') {
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 
 switch ($Action) {
+    'Preflight' {
+        if (-not $releaseAllowed) { throw 'La référence exacte de production est requise dans le précontrôle.' }
+        Assert-Dependencies
+        [pscustomobject]@{
+            Profile = $Profile
+            ProjectRef = $reference
+            Loopback = "127.0.0.1:$port"
+            OrganizationConfigured = $true
+            TokenConfigured = $true
+            AutostartInstalled = (Test-AutostartInstalled)
+            NetworkContact = $false
+            ProcessStarted = $false
+        }
+    }
     'PrepareAutostart' {
         if (-not $releaseAllowed) { throw 'La référence exacte de production est requise dans la préparation.' }
         $pwsh = (Get-Process -Id $PID).Path
@@ -611,13 +648,33 @@ switch ($Action) {
     'Status' {
         $supervisor = Get-Supervisor
         if ($supervisor) { Write-Output "supervisor_running $($supervisor.Id)" } else { Write-Output 'supervisor_stopped' }
+        if (Test-AutostartInstalled) { Write-Output 'autostart_installed' } else { Write-Output 'autostart_not_installed' }
         $status = Read-Json $stateFile
-        if ($status) { $status | ConvertTo-Json -Depth 4 }
+        if ($status) {
+            if ($Profile -eq 'Production') {
+                [pscustomobject]@{
+                    schema = $status.schema
+                    profile = $status.profile
+                    projectRef = $status.projectRef
+                    state = $status.state
+                    code = $status.code
+                    observedAt = $status.observedAt
+                    signature = $status.signature
+                    pollStatus = $status.pollStatus
+                } | ConvertTo-Json -Depth 2
+            } else {
+                $status | ConvertTo-Json -Depth 4
+            }
+        }
         $health = Get-ReadyClam
         if ($health) { Write-Output "clamd_ready 127.0.0.1:$port $health" } else { Write-Output 'clamd_unavailable' }
         $python = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($python -and (Get-OwnedProcess 'worker' $python.Source)) { Write-Output 'worker_running' } else { Write-Output 'worker_stopped' }
-        if (Test-Path -LiteralPath $workLog) { Get-Content -LiteralPath $workLog -Tail 8 }
+        if ($Profile -eq 'Production') {
+            if (Test-Path -LiteralPath $workLog -PathType Leaf) { Write-Output 'worker_log_present' }
+        } elseif (Test-Path -LiteralPath $workLog) {
+            Get-Content -LiteralPath $workLog -Tail 8
+        }
     }
     'Update' {
         if (Get-Supervisor) {

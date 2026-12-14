@@ -7,9 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $scanner = Join-Path $PSScriptRoot 'Scanner-Documents.ps1'
 $fixtureRoot = Join-Path $PSScriptRoot 'test-fixtures'
+. (Join-Path $fixtureRoot 'TestWorkspace.ps1')
 $scratch = [IO.Path]::GetFullPath($ScratchRoot)
-New-Item -ItemType Directory -Path $scratch -Force | Out-Null
-$kit = Join-Path $scratch ("devisia-scanner-lifecycle-" + [guid]::NewGuid().ToString('N'))
+$kit = New-ScannerTestWorkspace -ScratchRoot $scratch -Prefix 'devisia-scanner-lifecycle-'
 $runtime = Join-Path $kit 'runtime/Qualification'
 $vendor = Join-Path $kit 'clamav-1.5.5.win.x64'
 New-Item -ItemType Directory -Path $runtime,$vendor -Force | Out-Null
@@ -20,14 +20,14 @@ function Read-State {
     try { return Get-Content -Raw -LiteralPath $path | ConvertFrom-Json } catch { return $null }
 }
 
-function Wait-State([scriptblock] $Condition, [int] $Seconds = 12) {
+function Wait-State([scriptblock] $Condition, [int] $Seconds = 12, [string] $Label = 'unspecified') {
     $deadline = [datetime]::UtcNow.AddSeconds($Seconds)
     do {
         $state = Read-State
         if ($state -and (& $Condition $state)) { return $state }
         Start-Sleep -Milliseconds 100
     } while ([datetime]::UtcNow -lt $deadline)
-    throw "Scanner state did not converge. Last state: $((Read-State) | ConvertTo-Json -Compress)"
+    throw "Scanner state did not converge [$Label]. Last state: $((Read-State) | ConvertTo-Json -Compress)"
 }
 
 function Invoke-Scanner([string] $Action) {
@@ -140,10 +140,10 @@ try {
     Set-Content -LiteralPath (Join-Path $runtime 'freshclam.hang') -Value hang -Encoding ascii
     Set-Content -LiteralPath (Join-Path $runtime 'clamd.delay') -Value delay -Encoding ascii
     [void](Invoke-Scanner Update)
-    $failedUpdateRunning = Wait-State { param($value) $value.state -eq 'updating' -and $value.code -eq 'SIGNATURE_UPDATE_RUNNING' }
-    $failedUpdateState = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -like 'FreshClam*' } 15
-    $failedUpdateRestart = Wait-State { param($value) $value.state -eq 'starting' -and $value.code -eq 'STARTING_WITH_PREVIOUS_SIGNATURES' } 45
-    $degraded = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'SIGNATURE_UPDATE_RETRY_PENDING' } 45
+    $failedUpdateRunning = Wait-State { param($value) $value.state -eq 'updating' -and $value.code -eq 'SIGNATURE_UPDATE_RUNNING' } -Label 'failed-update-running'
+    $failedUpdateState = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -like 'FreshClam*' } 15 'failed-update-watchdog'
+    $failedUpdateRestart = Wait-State { param($value) $value.state -eq 'starting' -and $value.code -eq 'STARTING_WITH_PREVIOUS_SIGNATURES' } 45 'failed-update-restart'
+    $degraded = Wait-State { param($value) $value.state -eq 'degraded' -and $value.code -eq 'SIGNATURE_UPDATE_RETRY_PENDING' } 45 'failed-update-degraded'
     Remove-Item -LiteralPath (Join-Path $runtime 'clamd.delay') -Force
     $alertPath = Join-Path $runtime 'scanner-alert.log'
     if (-not (Test-Path -LiteralPath $alertPath -PathType Leaf)) {
@@ -255,8 +255,5 @@ try {
     }
 } finally {
     try { & $scanner -Action Stop -Profile Qualification -KitRoot $kit | Out-Null } catch {}
-    if (-not $KeepArtifacts -and (Test-Path -LiteralPath $kit) -and
-        ([IO.Path]::GetFullPath($kit)).StartsWith($scratch, [StringComparison]::OrdinalIgnoreCase)) {
-        Remove-Item -LiteralPath $kit -Recurse -Force
-    }
+    if (-not $KeepArtifacts) { Remove-ScannerTestWorkspace -Path $kit -ScratchRoot $scratch -Prefix 'devisia-scanner-lifecycle-' }
 }

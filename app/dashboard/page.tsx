@@ -178,8 +178,7 @@ function Activity({ userId }: { userId: string }) {
             <div className="work-plan">
               <div>
                 <span>Abonnement</span><strong>{plan?.tier_name || 'Formule indisponible'}</strong>
-                {plan && <span>{plan.limit === -1 ? 'Chantiers illimités' :
-                  plan.used + ' / ' + plan.limit + ' chantiers ce mois · ' + (plan.has_reached_limit ? 'Limite atteinte' : plan.remaining + ' disponibles')}</span>}
+                {plan && <span>{plan.used} chantier{plan.used > 1 ? 's' : ''} créé{plan.used > 1 ? 's' : ''} ce mois · aucun plafond commercial</span>}
                 <a href="/pricing" className="work-link">Voir les formules <ChevronRight size={14} aria-hidden="true" /></a>
               </div>
               {view.admin && <button type="button" className="work-link" aria-expanded={showPlan} onClick={() => setShowPlan(!showPlan)}>

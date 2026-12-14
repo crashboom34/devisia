@@ -1,5 +1,13 @@
 # Référence Git et continuité de la V1.3.7
 
+## Contrôle direct du 14 décembre 2026
+
+Le projet Vercel `devisia` est connecté au dépôt GitHub `crashboom34/devisia`. Le champ **Root Directory** est vide, donc la racine du dépôt est utilisée. La branche de production est `main`, l’attribution des domaines est active et **Ignored Build Step** indique **Automatic**. Aucun Deploy Hook configuré dans le projet. L’alias de production Vercel reste associé à `0a57103aaf78b16b63663fd80a89a0fcff998a96`. Aucun réglage modifié. **Gel indépendant non constaté.**
+
+Pour geler la construction automatique avec accord du propriétaire, relever les valeurs précédentes puis sélectionner **Build and Deployment → Ignored Build Step → Don’t build anything**, enregistrer et relire le réglage après rechargement. Comparer les sources autorisées, les éventuelles surcharges `ignoreCommand`, les autres projets reliés et les déploiements en cours. Un build ignoré peut créer une entrée annulée. Si aucune tentative ne doit être créée, demander séparément la déconnexion Git de ce seul projet. Le retour à la configuration antérieure nécessite une décision explicite et un nouveau contrôle de la branche suivie. [Comportement du build ignoré](https://vercel.com/kb/guide/how-do-i-use-the-ignored-build-step-field-on-vercel) · [Règles Git par branche](https://vercel.com/docs/project-configuration/git-configuration).
+
+Les simulations du 14 décembre retrouvent les deux arbres documentés ci-dessous. Le dépôt n’expose aucun webhook dans la liste GitHub et un seul workflow est actif, **Qualification Devizia**. Les installations d’applications GitHub sont distinctes des webhooks du dépôt. La branche principale est toujours sans protection GitHub. Les PR demeurent en brouillon. Les étapes 1 à 6 ci-dessous restent requises avant toute intégration.
+
 État constaté le 13 décembre 2026. La production reste inchangée. Les vérifications Git sont locales ou en lecture seule. La protection de branche main n’était pas activée lors du contrôle.
 
 | Référence | Commit | Arbre |

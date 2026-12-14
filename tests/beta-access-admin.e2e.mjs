@@ -26,6 +26,7 @@ const adminId = '13700000-0000-4000-8000-000000000003';
 const listRpc = '/rest/v1/rpc/list_commercial_access_admin';
 const applyRpc = '/rest/v1/rpc/apply_commercial_change_admin';
 const allowed = new Map([
+  ['get_vision_simulation_admin', {}],
   ['list_commercial_access_admin', {}],
   ['get_commercial_quota_usage_admin', {}],
   ['get_commercial_organization_admin', { p_organization_id: 'uuid' }],
@@ -48,15 +49,19 @@ function invoke(name, args, user, width) {
   const sql = `set role authenticated;
     set request.jwt.claims = '{"role":"authenticated","sub":"${user}"}';
     select public.${name}(${values.join(', ')});`;
-  return readFixture(sql, width);
+  return readFixture(sql, width, name === 'get_vision_simulation_admin');
 }
 
-function readFixture(sql, width) {
+function readFixture(sql, width, simulation = false) {
   const prefix = process.env.COMMERCIAL_DB || 'devisia137_ui';
   assert(/^devisia137_ui(?:_v[0-9]+)?$/.test(prefix));
-  const db = prefix + (width === 390 ? '_mobile' : '');
+  const db = simulation ? (process.env.VISION_DB || 'devisia137_vision14_demo_ci')
+    : prefix + (width === 390 ? '_mobile' : '');
+  if (simulation) assert.match(db, /^devisia137_vision14_demo_[a-z0-9_]{1,24}$/);
+  const port = process.env.COMMERCIAL_PG_PORT || '55457';
+  assert(['55457', '55492'].includes(port));
   const output = execFileSync(process.env.COMMERCIAL_PSQL || 'psql', [
-    '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55457', '-U', 'postgres', '-d', db,
+    '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', port, '-U', 'postgres', '-d', db,
   ], {
     windowsHide: true, input: sql, encoding: 'utf8', timeout: 30000,
     env: { ...(process.env.CI ? { PGPASSWORD: process.env.PGPASSWORD } : {}), PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PGCLIENTENCODING: 'UTF8' },
@@ -201,6 +206,12 @@ async function checkSuperAdmin(browser, width) {
     await vision.locator('summary').click();
     await expect(vision.getByText('Conditions avant toute ouverture')).toBeVisible();
     await expect(vision.getByText('Historique et sources', { exact: true })).toBeVisible();
+    if (process.env.NEXT_PUBLIC_VISION_SIMULATION_ENABLED === 'true') {
+      const state = vision.getByRole('region', { name: 'Suivi de simulation' });
+      await expect(state.getByText('Simulation locale · bêta restreinte')).toBeVisible();
+      await expect(state.getByText(/Par chantier et par mois · 12 variantes/)).toBeVisible();
+      await expect(state.getByText(/IA Vision arrêtée · Rendu distant fermé/)).toBeVisible();
+    }
     await expect(vision.locator('input,select,button,a')).toHaveCount(0);
     await capture(page, 'vision-fermee', width);
     await vision.locator('summary').click();

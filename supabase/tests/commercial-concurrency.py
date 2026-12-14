@@ -107,7 +107,7 @@ def commit_while_confirmation_waits(pg, database, writer_sql, contender_sql, whi
 
 
 def prove_project_limit(pg, database):
-    """Spend the last synthetic project slot from two concurrent connections."""
+    """Create two projects concurrently while the separate AI quota is full."""
     if not re.fullmatch(r'devisia137_[a-z0-9_]+_project_limits', database):
         raise RuntimeError('Project race requires the separate synthetic clone')
     if one_line(pg, database, "select inet_server_addr()='127.0.0.1'::inet;") != 't':
@@ -121,28 +121,36 @@ def prove_project_limit(pg, database):
       select count(*) from public.ai_budget_reservations;
       select md5(string_agg(to_jsonb(s)::text, ',' order by id)) from public.user_subscriptions s;
     """
-    pg.run(database, sql="update public.subscription_tiers set max_projects_per_month=2 where name='starter';")
+    pg.run(database, sql="""
+      update public.user_subscriptions subscription
+      set projects_used_this_period=tier.max_projects_per_month
+      from public.subscription_tiers tier
+      where subscription.user_id='13700000-0000-4000-8000-000000000002'
+        and subscription.status='active' and tier.id=subscription.tier_id;
+    """)
     before = one_line(pg, database, untouched)
-    if (one_line(pg, database, count) != '1' or
-            json.loads(one_line(pg, database, actor + read))['remaining'] != 1):
-        raise RuntimeError('Missing last project slot in the Starter fixture')
+    initial_count = int(one_line(pg, database, count))
+    initial_usage = json.loads(one_line(pg, database, actor + read))
+    if (initial_usage['limit'] != -1 or initial_usage['remaining'] != -1
+            or initial_usage['has_reached_limit'] or initial_usage['used'] != initial_count):
+        raise RuntimeError('Project activity is still coupled to the AI quota')
 
     def create(title):
         return actor + (f"insert into public.projects(user_id, organization_id, title) "
                         f"values ('{STARTER}', '{STARTER}', '{title}');")
 
-    def reject_duplicate(result):
-        if (result.returncode == 0 or '23514:' not in result.stderr
-                or 'WORKSPACE_PROJECT_LIMIT_REACHED' not in result.stderr):
-            raise RuntimeError(f'Unexpected last-slot decision: {result.stderr}')
+    def accept_both(result):
+        if result.returncode != 0:
+            raise RuntimeError(f'Concurrent project creation was restricted: {result.stderr}')
 
     commit_while_confirmation_waits(pg, database, create('Place finale A'), create('Place finale B'),
-                                    check_result=reject_duplicate)
+                                    check_result=accept_both)
     decision = json.loads(one_line(pg, database, actor + read))
-    if (one_line(pg, database, count) != '2' or decision['used'] != 2 or decision['remaining'] != 0
-            or not decision['has_reached_limit'] or one_line(pg, database, untouched) != before):
-        raise RuntimeError('Concurrent project admission changed a separate meter or exceeded the limit')
-    print('OK V1.3.8 One last project, two concurrent writers, no AI reservation or plan change.', flush=True)
+    if (int(one_line(pg, database, count)) != initial_count + 2 or decision['used'] != initial_usage['used'] + 2
+            or decision['limit'] != -1 or decision['remaining'] != -1 or decision['has_reached_limit']
+            or one_line(pg, database, untouched) != before):
+        raise RuntimeError('Concurrent project tracking changed a separate AI meter or lost an insertion')
+    print('OK V1.3.8 Two concurrent projects tracked, no project ceiling, AI meters unchanged.', flush=True)
 
 
 def prove_conflict(pg, database):

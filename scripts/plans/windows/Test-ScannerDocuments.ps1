@@ -5,19 +5,26 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script = Join-Path $PSScriptRoot 'Scanner-Documents.ps1'
+. (Join-Path $PSScriptRoot 'test-fixtures/TestWorkspace.ps1')
 $tokens = $null
 $parseErrors = $null
 $null = [Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw "PowerShell parse failed: $($parseErrors[0].Message)" }
 
 $scratch = [IO.Path]::GetFullPath($ScratchRoot)
-New-Item -ItemType Directory -Path $scratch -Force | Out-Null
-$testRoot = Join-Path $scratch ("devisia-scanner-test-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $testRoot | Out-Null
+$testRoot = New-ScannerTestWorkspace -ScratchRoot $scratch -Prefix 'devisia-scanner-test-'
 try {
     $plan = & $script -Action Plan -Profile Qualification -KitRoot $testRoot
     if ($plan.ProjectRef -ne 'vibvekzkhadsiabfvhkp' -or -not $plan.InstallsNothing) {
         throw 'Plan did not stay offline and non-installing.'
+    }
+    $productionPlan = & $script -Action Plan -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot
+    if ($productionPlan.ProjectRef -ne 'fwuwzoxanrmsobwfnbxe' -or
+        $productionPlan.PSObject.Properties.Name -contains 'Organization' -or
+        $productionPlan.PSObject.Properties.Name -contains 'TokenFile' -or
+        $productionPlan.PSObject.Properties.Name -contains 'KitRoot') {
+        throw 'Production plan exposed local profile details.'
     }
     # No interactive UI in CI. Exercise the notification branch with a stub,
     # including a failed Windows delivery and the non-interactive override.
@@ -106,6 +113,39 @@ try {
         'TCPSocket 23312'
         'TCPAddr 127.0.0.1'
     ) -Encoding ascii
+
+    $productionRuntime = Join-Path $testRoot 'runtime/Production'
+    New-Item -ItemType Directory -Path $productionRuntime -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'clamd.conf') -Value @(
+        'TCPSocket 23313'
+        'TCPAddr 127.0.0.1'
+    ) -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $productionRuntime 'freshclam.conf') -Value '' -Encoding ascii
+    $productionToken = Join-Path $productionRuntime 'scanner-token.dpapi'
+    ConvertTo-SecureString ('P' * 43) -AsPlainText -Force |
+        Export-Clixml -LiteralPath $productionToken
+    @{
+        projectRef = 'fwuwzoxanrmsobwfnbxe'
+        organizationId = '00000000-0000-4000-8000-000000000002'
+        tokenFile = $productionToken
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $productionRuntime '.env.scanner.local') -Encoding utf8NoBOM
+    $preflight = & $script -Action Preflight -Profile Production `
+        -ProductionRelease fwuwzoxanrmsobwfnbxe -KitRoot $testRoot
+    if ($preflight.NetworkContact -ne $false -or $preflight.ProcessStarted -ne $false -or
+        $preflight.Loopback -ne '127.0.0.1:23313') {
+        throw 'Production preflight was not offline and loopback-only.'
+    }
+    @{
+        schema = 1; profile = 'Production'; projectRef = 'fwuwzoxanrmsobwfnbxe'
+        organization = '00000000-0000-4000-8000-000000000002'; state = 'stopped'
+        code = 'STOPPED_CLEAN'; observedAt = [datetime]::UtcNow.ToString('o')
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $productionRuntime 'status.json') -Encoding utf8NoBOM
+    $global:LASTEXITCODE = 77
+    $productionStatus = (& $script -Action Status -Profile Production -KitRoot $testRoot) -join "`n"
+    if ($productionStatus -match '00000000-0000-4000-8000-000000000002|scanner-token|\.clixml') {
+        throw 'Production status exposed an organization or local vault path.'
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'A missing task leaked the schtasks exit code through Status.' }
     Set-Content -LiteralPath (Join-Path $runtime 'freshclam.conf') -Value '' -Encoding ascii
     @{
         projectRef = 'vibvekzkhadsiabfvhkp'
@@ -171,8 +211,5 @@ Start-Sleep -Seconds 30
     }
     Write-Output 'SCANNER_LAUNCHER_TESTS_OK'
 } finally {
-    $resolved = [IO.Path]::GetFullPath($testRoot)
-    if (-not $KeepArtifacts -and $resolved.StartsWith($scratch, [StringComparison]::OrdinalIgnoreCase)) {
-        Remove-Item -LiteralPath $resolved -Recurse -Force
-    }
+    if (-not $KeepArtifacts) { Remove-ScannerTestWorkspace -Path $testRoot -ScratchRoot $scratch -Prefix 'devisia-scanner-test-' }
 }

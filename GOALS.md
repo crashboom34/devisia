@@ -1,10 +1,8 @@
 # Première mission persistante · V1.3.8
 
-## Objectif distinct de la branche V1.4
+## Suite du 14 décembre 2026
 
-Permettre à un artisan de comparer des finitions depuis trois pièces fictives, sans compte ni communication extérieure. Livrer un HTML autonome sur `codex/v14-vision`, deux vues cohérentes, la provenance des variantes, un contrôle de plafond local et un aperçu fermé dans chaque centre. Exiger une recette navigateur hors ligne, l’épreuve des refus PostgreSQL, une revue indépendante et la CI du SHA exact. [Périmètre et critères](docs/operations/DEVISIA_V14_VISION.md). Les critères ci-dessous concernent la base V1.3.8.
-
-## Mission de référence
+Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.
 
 Objectif du 13 décembre 2026 — qualifier sur l’isolat une évolution de la V1.3.7 qui raccourcit les tâches de l’artisan et sécurise l’exploitation. Le [cahier maître](docs/product/DEVISIA_CAHIER_DES_CHARGES_MAITRE.md) demeure la référence métier. [Plan](PLANS.md) · [Preuves](PROGRESS.md) · [Décisions](DECISIONS.md) · [Reprise](HANDOFF.md).
 
@@ -18,3 +16,13 @@ Objectif du 13 décembre 2026 — qualifier sur l’isolat une évolution de la 
 - **Suite.** Planifier V1.5 à V2.0. Préparer V1.4 sur branche distincte, uniquement avec données et fournisseur synthétiques, sans accès commercial ni sortie distante.
 
 Budget additionnel nul. Garder hors de cette mission toute fusion dans main, écriture de production, transmission de données métier, modification des droits réels, factorisation de la récupération privée, action Stripe, fournisseur IA réel, phase financière 2 et remise en service de llm-proxy.
+
+## Vision V1.4 · Étude intégrée au chantier
+
+Permettre à l’artisan de choisir deux pièces synthétiques validées, de comparer une finition et de retrouver ses variantes privées depuis le dossier chantier. Un changement de droit ou de statut des pièces doit retirer l’accès côté serveur. Les deux centres lisent les compteurs d’exercice en accès réservé. Aucun rendu fournisseur, appel IA ou traitement de plan professionnel. Les [critères et la recette](docs/operations/DEVISIA_V14_VISION.md) complètent ceux de l’atelier.
+
+### Archive du prototype initial · Objectif distinct de la branche V1.4
+
+Permettre à un artisan de comparer des finitions depuis trois pièces fictives, sans compte ni communication extérieure. Livrer un HTML autonome sur `codex/v14-vision`, deux vues cohérentes, la provenance des variantes, un contrôle de plafond local et un aperçu fermé dans chaque centre. Exiger une recette navigateur hors ligne, l’épreuve des refus PostgreSQL, une revue indépendante et la CI du SHA exact. [Périmètre et critères](docs/operations/DEVISIA_V14_VISION.md). Les critères ci-dessous concernent la base V1.3.8.
+
+## Mission de référence

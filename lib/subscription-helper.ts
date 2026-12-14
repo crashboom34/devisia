@@ -102,9 +102,8 @@ export async function isUserAdmin(userId: string): Promise<boolean> {
 }
 
 /**
- * Check if user has reached their project limit
- * Uses database function for secure calculation
- * Admins see their simulated plan limits OR unlimited if no plan simulation
+ * Read monthly project activity. Project creation has no commercial ceiling;
+ * AI estimate quotas are enforced by the separate reservation RPC.
  */
 export async function checkProjectLimit(userId: string): Promise<ProjectLimitInfo> {
   const { data, error } = await supabase.rpc('check_project_limit', { p_user_id: userId });
@@ -146,9 +145,8 @@ export function getAICapabilityDescription(tierLevel: number): string {
 }
 
 /**
- * Check if user can create a new project
- * Returns both permission and helpful message
- * Respects simulated plan limits for admins
+ * Compatibility helper for callers that still ask before creating a project.
+ * Availability of the usage counter never creates a commercial restriction.
  */
 export async function canCreateProject(userId: string): Promise<{
   allowed: boolean;
@@ -157,27 +155,13 @@ export async function canCreateProject(userId: string): Promise<{
   isAdmin?: boolean;
 }> {
   const limitInfo = await checkProjectLimit(userId).catch(() => null);
-  if (!limitInfo) {
-    return { allowed: false, message: 'Impossible de vérifier le plafond de chantiers. Réessayez dans un instant.' };
-  }
   const isAdmin = await isUserAdmin(userId);
-
-  if (limitInfo.has_reached_limit) {
-    return {
-      allowed: false,
-      message: `Vous avez atteint votre limite de ${limitInfo.limit} chantiers pour cette période (${limitInfo.tier_name}).`,
-      upgrade_url: '/pricing/new',
-      isAdmin: isAdmin,
-    };
-  }
-
-  const remainingText = limitInfo.limit === -1
-    ? 'Projets illimites'
-    : `${limitInfo.remaining} projet${limitInfo.remaining > 1 ? 's' : ''} restant${limitInfo.remaining > 1 ? 's' : ''} ce mois`;
 
   return {
     allowed: true,
-    message: remainingText,
+    message: limitInfo
+      ? `${limitInfo.used} chantier${limitInfo.used > 1 ? 's' : ''} créé${limitInfo.used > 1 ? 's' : ''} ce mois, sans plafond commercial.`
+      : 'Création de chantier sans plafond commercial.',
     isAdmin: isAdmin,
   };
 }
@@ -189,9 +173,9 @@ export function getUpgradeSuggestion(tierLevel: number): string | null {
   switch (tierLevel) {
     case 0:
     case 1:
-      return 'Passez à Business pour augmenter vos limites de projets';
+      return 'Passez à Business pour augmenter vos générations IA de devis';
     case 2:
-      return 'Passez à Pro pour davantage de projets et le support prioritaire';
+      return 'Passez à Pro pour davantage de générations IA et le support prioritaire';
     case 3:
       return null; // Already on highest tier
     default:
