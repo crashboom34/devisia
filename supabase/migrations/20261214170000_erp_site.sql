@@ -133,12 +133,6 @@ returns boolean language sql stable security definer set search_path='' as $$
     and private.has_entitlement(p_organization_id,'purchase_tracking')
 $$;
 
-create function private.erp_central_access_enabled(p_organization_id uuid)
-returns boolean language sql stable security definer set search_path='' as $$
-  select private.erp_access_enabled(p_organization_id)
-    and private.has_entitlement(p_organization_id,'central_btp_simulation')
-$$;
-
 create function private.erp_payload_valid(p_action text,p_payload jsonb)
 returns boolean language plpgsql immutable set search_path='' as $$
 declare keys integer; value_text text;
@@ -286,8 +280,25 @@ returns boolean language sql stable security definer set search_path='' as $$
   )
 $$;
 
-create function private.erp_context_fingerprint(p_workspace_id uuid)
-returns text language sql stable security definer set search_path='' as $$
+-- One decision per call in the current snapshot. Never reuse it across statements.
+-- A writer takes the commercial, tenant and source locks first. Time and close
+-- also recheck their sources after the employee/day lock, which may have waited.
+create function private.erp_checked_context(p_workspace_id uuid,p_writing boolean)
+returns table(fingerprint text,central_allowed boolean)
+language plpgsql stable security definer set search_path='' as $$
+declare organization uuid; can_read boolean; can_write boolean;
+begin
+  select w.organization_id,cfg.read_enabled,cfg.write_enabled into organization,can_read,can_write
+    from private.erp_workspaces w join private.erp_settings cfg on cfg.id where w.id=p_workspace_id;
+  if can_read is not true or organization is null or private.erp_access_enabled(organization) is not true then
+    raise exception 'ERP_ACCESS_CLOSED' using errcode='42501'; end if;
+  if p_writing is not false and can_write is not true then
+    raise exception 'ERP_WRITE_CLOSED' using errcode='42501'; end if;
+  if private.erp_sources_valid(p_workspace_id) is not true then
+    raise exception 'ERP_SOURCE_INVALID' using errcode='P2003'; end if;
+  if private.erp_time_compatible(p_workspace_id) is not true then
+    raise exception 'ERP_TIME_SOURCE_INVALID' using errcode='P2003'; end if;
+  central_allowed:=private.has_entitlement(organization,'central_btp_simulation') is true;
   select encode(pg_catalog.sha256(convert_to(jsonb_build_object(
     'workspace',jsonb_build_array(w.id,w.organization_id,w.project_id,w.current_revision,
       w.schedule_day,w.schedule_start,w.change_approved,w.need_quantity,w.a_minutes,w.a_hourly_cents,
@@ -299,20 +310,22 @@ returns text language sql stable security definer set search_path='' as $$
       s.order_workspace_id,s.receive_workspace_id,s.unit_cents),
     'settings',jsonb_build_array(cfg.read_enabled,cfg.write_enabled,cfg.plan_enabled,cfg.time_enabled,
       cfg.stock_enabled,cfg.review_enabled,cfg.central_enabled),
-    'access',jsonb_build_array(private.erp_access_enabled(w.organization_id),
-      private.erp_central_access_enabled(w.organization_id)),
+    'access',jsonb_build_array(true,central_allowed),
     'commercialRevision',r.revision)::text,'UTF8')),'hex')
+    into fingerprint
   from private.erp_workspaces w join private.erp_stock_states s on s.organization_id=w.organization_id
   join private.erp_settings cfg on cfg.id join private.commercial_access_revision r on r.id
-  where w.id=p_workspace_id and private.erp_sources_valid(w.id) and private.erp_time_compatible(w.id)
-$$;
+  where w.id=p_workspace_id and w.organization_id=organization;
+  if fingerprint is null then raise exception 'ERP_SOURCE_INVALID' using errcode='P2003'; end if;
+  return next;
+end $$;
 
 create function public.get_erp_workspace(p_project_id uuid)
 returns jsonb language plpgsql stable security definer set search_path='' set timezone='UTC' as $$
 declare
   actor uuid:=auth.uid(); organization uuid; actor_role text;
   cfg private.erp_settings%rowtype; w private.erp_workspaces%rowtype; s private.erp_stock_states%rowtype;
-  can_write boolean; events jsonb; fp text; summary record; j public.jobs%rowtype;
+  can_write boolean; can_simulate boolean; events jsonb; fp text; summary record; j public.jobs%rowtype;
   plan_control boolean; time_control boolean; stock_control boolean; review_control boolean; central_control boolean;
 begin
   if actor is null or p_project_id is null then raise insufficient_privilege; end if;
@@ -322,10 +335,13 @@ begin
   if organization is null or actor_role not in ('owner','admin') then raise insufficient_privilege; end if;
   select * into strict cfg from private.erp_settings where id;
   select * into w from private.erp_workspaces where project_id=p_project_id and organization_id=organization;
-  if w.id is null or not cfg.read_enabled or private.erp_access_enabled(organization) is not true
-     or private.erp_sources_valid(w.id) is not true or private.erp_time_compatible(w.id) is not true then return null; end if;
+  if w.id is null or not cfg.read_enabled then return null; end if;
+  begin
+    select c.fingerprint,c.central_allowed into strict fp,can_simulate
+      from private.erp_checked_context(w.id,false) c;
+  exception when insufficient_privilege or sqlstate 'P2003' then return null;
+  end;
   select * into s from private.erp_stock_states where organization_id=organization;
-  fp:=private.erp_context_fingerprint(w.id);
   if s.organization_id is null or fp is null
      or w.current_revision<>(select count(*) from private.erp_events e where e.workspace_id=w.id) then return null; end if;
   select * into j from public.jobs where id=w.job_id;
@@ -336,7 +352,7 @@ begin
   stock_control:=can_write and cfg.stock_enabled and w.closed_revision is null;
   review_control:=can_write and cfg.review_enabled and w.closed_revision is null;
   central_control:=can_write and cfg.central_enabled and w.closed_revision is not null
-    and private.erp_central_access_enabled(organization);
+    and can_simulate;
   select coalesce(jsonb_agg(jsonb_build_object('revision',e.revision,'requestId',e.request_id,
     'createdAt',e.created_at,'action',e.action,'payload',e.payload,'hourlyCents',e.hourly_cents)
     order by e.revision),'[]'::jsonb) into events from private.erp_events e where e.workspace_id=w.id;
@@ -357,7 +373,7 @@ create function public.record_erp_event(
 declare
   actor uuid:=auth.uid(); organization uuid; actor_role text;
   cfg private.erp_settings%rowtype; w private.erp_workspaces%rowtype; s private.erp_stock_states%rowtype;
-  existing private.erp_events%rowtype; request_hash text; fp text; next_revision integer;
+  existing private.erp_events%rowtype; request_hash text; fp text; can_simulate boolean; next_revision integer;
   q integer; worker text; day date; minutes_value integer; rate integer; current_minutes integer;
   transfer text; net_issued integer; el_material bigint; el_labor bigint; el_other bigint;
   sold bigint; budget bigint; actual bigint; close_data jsonb; family text; lock_employee uuid;
@@ -391,20 +407,15 @@ begin
   perform 1 from public.job_cost_entries e where e.job_id=w.job_id order by e.id for share;
   perform 1 from public.job_change_orders e where e.job_id=w.job_id order by e.id for share;
 
-  if not cfg.read_enabled or private.erp_access_enabled(organization) is not true then
-    raise exception 'ERP_ACCESS_CLOSED' using errcode='42501'; end if;
-  if not cfg.write_enabled then raise exception 'ERP_WRITE_CLOSED' using errcode='42501'; end if;
-  if private.erp_sources_valid(w.id) is not true then
-    raise exception 'ERP_SOURCE_INVALID' using errcode='P2003'; end if;
-  if private.erp_time_compatible(w.id) is not true then
-    raise exception 'ERP_TIME_SOURCE_INVALID' using errcode='P2003'; end if;
+  select c.fingerprint,c.central_allowed into strict fp,can_simulate
+    from private.erp_checked_context(w.id,true) c;
 
   family:=case when p_action='schedule' then 'plan' when p_action in ('time','correct') then 'time'
     when p_action in ('order','receive','reserve','release','issue','return','count') then 'stock'
     when p_action in ('approve','document','close') then 'review' else 'central' end;
   if (family='plan' and not cfg.plan_enabled) or (family='time' and not cfg.time_enabled)
      or (family='stock' and not cfg.stock_enabled) or (family='review' and not cfg.review_enabled)
-     or (family='central' and (not cfg.central_enabled or private.erp_central_access_enabled(organization) is not true)) then
+     or (family='central' and (not cfg.central_enabled or can_simulate is not true)) then
     raise exception 'ERP_MODULE_CLOSED' using errcode='42501'; end if;
 
   select * into existing from private.erp_events e
@@ -417,7 +428,6 @@ begin
   end if;
   if w.current_revision<>p_expected_revision then
     raise exception 'ERP_STALE_REVISION' using errcode='P2001'; end if;
-  fp:=private.erp_context_fingerprint(w.id);
   if fp is null or fp<>p_fingerprint then
     raise exception 'ERP_STALE_FINGERPRINT' using errcode='P2004'; end if;
 
@@ -562,9 +572,9 @@ begin
 end $$;
 
 revoke all on function private.erp_reject_history_mutation(),private.erp_access_enabled(uuid),
-  private.erp_central_access_enabled(uuid),private.erp_payload_valid(text,jsonb),
+  private.erp_payload_valid(text,jsonb),
   private.erp_hourly_rate(text,date),private.erp_source_fingerprint(uuid),private.erp_sources_valid(uuid),
-  private.erp_time_compatible(uuid),private.erp_context_fingerprint(uuid),public.get_erp_workspace(uuid),
+  private.erp_time_compatible(uuid),private.erp_checked_context(uuid,boolean),public.get_erp_workspace(uuid),
   public.record_erp_event(uuid,integer,text,text,jsonb,uuid)
   from public,anon,authenticated,service_role;
 grant execute on function public.get_erp_workspace(uuid),

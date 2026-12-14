@@ -170,7 +170,10 @@ reset role;
 update private.beta_organization_access set revoked_at=clock_timestamp()
 where feature_key='central_btp_simulation' and organization_id='13700000-0000-4000-8000-000000000002';
 set local role authenticated;
-do $$ declare r replay_sim%rowtype; begin
+do $$ declare r replay_sim%rowtype; w jsonb; begin
+  w:=public.get_erp_workspace('13700000-0000-4000-9000-000000000002');
+  if w#>>'{controls,central}' is distinct from 'false' or jsonb_array_length(w->'events') is distinct from 15 then
+    raise exception 'Central suspension must hide simulation and preserve history'; end if;
   select * into r from replay_sim;
   begin perform public.record_erp_event('13700000-0000-4000-9000-000000000002',14,r.fingerprint,
     'simulate',jsonb_build_object('consent',true,'transferId',r.transfer_id),
@@ -229,6 +232,37 @@ do $$ declare w jsonb; replay jsonb; begin
     raise exception 'ERP idempotent replay receipt changed'; end if;
 end $$;
 reset role;
+
+-- Re-evaluate each commercial gate, even for an already acknowledged request.
+do $$ declare gate text; original jsonb; renewed jsonb; begin
+  set local role authenticated;
+  original:=public.get_erp_workspace('13700000-0000-4000-9000-000000000002');
+  reset role;
+  if original is null or original#>>'{controls,central}' is distinct from 'true' then
+    raise exception 'missing initial ERP access'; end if;
+  foreach gate in array array['erp_site','job_management','team_management','time_tracking','purchase_tracking'] loop
+    update private.beta_organization_access set effect='deny'
+      where feature_key=gate and organization_id='13700000-0000-4000-8000-000000000002' and effect='allow';
+    if not found then raise exception 'missing test grant %',gate; end if;
+    set local role authenticated;
+    if public.get_erp_workspace('13700000-0000-4000-9000-000000000002') is not null then
+      raise exception 'revoked entitlement still allowed reading %',gate; end if;
+    begin
+      perform public.record_erp_event('13700000-0000-4000-9000-000000000002',13,
+        (select fingerprint from replay_close),'close','{"confirmed":true}',
+        '20800000-0000-4000-9001-000000000014');
+      raise exception 'revoked entitlement still allowed replay %',gate;
+    exception when insufficient_privilege then null; end;
+    reset role;
+    update private.beta_organization_access set effect='allow'
+      where feature_key=gate and organization_id='13700000-0000-4000-8000-000000000002' and effect='deny';
+    set local role authenticated;
+    renewed:=public.get_erp_workspace('13700000-0000-4000-9000-000000000002');
+    if (renewed-'fingerprint') is distinct from (original-'fingerprint') then
+      raise exception 'ERP history did not survive suspension of %',gate; end if;
+    reset role;
+  end loop;
+end $$;
 
 -- A common member cannot read costs; a super-admin without membership cannot bypass tenancy.
 select set_config('request.jwt.claims','{"sub":"13700000-0000-4000-8000-000000000005","role":"authenticated"}',true);

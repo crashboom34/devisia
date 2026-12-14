@@ -27,7 +27,9 @@ do $$ begin
      or has_function_privilege('anon','public.record_erp_event(uuid,integer,text,text,jsonb,uuid)','EXECUTE')
      or not has_function_privilege('authenticated','public.get_erp_workspace(uuid)','EXECUTE')
      or not has_function_privilege('authenticated','public.record_erp_event(uuid,integer,text,text,jsonb,uuid)','EXECUTE')
-     or has_function_privilege('authenticated','private.erp_source_fingerprint(uuid)','EXECUTE') then
+     or has_function_privilege('authenticated','private.erp_source_fingerprint(uuid)','EXECUTE')
+     or exists(select from unnest(array['anon','authenticated','service_role']) r
+       where has_function_privilege(r,'private.erp_checked_context(uuid,boolean)','EXECUTE')) then
     raise exception 'ERP RPC privileges invalid'; end if;
 end $$;
 

@@ -11,6 +11,19 @@ for (const url of [origin, backend]) assert.match(url, /^http:\/\/127\.0\.0\.1:\
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_isolated_beta_fixture';
 assert.match(key, /^sb_publishable_isolated_[a-z_]+_fixture$/);
 
+// Screenshot clips use document coordinates. Avoid sampling the page mid-scroll
+// when the application's CSS applies smooth scrolling to the root element.
+export async function projectClip(page, region, minimumY) {
+  const offset = await page.evaluate(() => {
+    window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+    return [window.scrollX, window.scrollY];
+  });
+  assert.deepEqual(offset, [0, 0], 'Project page must be at its origin before capture');
+  const bounds = await region.boundingBox();
+  assert(bounds && bounds.y > minimumY, `Project region top ${bounds?.y} must exceed ${minimumY}px`);
+  return bounds;
+}
+
 export async function projectHarness(family) {
   const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16', SUPPLIER: 'sup17', LIBRARY: 'lib18', ERP: 'erp20' };
   assert(Object.hasOwn(familyPrefix, family));

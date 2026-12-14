@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect as browserExpect } from '@playwright/test';
-import { projectHarness } from './helpers/isolated-project.mjs';
+import { projectClip, projectHarness } from './helpers/isolated-project.mjs';
 
 const expect = browserExpect.configure({ timeout: 45000 });
 const { origin, projectId, sheets, evidence, read, mount } = await projectHarness('BIM');
@@ -27,9 +27,7 @@ async function check(browser, width) {
       document.documentElement.scrollWidth - innerWidth));
     assert(overflow <= 1, 'BIM déborde de ' + overflow + ' pixels');
     if (!evidence) return;
-    await page.evaluate(() => window.scrollTo(0, 0));
-    const bounds = await study.boundingBox();
-    assert(bounds && bounds.y > 55);
+    const bounds = await projectClip(page, study, 55);
     assert.deepEqual(errors, []);
     await page.screenshot({ path: join(evidence, width + '-' + state + '.png'), fullPage: true,
       clip: bounds, animations: 'disabled', style: 'nextjs-portal { visibility: hidden !important }' });

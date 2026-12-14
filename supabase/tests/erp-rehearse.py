@@ -38,7 +38,23 @@ def main():
     pg.clone(race,demo); subprocess.run([sys.executable,"-B",str(TESTS/"erp-concurrency.py"),"--psql",a.psql,"--port",str(a.port),"--user",a.user,"--name",race],check=True,timeout=180)
     source_after=pg.run(source,sql="""begin read only; select to_regclass('private.erp_settings') is null,(select count(*)=0 from public.jobs),(select count(*)=0 from public.time_entries),(select count(*)=0 from public.job_cost_entries); rollback;""",capture=True).stdout.strip()
     if source_after!="t|t|t|t": raise RuntimeError("Library source changed: "+source_after)
-    state=json.loads(pg.run(demo,sql="""select jsonb_build_object('workspaceCount',(select count(*) from private.erp_workspaces),'eventCount',(select count(*) from private.erp_events),'mainRevision',(select current_revision from private.erp_workspaces where project_id='13700000-0000-4000-9000-000000000002'),'readEnabled',(select read_enabled from private.erp_settings where id),'writeEnabled',(select write_enabled from private.erp_settings where id),'erpMode',(select mode from private.beta_features where feature_key='erp_site'),'centralMode',(select mode from private.beta_features where feature_key='central_btp_simulation'),'fingerprint',private.erp_context_fingerprint('20800000-0000-4000-8000-000000000001'));""",capture=True).stdout.strip())
+    state=json.loads(pg.run(demo,sql="""
+        select jsonb_build_object(
+            'workspaceCount',(select count(*) from private.erp_workspaces),
+            'eventCount',(select count(*) from private.erp_events),
+            'mainRevision',(select current_revision from private.erp_workspaces where project_id='13700000-0000-4000-9000-000000000002'),
+            'readEnabled',(select read_enabled from private.erp_settings where id),
+            'writeEnabled',(select write_enabled from private.erp_settings where id),
+            'erpMode',(select mode from private.beta_features where feature_key='erp_site'),
+            'centralMode',(select mode from private.beta_features where feature_key='central_btp_simulation'));
+    """,capture=True).stdout.strip())
+    state["fingerprint"]=pg.run(demo,sql="""
+        begin read only;
+        set local role authenticated;
+        set local request.jwt.claims='{"sub":"13700000-0000-4000-8000-000000000002","role":"authenticated"}';
+        select public.get_erp_workspace('13700000-0000-4000-9000-000000000002')->>'fingerprint';
+        rollback;
+    """,capture=True).stdout.strip()
     if state.get("workspaceCount")!=2 or state.get("eventCount")!=0 or state.get("mainRevision")!=0 or not state.get("readEnabled") or not state.get("writeEnabled") or state.get("erpMode")!="beta" or state.get("centralMode")!="beta" or not re.fullmatch(r"[0-9a-f]{64}",state.get("fingerprint", "")): raise RuntimeError("unexpected pristine ERP demo: "+repr(state))
     paths=[TESTS/name for name in ("erp-closed.sql","erp-fixture.sql","erp-workspace.sql","erp-concurrency.py")]
     result={"status":"PASS","port":a.port,"sourceDatabase":source,"sourceReadOnly":True,"studyDatabase":study,"demoDatabase":demo,"raceDatabase":race,"profile":"candidate_erp_site_v2_0","profileCount":77,"migrationSha256":migration_sha,"runnerSha256":sha(Path(__file__)),"testSha256":{x.name:sha(x) for x in paths},"rpc":{"read":"get_erp_workspace(p_project_id uuid)","record":"record_erp_event(p_project_id uuid,p_expected_revision integer,p_fingerprint text,p_action text,p_payload jsonb,p_request_id uuid)"},"privateClose":{"table":"private.erp_workspaces","revisionColumn":"closed_revision","snapshotColumn":"close_snapshot"},"demoState":state,"networkCalls":0,"productionChanges":0}
