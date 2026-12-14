@@ -2,6 +2,14 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.6 · Étude de déboursé sur `codex/v16-chiffrage-tce`
+
+Base qualifiée [#39](https://github.com/crashboom34/devisia/pull/39) à `18cd1955223f7fe8e935df8c8efc5269cc010701`, [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49356568017). [Notice, oracles et repli](docs/operations/DEVISIA_V16_TCE.md) et [avancement](PROGRESS.md). Le profil de développement à 74 migrations reste fermé à l’installation. Le chiffrage TCE privé lit les quantités confirmées de la maquette et un devis accepté, sans modifier ce devis. Les révisions gardent les hypothèses, les prix datés et les liens d’origine. Les droits de consultation et d’enregistrement sont vérifiés en base.
+
+La production reste à 64 migrations sur la V1.3.7. Le Worker de qualification reste à 71 sur la V1.3.8. Aucune autorisation de livraison supplémentaire, d’attribution commerciale, d’archivage, de scanner permanent, de gel Vercel ou de fusion. Les autres rubriques décrivent leurs branches respectives.
+
+Prochaine étape après contrôle de la PR et de sa CI complète, ouvrir le jalon V1.7 sur une branche dédiée, en repartant du dernier SHA qualifié. Conserver des documents exclusivement synthétiques et la quarantaine, sans achat, commande, paiement ni transmission extérieure.
+
 ## V1.5 · Étude locale sur la branche `codex/v15-bim`
 
 Le chantier actif est le [jalon BIM](docs/operations/DEVISIA_V15_BIM.md). Les rubriques antérieures ci-dessous restent les références de leurs propres branches. Base de cette étude [#38](https://github.com/crashboom34/devisia/pull/38), SHA `4a9599037a16a32dcfc3f0cd4538a26076779dad` et [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49343319419). L’isolat distant reste à la V1.3.8, profil 71. La production habituelle reste à la V1.3.7, profil 64. Aucun accord pour la prochaine bascule, l’attribution des trois droits, l’archivage, le superviseur, le gel Vercel ou les fusions.

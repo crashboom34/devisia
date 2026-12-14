@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## V1.6 · Étude TCE privée
+
+Sur la branche `codex/v16-chiffrage-tce`, rapprocher le relevé BIM et un devis accepté, sans modifier ce dernier. Retrouver 69,12 m² de film, 14,3432 m² de doublage, 80,4232 m² de peinture et 21 points manuels. Les colis s’arrondissent à l’achat. Les heures dépendent de la pose. Accepter le lot après contre-calcul, contrôle des droits et révisions, vérification de l’export historique, parcours mobile, installation propre et CI sur la tête publiée. [Protocole](docs/operations/DEVISIA_V16_TCE.md).
+
 ## V1.5 · Reconstruction BIM · 14 décembre 2026
 
 Construire sur la branche `codex/v15-bim` une étude locale du chantier synthétique Maison des pins. Lien avec Plans, pièce et page vérifiables, contrôle d’échelle indépendant, cotes rectifiées et historisées, inspection d’une ouverture dans son mur. Refuser toute quantité dès qu’une ambiguïté subsiste. Distinguer une projection Vision, une mesure et une hypothèse d’épaisseur. Tester le moteur avec des cas non rectangulaires et plusieurs niveaux. Étudier l’échange d’un sous-ensemble IFC avec un lecteur indépendant, sans exposer de service d’import ou d’export.

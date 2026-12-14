@@ -1,5 +1,12 @@
 # Plan de travail
 
+## 14 décembre 2026 · Chiffrage TCE
+
+1. Repartir du SHA `18cd1955223f7fe8e935df8c8efc5269cc010701` de la [PR #39](https://github.com/crashboom34/devisia/pull/39) et de sa [CI verte](https://github.com/crashboom34/devisia/actions/runs/49356568017). Conserver le modèle BIM de référence à 73 versions et les deux feuilles d’essai.
+2. Introduire une permission propre, fermée sur les trois offres, et un profil à 74 versions dans une base de développement isolée. Qualifier deux entreprises, les rôles, la révocation, la concurrence et les droits des deux générations précédentes.
+3. Relever les quatre lots par chantier, distinguer la saisie manuelle et les mesures, puis rapprocher les quantités du devis déjà accepté. Vérifier les résultats sur ordinateur et mobile, la conservation de l’historique, la perte d’une réponse et les refus.
+4. Publier cette branche sans fusion, contrôler sa CI, puis seulement engager le jalon fournisseurs sur une nouvelle branche. Aucune livraison TCE distante.
+
 ## V1.5 · Séquence de qualification du 14 décembre 2026
 
 1. Figer la base de [#38](https://github.com/crashboom34/devisia/pull/38) à `4a9599037a16a32dcfc3f0cd4538a26076779dad`, validée par la [CI 49343319419](https://github.com/crashboom34/devisia/actions/runs/49343319419). Conserver le Worker de qualification sur V1.3.8.
