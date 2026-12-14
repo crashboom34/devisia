@@ -1,5 +1,11 @@
 # Décisions d’architecture
 
+## V1.7 · Prix d’achat et coût retenu · 14 décembre 2026
+
+Séparer l’aperçu d’offre, les observations datées approuvées et le coût HT net des factures et avoirs rapprochés. Une réception est un nombre d’unités, jamais une seconde dépense. Un tarif extérieur en saillie ne couvre pas un interrupteur intérieur encastré. Conserver l’origine de chaque champ, le colis, la remise et le transport. Le calcul du montant signé intervient une fois par pièce. L’identité de la pièce et celle de la requête protègent deux risques différents.
+
+La voie locale est limitée à cinq PDF synthétiques reproductibles. Rien n’est envoyé à un fournisseur. Le client ne décide ni de l’accès ni de l’état du contrôle documentaire. Les prix, les réceptions, les lignes de devis et les sources sont contrôlés par la base. L’élargissement à une entrée libre, à la photo ou à l’IA exigera une qualification distincte.
+
 ## 14 décembre 2026 · Déboursé TCE
 
 La comparaison porte sur la quantité posée, avant pertes. Une boîte entamée est achetée entière. Les heures ne sont jamais recalculées sur les unités de réserve. Le prix du pot et la cadence de pose du lot peinture couvrent déjà les deux couches. La correction manuelle a un motif et ne réécrit pas le métré. Un écart ou un poste absent demande un arbitrage humain.

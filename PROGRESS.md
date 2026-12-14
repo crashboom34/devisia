@@ -1,5 +1,14 @@
 # Avancement et preuves
 
+## V1.7 · Contrôle local du 14 décembre 2026
+
+- Branche `codex/v17-fournisseurs` depuis [#40](https://github.com/crashboom34/devisia/pull/40). [Périmètre, scénarios, données et repli](docs/operations/DEVISIA_V17_FOURNISSEURS.md). Profil de développement à 75 versions. Migration `cf39aa2f0173470ed3435acb8ca9652bd2c9270213eda28d58cb8c42764d6107` en SHA-256. Aucune migration à distance.
+- Les premiers contrôles ont signalé l’absence du lecteur et des règles métier. Le typage a identifié une incompatibilité d’itérateurs et de littéraux entiers avec la cible du dépôt. Le premier parcours sur transport simulé visait un libellé de liste déroulante ambigu. Après correction, typage complet et lint ciblé réussis, **91 tests sur neuf fichiers**, **32 tests du registre**. Le calcul décimal séparé retrouve les valeurs des 20 000 pièces et des 5 000 scénarios facture-avoir.
+- [Qualification PostgreSQL](supabase/tests/supplier-rehearse.py) sur un serveur 17 jetable. Le gabarit TCE source reste intact. Fermeture par défaut, accès temporaires et révocations, deux entreprises et membre commun, RLS, refus sur identité, chronologie, montant, retrait d’une pièce et conflit d’écriture. Les cinq décisions sont bornées par les justificatifs. Quarantaine appliquée pièce par pièce, sans relèvement des limites. Le verdict de la file est simulé. Une exécution hors ligne séparée de ClamAV avec autorité explicite a scanné les cinq originaux aux mêmes empreintes sans détection.
+- [Chromium](tests/supplier-project.e2e.mjs) à 1 440 et 390 px, transport local avec les RPC PostgreSQL. Sept essais dont deux reprises donnent cinq validations distinctes, 10 unités nettes et 51,60 € HT, une facture et un seul avoir lié. Le devis accepté v1 conserve son empreinte. Onze contrôles complémentaires par largeur à 320, 820 et 1 280 px, dont révocation pendant la saisie et consultation seule. Régression TCE sur les deux largeurs réussie.
+
+La CI du SHA publié, les performances sur un Worker et l’usage sur dossier professionnel ne se déduisent pas de ces mesures locales. Aucun transfert, service IA, achat, écriture de stock, règlement ni mise en production.
+
 ## 14 décembre 2026 · Chiffrage TCE sur boucle locale
 
 La [CI 49356568017 de #39](https://github.com/crashboom34/devisia/actions/runs/49356568017) est verte sur `18cd1955223f7fe8e935df8c8efc5269cc010701`. Le second essai IFC à deux niveaux a été relu dans IfcOpenShell hors ligne. Les deux exports ont des SHA-256 différents, avec un seul réordonnancement des champs de la propriété `SourcesJson`. Les valeurs après décodage, les 12 géométries, les positions et les volumes sont identiques. Le serveur distant reste sur la V1.3.8 de qualification.

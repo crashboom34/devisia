@@ -2,6 +2,12 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.7 · Étude fournisseurs sur `codex/v17-fournisseurs`
+
+Point de départ qualifié [#40](https://github.com/crashboom34/devisia/pull/40) à `60b3ad89f8c64692dcbe484d6a7cc186458be037`, [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49365638327). La cible locale est une copie synthétique du profil à 74 versions. Suivre la [séquence](PLANS.md) et les [preuves](PROGRESS.md). Aucun document professionnel ni appel externe. Les références antérieures décrivent leurs branches respectives. Production V1.3.7 et qualification V1.3.8 inchangées. Aucun accord supplémentaire de bascule, de fusion ou d’installation.
+
+[Étude et repli](docs/operations/DEVISIA_V17_FOURNISSEURS.md) qualifiés localement avec le profil à 75 versions. Le devis v1 reste inchangé après cinq validations. En sortie du lot, rapprocher la tête de PR de sa CI complète et exiger les deux travaux verts avant de créer la V1.8 sur sa propre branche. Les études ne sont pas incluses dans une livraison de la V1.3.8. Le premier constructeur Windows issu de #37 oublie le certificat ClamAV. Ne pas installer son paquet, suivre le correctif Windows indépendant.
+
 ## V1.6 · Étude de déboursé sur `codex/v16-chiffrage-tce`
 
 Base qualifiée [#39](https://github.com/crashboom34/devisia/pull/39) à `18cd1955223f7fe8e935df8c8efc5269cc010701`, [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49356568017). [Notice, oracles et repli](docs/operations/DEVISIA_V16_TCE.md) et [avancement](PROGRESS.md). Le profil de développement à 74 migrations reste fermé à l’installation. Le chiffrage TCE privé lit les quantités confirmées de la maquette et un devis accepté, sans modifier ce devis. Les révisions gardent les hypothèses, les prix datés et les liens d’origine. Les droits de consultation et d’enregistrement sont vérifiés en base.

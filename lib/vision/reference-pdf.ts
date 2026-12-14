@@ -1,6 +1,6 @@
 import { demo } from '../../prototype/vision/dossier';
 
-// Deliberately limited to two synthetic, deterministic sheets. No caller-supplied content.
+// Deterministic, in-memory PDF for the local examples. No professional content.
 const ascii = new TextEncoder();
 const byteLength = (text: string) => ascii.encode(text).byteLength;
 function pdf(stream: string) {
@@ -68,5 +68,20 @@ export function makeReferencePdf(role: 'plan' | 'facade') {
     title(x, bottom - 20, 10, o.ref + ' / ' + o.width.toFixed(2));
     title(x, bottom - 34, 9, plan ? 'x ' + o.x.toFixed(2) : 'h ' + o.height.toFixed(2) + ' + ' + o.sill.toFixed(2));
   }
+  return pdf(commands.join('\n') + '\n');
+}
+
+/** Single page of inert, bounded ASCII text. Only used for internal reference documents. */
+export function referenceTable(title: string, lines: readonly string[]) {
+  if (lines.length > 21 || ![title, ...lines].every(x => /^[A-Za-z0-9 /.,:+%-]{1,86}$/.test(x))) {
+    throw Error('Unsupported reference text.');
+  }
+  const commands = [
+    '0.09 0.21 0.24 rg',
+    'BT /F1 22 Tf 56 541 Td (' + title + ') Tj ET',
+    '0.08 0.47 0.42 RG 2 w 56 521 m 785 521 l S',
+    ...lines.map((text, i) => 'BT /F1 13 Tf 56 ' + (494 - i * 22) + ' Td (' + text + ') Tj ET'),
+    'BT /F1 10 Tf 56 27 Td (DOCUMENT SYNTHETIQUE / ETUDE DE PRIX / 1 SUR 1) Tj ET',
+  ];
   return pdf(commands.join('\n') + '\n');
 }

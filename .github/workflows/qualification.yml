@@ -1,7 +1,7 @@
 name: Qualification Devizia
 on:
   pull_request:
-    branches: [main, codex/v13-plans-metres, codex/v137-commercial-control-center, codex/v138-atelier, codex/v14-vision, codex/v15-bim]
+    branches: [main, codex/v13-plans-metres, codex/v137-commercial-control-center, codex/v138-atelier, codex/v14-vision, codex/v15-bim, codex/v16-chiffrage-tce]
   push:
     branches: [main]
   workflow_dispatch:
@@ -85,6 +85,7 @@ jobs:
           NEXT_PUBLIC_VISION_SIMULATION_ENABLED: "true"
           NEXT_PUBLIC_BIM_STUDY_ENABLED: "true"
           NEXT_PUBLIC_TCE_STUDY_ENABLED: "true"
+          NEXT_PUBLIC_SUPPLIER_STUDY_ENABLED: "true"
           NEXT_PUBLIC_PLAN_VISION_ENABLED: "false"
         run: |
           # Supabase loopback fixtures are accepted only in development.
@@ -104,6 +105,7 @@ jobs:
           python3 supabase/tests/vision-rehearse.py --port 55457
           python3 supabase/tests/bim-rehearse.py --port 55457 --suffix ci
           python3 supabase/tests/tce-rehearse.py --port 55457 --suffix ci --evidence-dir "$RUNNER_TEMP/tce-database"
+          python3 supabase/tests/supplier-rehearse.py --port 55457 --suffix ci --evidence-dir "$RUNNER_TEMP/supplier-database"
           next_log="$RUNNER_TEMP/beta-next.log"
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!
@@ -121,6 +123,7 @@ jobs:
           VISION_PROJECT_EVIDENCE="$RUNNER_TEMP/vision-project" node tests/vision-project.e2e.mjs http://127.0.0.1:3114
           BIM_PROJECT_EVIDENCE="$RUNNER_TEMP/bim-project" node tests/bim-project.e2e.mjs http://127.0.0.1:3114
           TCE_PROJECT_EVIDENCE="$RUNNER_TEMP/tce-project" node tests/tce-project.e2e.mjs http://127.0.0.1:3114
+          SUPPLIER_PROJECT_EVIDENCE="$RUNNER_TEMP/supplier-project" node tests/supplier-project.e2e.mjs http://127.0.0.1:3114
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
       - name: Récupérer le frontend V1.3.7 servi le 13 décembre
