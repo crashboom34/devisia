@@ -60,6 +60,7 @@ const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/Pla
   loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
 const ProjectVision = dynamic(() => import('@/components/vision/ProjectVision'), { ssr: false });
+const ProjectTce = dynamic(() => import('@/components/tce/ProjectTce'), { ssr: false });
 const ProjectBim = dynamic(() => import('@/components/bim/ProjectBim'), { ssr: false });
 import type { Project } from '@/lib/supabase';
 import type { PlanAction } from '@/lib/workspace';
@@ -501,6 +502,11 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
 
               {(activeTab === 'chiffrage' || activeTab === 'devis') && <div role="tabpanel" aria-label={activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'} className="space-y-4 pt-4">
 
+            {activeTab === 'chiffrage' && process.env.NODE_ENV !== 'production' &&
+              process.env.NEXT_PUBLIC_TCE_STUDY_ENABLED === 'true' && plansCapability?.volumeView === true &&
+              user && project.id === projectId && project.organization_id && <ProjectTce
+                key={['tce', user.id, projectId, project.organization_id].join('/')}
+                projectId={projectId} organizationId={project.organization_id} />}
             {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">
                 <CardHeader>

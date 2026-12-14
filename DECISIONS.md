@@ -1,5 +1,11 @@
 # Décisions d’architecture
 
+## 14 décembre 2026 · Déboursé TCE
+
+La comparaison porte sur la quantité posée, avant pertes. Une boîte entamée est achetée entière. Les heures ne sont jamais recalculées sur les unités de réserve. Le prix du pot et la cadence de pose du lot peinture couvrent déjà les deux couches. La correction manuelle a un motif et ne réécrit pas le métré. Un écart ou un poste absent demande un arbitrage humain.
+
+Le serveur conserve sous contrôle commercial les paramètres, les origines et les versions, sans écriture sur le devis et sans accepter un montant calculé par l’appelant. La référence du devis et celle des deux pièces autorisées font partie du contrôle de concurrence. L’interface ne propose pas de montant si la cote n’est pas confirmée. L’historique affiché est une fenêtre de lecture. Les versions antérieures sont conservées. Voir le [détail](docs/operations/DEVISIA_V16_TCE.md).
+
 ## 14 décembre 2026 · Mesures vérifiables et visualisation
 
 Chaque pièce relie un identifiant de version, une empreinte, une page, une unité et un repère. La largeur fixe l’échelle. Une deuxième cote vérifie sa cohérence. Un écart admis par le contrôle n’étire jamais les murs. Les surfaces nettes ne valent que pour la face et la révision indiquées. Sans épaisseur mesurée, seul un volume nominal est affiché.

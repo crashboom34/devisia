@@ -12,12 +12,14 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_isolate
 assert.match(key, /^sb_publishable_isolated_[a-z_]+_fixture$/);
 
 export async function projectHarness(family) {
-  assert(['VISION','BIM'].includes(family));
-  const bim = family === 'BIM';
+  const familyPrefix = { VISION: 'vision14', BIM: 'bim15', TCE: 'tce16' };
+  assert(Object.hasOwn(familyPrefix, family));
+  const prefix = 'devisia137_' + familyPrefix[family] + '_demo_';
+  const bim = family === 'BIM' || family === 'TCE';
   const pgPort = process.env[family + '_PG_PORT'] || '55457';
   assert(['55457', '55492'].includes(pgPort));
-  const db = process.env[family + '_DB'] || (bim ? 'devisia137_bim15_demo_ci' : 'devisia137_vision14_demo_ci');
-  assert.match(db, bim ? /^devisia137_bim15_demo_[a-z0-9_]{1,24}$/ : /^devisia137_vision14_demo_[a-z0-9_]{1,24}$/);
+  const db = process.env[family + '_DB'] || prefix + 'ci';
+  assert(db.startsWith(prefix) && /^[a-z0-9_]{1,24}$/.test(db.slice(prefix.length)));
   const evidence = process.env[family + '_PROJECT_EVIDENCE'];
   if (evidence) await mkdir(evidence, { recursive: true });
   const projectId = '13700000-0000-4000-9000-000000000002';
@@ -51,15 +53,26 @@ export async function projectHarness(family) {
     and current_database()='${db}' and exists(select from private.vision_settings where ai_stopped and not provider_calls_allowed)
   );`), true);
 
-  const methods = bim ? {
+  const bimMethods = {
     get_bim_workspace: { p_project_id: 'uuid' },
     confirm_bim_control_measurement: { p_project_id: 'uuid', p_expected_revision: 'bigint', p_source_ids: 'uuid[]',
       p_measurement_mm: 'integer', p_idempotency_key: 'uuid' },
-  } : {
-    get_vision_workspace: { p_project_id: 'uuid' },
-    save_vision_variant: { p_project_id: 'uuid', p_operation_key: 'uuid', p_label: 'text', p_view_kind: 'text',
-      p_source_selection: 'jsonb', p_parameters: 'jsonb' },
   };
+  const studyMethods = {
+    TCE: {
+      get_bim_workspace: bimMethods.get_bim_workspace,
+      get_project_tce_workspace: { p_project_id: 'uuid' },
+      save_project_tce_revision: { p_project_id: 'uuid', p_expected_revision: 'integer', p_bim_revision: 'integer',
+        p_source_fingerprint: 'text', p_quote_fingerprint: 'text', p_request_id: 'uuid', p_price_date: 'date', p_lines: 'jsonb' },
+    },
+    BIM: bimMethods,
+    VISION: {
+      get_vision_workspace: { p_project_id: 'uuid' },
+      save_vision_variant: { p_project_id: 'uuid', p_operation_key: 'uuid', p_label: 'text', p_view_kind: 'text',
+        p_source_selection: 'jsonb', p_parameters: 'jsonb' },
+    },
+  };
+  const methods = studyMethods[family];
   function invoke(name, args) {
     assert(Object.hasOwn(methods, name));
     assert.deepEqual(Object.keys(args).sort(), Object.keys(methods[name]).sort());
@@ -73,7 +86,8 @@ export async function projectHarness(family) {
     return sql("set role authenticated;set request.jwt.claims = '" + JSON.stringify({ sub: userId, role: 'authenticated' }) +
       "';select public." + name + '(' + fields.join(', ') + ');');
   }
-  const read = () => invoke(bim ? 'get_bim_workspace' : 'get_vision_workspace', { p_project_id: projectId });
+  const readers = { VISION: 'get_vision_workspace', BIM: 'get_bim_workspace', TCE: 'get_project_tce_workspace' };
+  const read = () => invoke(readers[family], { p_project_id: projectId });
   async function mount(browser, width) {
     const context = await browser.newContext({ viewport: { width, height: 980 }, serviceWorkers: 'block', timezoneId: 'Europe/Paris' });
     await context.addInitScript(({ stored, expected }) => {
@@ -123,15 +137,15 @@ export async function projectHarness(family) {
         if (['/rest/v1/rpc/get_project_estimates_for_client', '/rest/v1/rpc/list_project_knowledge',
           '/rest/v1/project_refinements', '/rest/v1/profiles', '/rest/v1/admin_users'].includes(path)) return respond([]);
         const method = path.replace(/^\/rest\/v1\/rpc\//, '');
-        if (bim && method === 'get_vision_workspace') return respond(null);
+        if (Object.values(readers).includes(method) && !Object.hasOwn(methods, method)) return respond(null);
         if (Object.hasOwn(methods, method)) {
           assert.equal(req.method(), 'POST');
           assert.equal(req.headers().authorization, 'Bearer ' + session.access_token);
           if (denied) return respond({ code: '42501', message: 'Access denied' }, 403);
           const args = req.postDataJSON();
           const data = invoke(method, args);
-          if (method === 'save_vision_variant' || method === 'confirm_bim_control_measurement') {
-            writes.push(args.p_operation_key ?? args.p_idempotency_key);
+          if (method.startsWith('save_') || method === 'confirm_bim_control_measurement') {
+            writes.push(args.p_operation_key ?? args.p_idempotency_key ?? args.p_request_id);
             if (loseReply) {
               loseReply = false;
               return respond({ code: 'confirmation_unknown', message: 'Lost confirmation' }, 504);

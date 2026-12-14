@@ -1,5 +1,15 @@
 # Avancement et preuves
 
+## 14 décembre 2026 · Chiffrage TCE sur boucle locale
+
+La [CI 49356568017 de #39](https://github.com/crashboom34/devisia/actions/runs/49356568017) est verte sur `18cd1955223f7fe8e935df8c8efc5269cc010701`. Le second essai IFC à deux niveaux a été relu dans IfcOpenShell hors ligne. Les deux exports ont des SHA-256 différents, avec un seul réordonnancement des champs de la propriété `SourcesJson`. Les valeurs après décodage, les 12 géométries, les positions et les volumes sont identiques. Le serveur distant reste sur la V1.3.8 de qualification.
+
+Sur cette branche, la lecture TCE recoupe les métrés de la maquette avec le serveur. Le calcul du [chantier fictif](docs/operations/DEVISIA_V16_TCE.md) donne 658,60 € de matière et 1 307,06 € de main-d’œuvre, pour 31,38624 h et 1 965,66 € HT. La comparaison signale le doublage et le poste peinture. Le devis accepté reste intact.
+
+Les premiers essais ont révélé un appel SHA-256 dans le mauvais schéma et une ambiguïté SQL pendant l’écriture, puis une lecture cliente qui associait une option au poste principal. Les jeux de reprise vérifient l’enregistrement avec perte de réponse, les liens historiques, la séparation des options et les refus. Le profil de test à 74 versions reste local. L’activation de l’entreprise fictive intervient seulement dans la fixture. La mesure CPU Worker de cette version reste à faire. Aucune opération sur la production ni la matrice réelle.
+
+Sur le dernier exercice du 14 décembre, 43 tests ciblés sur quatre fichiers réussis. Parcours Chromium de 1 440 et 390 px avec les achats, les heures, les deux écarts et deux révisions distinctes. Les deux essais de chaque clé donnent une seule révision. La vue disparaît sur retrait de l’accès et le devis reste identique avant et après. Le parcours de la V1.5 a également été rejoué avec le transport de test commun. Les essais du navigateur utilisent des sessions simulées, avec les appels métier exécutés sur PostgreSQL 17 sous le rôle authentifié. La CI de la branche doit être confirmée sur le commit publié.
+
 ## 14 décembre 2026 · Reconstruction V1.5 en local
 
 - La base Vision `4a9599037a16a32dcfc3f0cd4538a26076779dad` a réussi la [CI 49343319419](https://github.com/crashboom34/devisia/actions/runs/49343319419). La nouvelle branche réutilise les deux PDF synthétiques, le calcul d’aire et le moteur volumique Plans. La V1.3.8 de [#37](https://github.com/crashboom34/devisia/pull/37) reste la seule candidate sur le Worker de qualification.

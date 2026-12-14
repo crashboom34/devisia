@@ -63,6 +63,25 @@ class MigrationGuardTests(unittest.TestCase):
                     versions=other.versions, profile=expected,
                 )
 
+    def test_tce_profile_is_the_additive_74th_version_and_never_accepted_as_bim(self):
+        bim = load_profile(PROFILES, "candidate_bim_v1_5_reconstruction")
+        tce = load_profile(PROFILES, "candidate_tce_v1_6_costing")
+        version = "20261214140000"
+        self.assertEqual(tce.versions, (*bim.versions, version))
+        self.assertEqual(len(tce.versions), 74)
+        self.assertEqual(tce.forbidden_versions, bim.forbidden_versions)
+        self.assertEqual(
+            [path.name for path in (ROOT / "supabase" / "migrations").glob(f"{version}_*.sql")],
+            ["20261214140000_tce_workspace.sql"],
+        )
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        for expected, other in ((bim, tce), (tce, bim)):
+            with self.subTest(expected=expected.name, other=other.name), self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=expected.project, identity=identity,
+                    versions=other.versions, profile=expected,
+                )
+
     def test_plans_scan_queue_profile_is_additive_and_keeps_financial_phase_two_forbidden(self):
         baseline = load_profile(PROFILES, "production_v1_2_20261207")
         candidate = load_profile(PROFILES, "candidate_plans_v1_3_6")
