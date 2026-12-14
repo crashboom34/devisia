@@ -1,5 +1,12 @@
 # Plan de travail
 
+## V1.5 · Séquence de qualification du 14 décembre 2026
+
+1. Figer la base de [#38](https://github.com/crashboom34/devisia/pull/38) à `4a9599037a16a32dcfc3f0cd4538a26076779dad`, validée par la [CI 49343319419](https://github.com/crashboom34/devisia/actions/runs/49343319419). Conserver le Worker de qualification sur V1.3.8.
+2. Isoler la permission `plan_bim_reconstruction` et le profil de développement à 73 versions. Vérifier les offres fermées, les changements de droits, l’accès par projet, les documents et les opérations concurrentes.
+3. Rapprocher calculs et pièces, vérifier la navigation ordinateur et mobile, l’historique, le rejeu sans doublon et la fermeture sur incident. Évaluer séparément le sous-ensemble IFC et son lecteur indépendant.
+4. Publier le lot seul, en brouillon contre la branche Vision. Contrôler l’arbre et la CI du SHA publié avant le prochain jalon. Maintenir les critères de promotion distincts des preuves locales. Le [protocole BIM](docs/operations/DEVISIA_V15_BIM.md) détaille les essais et le repli.
+
 ## Séquence du 14 décembre 2026
 
 1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.
