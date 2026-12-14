@@ -1,5 +1,11 @@
 # Première mission persistante · V1.3.8
 
+## V1.5 · Reconstruction BIM · 14 décembre 2026
+
+Construire sur la branche `codex/v15-bim` une étude locale du chantier synthétique Maison des pins. Lien avec Plans, pièce et page vérifiables, contrôle d’échelle indépendant, cotes rectifiées et historisées, inspection d’une ouverture dans son mur. Refuser toute quantité dès qu’une ambiguïté subsiste. Distinguer une projection Vision, une mesure et une hypothèse d’épaisseur. Tester le moteur avec des cas non rectangulaires et plusieurs niveaux. Étudier l’échange d’un sous-ensemble IFC avec un lecteur indépendant, sans exposer de service d’import ou d’export.
+
+Le jalon technique se juge sur des oracles géométriques indépendants, des essais PostgreSQL 17 et des parcours de chantier synthétiques. Le passage sur Worker, l’ouverture commerciale, le traitement de plans réels et l’écriture dans un devis restent hors de ce jalon. Les états des versions précédentes ci-dessous sont historiques.
+
 ## Suite du 14 décembre 2026
 
 Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.

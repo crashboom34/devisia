@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile } from 'node:fs/promises';
+import { makeSheets } from '../../scripts/vision/synthetic-sheets.mjs';
+
+// Local disposable databases only. Every study operation runs with RLS and authenticated claims.
+// Only the transport and unrelated application data are replaced.
+const origin = new URL(process.argv[2]).origin;
+const backend = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54331').origin;
+for (const url of [origin, backend]) assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
+const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_isolated_beta_fixture';
+assert.match(key, /^sb_publishable_isolated_[a-z_]+_fixture$/);
+
+export async function projectHarness(family) {
+  assert(['VISION','BIM'].includes(family));
+  const bim = family === 'BIM';
+  const pgPort = process.env[family + '_PG_PORT'] || '55457';
+  assert(['55457', '55492'].includes(pgPort));
+  const db = process.env[family + '_DB'] || (bim ? 'devisia137_bim15_demo_ci' : 'devisia137_vision14_demo_ci');
+  assert.match(db, bim ? /^devisia137_bim15_demo_[a-z0-9_]{1,24}$/ : /^devisia137_vision14_demo_[a-z0-9_]{1,24}$/);
+  const evidence = process.env[family + '_PROJECT_EVIDENCE'];
+  if (evidence) await mkdir(evidence, { recursive: true });
+  const projectId = '13700000-0000-4000-9000-000000000002';
+  const userId = '13700000-0000-4000-8000-000000000002';
+  const organizationId = userId;
+  const user = { id: userId, email: 'vision@example.test', role: 'authenticated', aud: 'authenticated' };
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const b64 = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const session = {
+    access_token: [b64({ alg: 'none' }), b64({ sub: userId, role: 'authenticated', exp }), 'test'].join('.'),
+    refresh_token: 'synthetic-vision-local', expires_at: exp, expires_in: 3600, token_type: 'bearer', user,
+  };
+  const capability = { enabled: true, maxPages: 80, maxFileBytes: 20971520, allowedMediaTypes: ['application/pdf'],
+    autoTakeoff: true, localOcr: false, documentAi: false, volumeView: bim };
+  const sheets = await makeSheets();
+  const fixture = await readFile(new URL('../../supabase/tests/vision-persistence-fixture.sql', import.meta.url), 'utf8');
+  for (const sheet of Object.values(sheets)) {
+    assert(fixture.includes(String(sheet.size) + ", '" + sheet.sha256Hex + "', 1, 'validated'"));
+  }
+
+  function sql(query) {
+    const cmd = process.env[family + '_PSQL'] || 'psql';
+    const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PGCLIENTENCODING: 'UTF8' };
+    if (process.env.CI) env.PGPASSWORD = process.env.PGPASSWORD;
+    const output = execFileSync(cmd, ['-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1',
+      '-p', pgPort, '-U', 'postgres', '-d', db], { input: query, encoding: 'utf8', windowsHide: true, env, timeout: 30000 });
+    return JSON.parse(output.trim() || 'null');
+  }
+  assert.equal(sql(`select to_json(
+    inet_server_addr()='127.0.0.1'::inet and current_setting('server_version_num')::int between 170000 and 179999
+    and current_database()='${db}' and exists(select from private.vision_settings where ai_stopped and not provider_calls_allowed)
+  );`), true);
+
+  const methods = bim ? {
+    get_bim_workspace: { p_project_id: 'uuid' },
+    confirm_bim_control_measurement: { p_project_id: 'uuid', p_expected_revision: 'bigint', p_source_ids: 'uuid[]',
+      p_measurement_mm: 'integer', p_idempotency_key: 'uuid' },
+  } : {
+    get_vision_workspace: { p_project_id: 'uuid' },
+    save_vision_variant: { p_project_id: 'uuid', p_operation_key: 'uuid', p_label: 'text', p_view_kind: 'text',
+      p_source_selection: 'jsonb', p_parameters: 'jsonb' },
+  };
+  function invoke(name, args) {
+    assert(Object.hasOwn(methods, name));
+    assert.deepEqual(Object.keys(args).sort(), Object.keys(methods[name]).sort());
+    assert.equal(args.p_project_id, projectId);
+    const fields = Object.entries(methods[name]).map(([field, type]) => {
+      const raw = type === 'jsonb' ? JSON.stringify(args[field]) : type === 'uuid[]'
+        ? '{' + args[field].join(',') + '}' : String(args[field]);
+      const hex = Buffer.from(raw).toString('hex');
+      return field + " => convert_from(decode('" + hex + "', 'hex'),'UTF8')::" + type;
+    });
+    return sql("set role authenticated;set request.jwt.claims = '" + JSON.stringify({ sub: userId, role: 'authenticated' }) +
+      "';select public." + name + '(' + fields.join(', ') + ');');
+  }
+  const read = () => invoke(bim ? 'get_bim_workspace' : 'get_vision_workspace', { p_project_id: projectId });
+  async function mount(browser, width) {
+    const context = await browser.newContext({ viewport: { width, height: 980 }, serviceWorkers: 'block', timezoneId: 'Europe/Paris' });
+    await context.addInitScript(({ stored, expected }) => {
+      if (location.origin === expected) localStorage.setItem('sb-127-auth-token', JSON.stringify(stored));
+    }, { stored: session, expected: origin });
+    const errors = [], writes = [], unexpected = [], blockedFonts = [];
+    let denied = false, loseReply = true;
+    const before = read();
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', message => {
+      if (message.type() !== 'error') return;
+      // The simulated 504, 403 and blocked fonts are checked by the route handlers below.
+      if (message.text().startsWith('Failed to load resource:')) return;
+      errors.push(message.text().slice(0, 180));
+    });
+    await context.route('**/*', async route => {
+      const req = route.request(), url = new URL(req.url());
+      const headers = {
+        'access-control-allow-origin': origin,
+        'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '*',
+        'access-control-allow-methods': 'GET, POST, OPTIONS',
+      };
+      const respond = (json, status = 200) => route.fulfill({ json, status, headers });
+      if (url.origin === origin) {
+        if (url.pathname === '/api/projects/' + projectId + '/plans' && req.method() === 'GET') {
+          assert.equal(req.headers().authorization, 'Bearer ' + session.access_token);
+          return respond(url.searchParams.get('view') === 'capability' ? capability :
+            { capability, documents: [], measurements: [], quoteProposals: [] });
+        }
+        if (!url.pathname.startsWith('/api/')) return route.continue();
+      }
+      if (['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) {
+        blockedFonts.push(url.hostname);
+        return route.abort();
+      }
+      if (url.origin === backend) {
+        if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        assert.equal(req.headers().apikey, key);
+        const path = url.pathname;
+        if (path === '/auth/v1/user') return respond(user);
+        if (path === '/rest/v1/projects') return respond({ id: projectId, user_id: userId, organization_id: organizationId,
+          title: 'Maison des pins', description: 'Étude synthétique en boucle locale', status: 'draft', created_at: new Date().toISOString() });
+        if (path === '/rest/v1/organization_members') return respond({ role: 'owner' });
+        if (path === '/rest/v1/rpc/get_organization_entitlements') return respond([{ tier: 'pro', feature_key: 'job_management', enabled: false, limits: null }]);
+        if (path === '/rest/v1/rpc/get_ai_client_settings') return respond({ show_model_names: false });
+        if (['/rest/v1/rpc/get_project_estimates_for_client', '/rest/v1/rpc/list_project_knowledge',
+          '/rest/v1/project_refinements', '/rest/v1/profiles', '/rest/v1/admin_users'].includes(path)) return respond([]);
+        const method = path.replace(/^\/rest\/v1\/rpc\//, '');
+        if (bim && method === 'get_vision_workspace') return respond(null);
+        if (Object.hasOwn(methods, method)) {
+          assert.equal(req.method(), 'POST');
+          assert.equal(req.headers().authorization, 'Bearer ' + session.access_token);
+          if (denied) return respond({ code: '42501', message: 'Access denied' }, 403);
+          const args = req.postDataJSON();
+          const data = invoke(method, args);
+          if (method === 'save_vision_variant' || method === 'confirm_bim_control_measurement') {
+            writes.push(args.p_operation_key ?? args.p_idempotency_key);
+            if (loseReply) {
+              loseReply = false;
+              return respond({ code: 'confirmation_unknown', message: 'Lost confirmation' }, 504);
+            }
+          }
+          return respond(data);
+        }
+      }
+      unexpected.push(url.origin === backend ? url.pathname : url.hostname);
+      return route.abort();
+    });
+    return { context, errors, writes, unexpected, blockedFonts, before, page, deny: () => { denied = true; } };
+  }
+  return { origin, projectId, sheets, evidence, read, mount };
+}

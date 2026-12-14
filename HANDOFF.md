@@ -2,6 +2,14 @@
 
 Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
 
+## V1.5 · Étude locale sur la branche `codex/v15-bim`
+
+Le chantier actif est le [jalon BIM](docs/operations/DEVISIA_V15_BIM.md). Les rubriques antérieures ci-dessous restent les références de leurs propres branches. Base de cette étude [#38](https://github.com/crashboom34/devisia/pull/38), SHA `4a9599037a16a32dcfc3f0cd4538a26076779dad` et [CI réussie](https://github.com/crashboom34/devisia/actions/runs/49343319419). L’isolat distant reste à la V1.3.8, profil 71. La production habituelle reste à la V1.3.7, profil 64. Aucun accord pour la prochaine bascule, l’attribution des trois droits, l’archivage, le superviseur, le gel Vercel ou les fusions.
+
+Le profil de développement à 73 versions et les deux études IFC restent isolés. Le relevé validé, la cote indépendante et les dimensions hypothétiques ont des rôles distincts. La confirmation est privée, versionnée et protégée contre le rejeu et les retraits concurrents. [Résultats et limites](PROGRESS.md) et [procédure de repli](docs/operations/DEVISIA_V15_BIM.md).
+
+Prochaine action pour cette branche, vérifier la CI complète et l’arbre de la PR contre Vision. En cas de succès, ouvrir le jalon TCE dans une branche dédiée à partir de ce SHA. Conserver une voie manuelle, les calculs déterministes et le refus de modifier un devis accepté. Aucune promotion distante de BIM.
+
 ## V1.3.8 · Candidat sur isolat
 
 Branche `codex/v138-atelier` issue du SHA V1.3.7 réellement servi. La qualification concerne uniquement le Worker et la base dédiés. Reprendre par les [critères](GOALS.md), l’[avancement](PROGRESS.md), le [plan](PLANS.md) et les [décisions](DECISIONS.md). Aucun changement de production, de main, de tarifs ou de droits réels. Garder les fournisseurs IA fermés dans l’isolat.

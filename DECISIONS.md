@@ -1,5 +1,11 @@
 # Décisions d’architecture
 
+## 14 décembre 2026 · Mesures vérifiables et visualisation
+
+Chaque pièce relie un identifiant de version, une empreinte, une page, une unité et un repère. La largeur fixe l’échelle. Une deuxième cote vérifie sa cohérence. Un écart admis par le contrôle n’étire jamais les murs. Les surfaces nettes ne valent que pour la face et la révision indiquées. Sans épaisseur mesurée, seul un volume nominal est affiché.
+
+La reconstruction exige deux droits Plans existants et une permission commerciale indépendante fermée par défaut. La confirmation possède un arrêt distinct. Les corrections sont ajoutées par une fonction authentifiée, avec contrôle de révision et reprise de la même opération. Le lecteur de plans synthétiques est local. Les essais IFC sont isolés du chantier et aucun scénario ne transfère des métrés dans un devis. Le profil de développement à 73 versions ne remplace aucun profil de production.
+
 ## 14 décembre 2026 · séparer usage IA et activité de chantier
 
 La colonne historique `max_projects_per_month` concerne les générations de devis IA. Aucun plafond supplémentaire de création de chantiers n’a été autorisé. Conserver le verrou transactionnel et le décompte des insertions effectives par auteur sur le mois UTC, toutes ses entreprises réunies. Une correction additive suit le registre immuable de l’isolat à 70. Ne pas exposer l’état intermédiaire pendant une future bascule.
