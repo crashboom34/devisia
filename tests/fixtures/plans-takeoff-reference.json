@@ -1,0 +1,68 @@
+{
+  "maison-plain-pied.pdf": {
+    "pages": [{
+      "areas_m2": { "Séjour": 20, "Cuisine": 12, "Chambre 1": 12, "Sdb": 6 },
+      "perimeters_m": { "Séjour": 18, "Cuisine": 14, "Chambre 1": 14, "Sdb": 10 },
+      "volumes_m3": { "Séjour": 50, "Cuisine": 30, "Chambre 1": 30, "Sdb": 15 },
+      "dimension_values_m": [5, 4, 3, 2],
+      "units": ["m", "m²", "m³", "u"],
+      "scales": [50], "doors": 1, "windows": 3
+    }]
+  },
+  "maison-etage.pdf": {
+    "pages": [
+      { "areas_m2": { "Séjour": 30, "Cuisine": 15 } },
+      { "areas_m2": { "Chambre 1": 14, "Chambre 2": 14, "Salle de bains": 8.75 } }
+    ]
+  },
+  "ouvertures-multiples.pdf": {
+    "pages": [{ "areas_m2": { "Séjour": 35 }, "perimeters_m": { "Séjour": 24 }, "volumes_m3": { "Séjour": 94.5 }, "doors": 2, "windows": 4, "wall_gross_m2": 64.8, "wall_deductions_m2": 10.152, "wall_net_m2": 54.648 }]
+  },
+  "zones-multi-echelles.pdf": {
+    "pages": [{ "areas_m2": { "Bureau": 12, "Garage": 48 }, "scales": [50, 100] }]
+  },
+  "plan-vectoriel-detaille.pdf": {
+    "pages": [{ "areas_m2": { "Atelier": 15.75, "Bureau": 10.5, "Cellier": 7 }, "doors": 1, "windows": 2 }]
+  },
+  "plan-scanne.pdf": {
+    "pages": [{ "requires_ocr": true, "automatic_measurements": 0, "missing": ["scale", "vector_geometry"] }]
+  },
+  "cotes-contradictoires.pdf": {
+    "pages": [{ "contradictions": 1, "all_measurements_blocked": true }]
+  },
+  "plan-incomplet.pdf": {
+    "pages": [{ "missing": ["scale"], "automatic_measurements": 0 }]
+  },
+  "coupe-facade.pdf": {
+    "pages": [{ "document_type": "COUPE" }, { "document_type": "FACADE" }]
+  },
+  "geometries-piegeuses.pdf": {
+    "pages": [{ "areas_m2": { "Atelier": 8.587 }, "automatic_measurements": 5, "missing": ["unsupported_contour"], "scales": [50] }]
+  },
+  "rectangle-transforme.pdf": {
+    "pages": [{
+      "areas_m2": { "Garage": 18.75 },
+      "perimeters_m": { "Garage": 17.5 },
+      "volumes_m3": { "Garage": 46.875 },
+      "dimension_values_m": [5, 3.75],
+      "units": ["m", "m²", "m³"],
+      "scales": [50]
+    }]
+  },
+  "associations-ambigues.pdf": {
+    "pages": [
+      { "automatic_measurements": 0, "missing_prefixes": ["ambiguous_room_label:"] },
+      { "areas_m2": { "Chambre 1": 12 }, "perimeters_m": { "Chambre 1": 14 }, "volumes_m3": { "Chambre 1": 30 }, "doors": 0, "windows": 0 },
+      { "areas_m2": { "Séjour": 20 }, "perimeters_m": { "Séjour": 18 }, "automatic_measurements": 3, "contradictions": 1, "all_measurements_blocked": true, "missing_prefixes": ["height_ambiguous:"] },
+      { "areas_m2": { "Salon": 12 }, "perimeters_m": { "Salon": 14 }, "automatic_measurements": 5, "doors": 1, "windows": 2, "missing_prefixes": ["height:"] }
+    ]
+  },
+  "maison-irreguliere-tce.pdf": {
+    "pages": [
+      { "areas_m2": { "Séjour": 16, "Atelier": 24 }, "perimeters_m": { "Séjour": 18, "Atelier": 28 }, "volumes_m3": { "Séjour": 40, "Atelier": 60 }, "doors": 1, "wall_gross_m2": 45, "wall_deductions_m2": 1.8, "wall_net_m2": 43.2 },
+      { "areas_m2": { "Bureau": 18 }, "perimeters_m": { "Bureau": 18 }, "volumes_m3": { "Bureau": 42.3 } },
+      { "document_type": "COUPE", "dimension_values_m": [12.5, 2.5], "automatic_measurements": 0 },
+      { "automatic_measurements": 0, "missing": ["ambiguous_contour:cellier", "unsupported_contour"] }
+    ]
+  }
+}

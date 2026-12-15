@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { PlanAnalysisEntitlements } from '@/components/PlanAnalysisEntitlements';
 import {
   Activity,
   AlertTriangle,
@@ -914,6 +915,7 @@ export default function AiControlCenterPage() {
           </TabsContent>
 
           <TabsContent value="plans" className="space-y-4">
+            <PlanAnalysisEntitlements tiers={tiers} />
             <SectionHeading title="Droits IA par abonnement" description="Les prix commerciaux restent hors de ce panneau. Les droits sont contrôlés côté serveur." />
             <div className="grid gap-4 lg:grid-cols-3">
               {tiers.map((tier, index) => (

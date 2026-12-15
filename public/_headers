@@ -1,0 +1,6 @@
+# Cloudflare Workers static assets: these files are served without invoking the Worker,
+# so next.config.js headers() never applies to them. Keep in step with next.config.js.
+/plans-ocr/*
+  Cache-Control: public, max-age=31536000, immutable
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff

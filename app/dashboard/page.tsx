@@ -214,7 +214,7 @@ export default function DashboardPage() {
                   ) : (
                     <div className="space-y-2">
                       {(showAllProjects ? projects : projects.slice(0, 5)).map((project) => (
-                        <Link key={project.id} href={`/project/${project.id}`}>
+                        <a key={project.id} href={`/project/${project.id}`}>
                           <div className="flex items-center justify-between p-3 rounded-xl bg-slate-900/40 hover:bg-slate-900/70 active:scale-[0.99] transition-all border border-slate-800/40 group">
                             <div className="flex-1 min-w-0 mr-3">
                               <p className="font-medium text-sm text-white truncate group-hover:text-cyan-400 transition-colors">
@@ -229,7 +229,7 @@ export default function DashboardPage() {
                             </div>
                             <StatusBadge status={project.status} />
                           </div>
-                        </Link>
+                        </a>
                       ))}
                       {projects.length > 5 && (
                         <Button variant="ghost" aria-expanded={showAllProjects} onClick={() => setShowAllProjects(!showAllProjects)}>

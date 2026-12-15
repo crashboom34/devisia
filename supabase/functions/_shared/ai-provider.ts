@@ -33,6 +33,7 @@ export interface AiProviderResult {
   tokensOutput: number;
   tokensCached: number;
   tokensReasoning: number;
+  tokensWritten30m?: number;
   usageReported?: boolean;
 }
 
@@ -64,7 +65,7 @@ function apiModelId(model: AiProviderModel): string {
   return value;
 }
 
-function openAiClient(apiKey: string): OpenAI {
+export function openAiClient(apiKey: string): OpenAI {
   return new OpenAI({
     apiKey,
     baseURL: "https://api.openai.com/v1",

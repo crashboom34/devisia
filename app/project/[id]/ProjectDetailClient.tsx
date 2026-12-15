@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Pencil, Trash2, ChevronDown, ChevronUp, Sparkles, Camera, ClipboardList, MoreHorizontal, Ruler } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +45,9 @@ import ProjectRefinement from '@/components/ProjectRefinement';
 import PreliminaryEstimateCard from '@/components/PreliminaryEstimateCard';
 import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
+import { cn } from '@/lib/utils';
+import { getPlanMeasurementCapabilities } from '@/lib/plans-metres/api-client';
+import type { PlanCapability } from '@/lib/plans-metres/types';
 
 const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
@@ -52,6 +55,9 @@ const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
 
 const ProjectRoomsPhotos = dynamic(() => import('@/components/ProjectRoomsPhotos'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
+});
+const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/PlansMetresWorkspace'), {
+  loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
 import type { Project } from '@/lib/supabase';
 
@@ -61,6 +67,9 @@ interface ProjectDetailClientProps {
 }
 
 export default function ProjectDetailClient({ projectId, focusedQuoteId }: ProjectDetailClientProps) {
+  const [plansAccess, setPlansAccess] = useState<{ projectId: string; capability: PlanCapability | null }>();
+  const plansCapability = plansAccess?.projectId === projectId ? plansAccess.capability : null;
+  const plansEnabled = plansCapability?.enabled === true;
   const router = useRouter();
   const { user, loading: authLoading } = useAuthGuard();
   const [project, setProject] = useState<Project | null>(null);
@@ -93,6 +102,33 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
   useEffect(() => {
     if (!loading && focusedQuoteId) document.getElementById(`devis-${focusedQuoteId}`)?.scrollIntoView();
   }, [loading, focusedQuoteId]);
+
+  useEffect(() => {
+    if (!user || authLoading || process.env.NEXT_PUBLIC_PLANS_METRES_ENABLED !== 'true') return;
+    const controller = new AbortController();
+    let checking = false;
+    function checkAccess() {
+      if (checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      void getPlanMeasurementCapabilities(projectId, controller.signal).then((capability) => {
+        if (controller.signal.aborted) return;
+        setPlansAccess({ projectId, capability });
+        if (!capability.enabled) setActiveTab((tab) => tab === 'plans' ? 'infos' : tab);
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setPlansAccess({ projectId, capability: null });
+        setActiveTab((tab) => tab === 'plans' ? 'infos' : tab);
+      }).finally(() => { checking = false; });
+    }
+    checkAccess();
+    const interval = window.setInterval(checkAccess, 15_000);
+    document.addEventListener('visibilitychange', checkAccess);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkAccess);
+    };
+  }, [authLoading, projectId, user]);
 
   const loadProject = async () => {
     if (!user) return;
@@ -363,7 +399,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                 if (targetId) setExpandedEstimates(new Set([targetId]));
               }
             }} className="w-full">
-              <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5">
+              <TabsList className={cn("grid h-auto w-full rounded-xl bg-brand-darkCard p-1 ring-1 ring-white/5", plansEnabled ? "grid-cols-5" : "grid-cols-4")}>
                 <TabsTrigger value="infos" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
                   Description
@@ -379,10 +415,14 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
                   <FileText className="hidden h-4 w-4 mr-2 sm:inline" />
                   Devis
                 </TabsTrigger>
+                {plansEnabled && <TabsTrigger value="plans" className="min-h-[44px] gap-2 rounded-lg text-xs data-[state=active]:bg-brand-green data-[state=active]:text-slate-950 sm:text-sm">
+                  <Ruler className="hidden h-4 w-4 mr-2 sm:inline" />
+                  Plans
+                </TabsTrigger>}
               </TabsList>
 
               <TabsContent value="cadrage" className="mt-4">
-                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} onEstimateCreated={() => {
+                <ProjectRefinement projectId={projectId} organizationId={project.organization_id} planKnowledgeEnabled={plansEnabled && plansCapability?.refinement === true} onEstimateCreated={() => {
                   if (user) void loadProject();
                   setActiveTab('chiffrage');
                 }} onStateChanged={onRefinementChanged} />
@@ -549,6 +589,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId }: Proje
               <TabsContent value="photos">
                 <ProjectRoomsPhotos projectId={projectId} />
               </TabsContent>
+              {plansEnabled && <TabsContent value="plans">
+                <PlansMetresWorkspace key={projectId} projectId={projectId} liveCapability={plansCapability ?? undefined} />
+              </TabsContent>}
             </Tabs>
           </div>
 

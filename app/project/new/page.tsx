@@ -1,4 +1,5 @@
 'use client';
+import { openProject } from '@/lib/project-navigation';
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -39,7 +40,7 @@ export default function NewProjectPage() {
         user_id: user.id, title: title.trim(), description: description.trim(), status: 'draft',
       }).select('id').single();
       if (error) throw error;
-      router.push(`/project/${data.id}`);
+      openProject(data.id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Impossible de créer le projet');
     } finally {

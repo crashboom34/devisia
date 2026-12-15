@@ -10,6 +10,8 @@ export const metadata: Metadata = {
   },
 };
 
+const isolatedPlansPreview = process.env.NEXT_PUBLIC_PLANS_ISOLATED_PREVIEW === 'true';
+
 export default function RootLayout({
   children,
 }: {
@@ -18,9 +20,13 @@ export default function RootLayout({
   return (
     <html lang="fr" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        {!isolatedPlansPreview && (
+          <>
+            <link rel="preconnect" href="https://fonts.googleapis.com" />
+            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+            <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+          </>
+        )}
       </head>
       <body className="font-sans" suppressHydrationWarning>
         {children}

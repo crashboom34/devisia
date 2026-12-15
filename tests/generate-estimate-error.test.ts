@@ -61,6 +61,12 @@ describe('generate-estimate public errors', () => {
     )).toMatchObject({ status: 503, publicCode: 'ai_unavailable' });
   });
 
+  it('refuse la génération lorsque le plan n’inclut pas la fonctionnalité', () => {
+    expect(toSafeGenerateEstimateError(
+      new Error('Fonctionnalité IA non autorisée par votre abonnement'),
+    )).toMatchObject({ status: 403, publicCode: 'ai_not_entitled' });
+  });
+
   it.each([
     ['AI_MONTHLY_BUDGET', 429, 'ai_budget_reached'],
     ['AI_PLAN_REQUEST_QUOTA', 429, 'ai_quota_reached'],

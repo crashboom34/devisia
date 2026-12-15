@@ -97,7 +97,7 @@ export function toSafeGenerateEstimateError(error: unknown): SafeGenerateEstimat
     return { status: 503, publicMessage: 'Service IA momentanément indisponible.', logMessage: `AI provider unavailable: ${code}`, publicCode: 'ai_unavailable' };
   }
   if (['ai_model_not_entitled', 'ai_feature_not_entitled', 'ai_policy_changed'].includes(code)
-      || /non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
+      || /non autorisée? par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
     return {
       status: 403,
       publicMessage: 'Cette fonction ou ce modèle IA n’est pas inclus dans votre abonnement.',

@@ -23,6 +23,7 @@ export async function executeAiRequest(
   request: AiProviderRequest,
   validate?: (content: string) => void,
   providerCall: typeof callAiProvider = callAiProvider,
+  estimateRequest: typeof estimateAiRequest = estimateAiRequest,
 ): Promise<AiGatewayResult> {
   let lastError: AiProviderError | null = null;
   let accumulatedCostUsdMicros = 0;
@@ -34,7 +35,7 @@ export async function executeAiRequest(
               ...request,
               maxOutputTokens: Math.min(request.maxOutputTokens, Number(model.max_output_tokens || request.maxOutputTokens)),
             };
-            return estimateAiRequest(model, JSON.stringify(modelRequest), modelRequest.maxOutputTokens).estimatedCostUsdMicros;
+            return estimateRequest(model, JSON.stringify(modelRequest), modelRequest.maxOutputTokens).estimatedCostUsdMicros;
           } catch {
             return Number.POSITIVE_INFINITY;
           }
@@ -54,7 +55,7 @@ export async function executeAiRequest(
     };
     let estimate: ReturnType<typeof estimateAiRequest>;
     try {
-      estimate = estimateAiRequest(model, JSON.stringify(modelRequest), modelRequest.maxOutputTokens);
+      estimate = estimateRequest(model, JSON.stringify(modelRequest), modelRequest.maxOutputTokens);
     } catch (error) {
       if (error instanceof Error && error.message === 'Contexte IA trop volumineux') {
         lastError = new AiProviderError('Contexte IA trop volumineux', 'context_window_exceeded', 400);
@@ -165,7 +166,7 @@ export async function executeAiRequest(
           status: providerError.code === "rate_limited" ? "rate_limited"
             : providerError.code === "timeout" ? "timeout" : "error",
           providerKey: model.provider,
-          providerRequestId: null,
+          providerRequestId: providerError.usage?.providerRequestId ?? null,
           usage,
           actualCostUsdMicros,
           latencyMs,

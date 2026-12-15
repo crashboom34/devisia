@@ -144,3 +144,39 @@ Deno.test('refinement uses deterministic rules only after a valid empty AI respo
   assert(providerAttempts === 1, 'one valid AI response expected');
   assert(result.source === 'rules' && result.questions.length > 0, 'deterministic questions expected after valid empty output');
 });
+
+Deno.test('refinement sends knowledge values without document provenance', async () => {
+  let input = '';
+  const knowledgeState: RefinementState = {
+    ...state,
+    facts: [{
+      key: 'surface-projet-m2', value: '42 m²', status: 'KNOWN', scope: 'BASE', source: 'knowledge', revision: 1,
+      provenance: {
+        validatedAt: '2026-12-06T09:00:00.000Z',
+        factIds: ['00000000-0000-4000-8000-000000000001'],
+        sources: [{
+          factId: '00000000-0000-4000-8000-000000000001', sourceType: 'plan',
+          documentId: '00000000-0000-4000-8000-000000000002',
+          documentVersionId: '00000000-0000-4000-8000-000000000003',
+          pageNumber: 2, label: 'nom-client-confidentiel.pdf',
+        }],
+      },
+    }],
+  };
+  await generateRefinementQuestions(
+    classificationDb(), project, knowledgeState, 'user', 2, preferences,
+    {
+      selectRoute: async () => ({ ...route, taskType: 'quote_review' }),
+      resolvePrompt: async () => ({ instructions: 'questions', version: 'test' }),
+      executeRequest: async (_context, request, validate) => {
+        input = String(request.input);
+        const content = '{"questions":[]}';
+        validate?.(content);
+        return { content };
+      },
+    },
+  );
+  assert(input.includes('42 m²'), 'validated value must remain available to question routing');
+  assert(!input.includes('nom-client-confidentiel') && !input.includes('documentVersionId'),
+    'document provenance must not leave the refinement boundary');
+});

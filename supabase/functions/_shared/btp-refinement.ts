@@ -17,6 +17,31 @@ export type Impact = 'BLOCKING' | 'HIGH' | 'FINISH';
 export type FactStatus = 'KNOWN' | 'ASSUMED' | 'MISSING';
 export type Scope = 'BASE' | 'OPTION' | 'EXCLUDED' | 'OWNER_DIRECT' | 'UNDECIDED';
 
+/** Stable IDs that a validated project fact may answer without fuzzy matching. */
+export const PROJECT_KNOWLEDGE_QUESTION_CATALOG = [
+  { id: 'surface-projet-m2', label: 'Surface totale des travaux de ce projet, en m²' },
+  { id: 'nombre-niveaux', label: 'Nombre de niveaux dans la zone de travaux' },
+  { id: 'nombre-fenetres', label: 'Nombre de fenêtres dans le périmètre des travaux' },
+  { id: 'hauteur-sous-plafond-m', label: 'Hauteur sous plafond à l’échelle du projet, en mètres' },
+] as const;
+
+export type ProjectKnowledgeQuestionId = typeof PROJECT_KNOWLEDGE_QUESTION_CATALOG[number]['id'];
+
+export interface RefinementKnowledgeSource {
+  factId: string;
+  sourceType: 'plan' | 'document' | 'artisan';
+  documentId: string | null;
+  documentVersionId: string | null;
+  pageNumber: number | null;
+  label: string;
+}
+
+export interface RefinementKnowledgeProvenance {
+  validatedAt: string;
+  factIds: string[];
+  sources: RefinementKnowledgeSource[];
+}
+
 export interface RefinementQuestion {
   id: string;
   module: SpecialistId;
@@ -25,6 +50,7 @@ export interface RefinementQuestion {
   impact: Impact;
   affectedLots: string[];
   answer?: string;
+  answerSource?: 'user' | 'knowledge';
   status: 'OPEN' | 'ANSWERED';
 }
 
@@ -33,8 +59,9 @@ export interface RefinementFact {
   value: string;
   status: FactStatus;
   scope: Scope;
-  source: 'user' | 'brief' | 'assumption';
+  source: 'user' | 'brief' | 'assumption' | 'knowledge';
   revision: number;
+  provenance?: RefinementKnowledgeProvenance;
 }
 
 export interface RefinementState {
@@ -97,6 +124,7 @@ export function applyAnswers(state: RefinementState, answers: AnswerInput[]): Re
     seen.add(answer.id);
     const question = questions.find((q) => q.id === answer.id)!;
     question.answer = value;
+    question.answerSource = 'user';
     question.status = 'ANSWERED';
     const unknown = /^(je ne sais pas|inconnu|à vérifier|a verifier)$/i.test(value);
     facts.push({
@@ -125,6 +153,7 @@ export function reviseAnswers(state: RefinementState, corrections: AnswerInput[]
     correctedIds.add(correction.id);
     const question = questions.find((candidate) => candidate.id === correction.id)!;
     question.answer = value;
+    question.answerSource = 'user';
   }
   const revision = state.version + 1;
   const facts = state.facts.filter((fact) => !correctedIds.has(fact.key));
@@ -159,7 +188,11 @@ export function fallbackQuestions(brief: string, previous: RefinementQuestion[])
 }
 
 export function buildRefinedDescription(description: string, state: RefinementState): string {
-  const answers = state.questions.filter((q) => q.status === 'ANSWERED')
+  const answers = state.questions.filter((q) => q.status === 'ANSWERED' && q.answerSource !== 'knowledge')
     .map((q) => `${q.text}\nRéponse : ${q.answer}`).join('\n');
-  return `${description}\n\nRÉPONSES CONFIRMÉES PAR L'UTILISATEUR :\n${answers || 'Aucune.'}\n\nPOINTS ENCORE OUVERTS :\n${state.questions.filter((q) => q.status === 'OPEN').map((q) => q.text).join('\n') || 'Aucun.'}\n\nPRÉFÉRENCES DE PRÉSENTATION :\n${COMMERCIAL_PREFERENCES}`;
+  const labels = new Map(PROJECT_KNOWLEDGE_QUESTION_CATALOG.map((item) => [item.id, item.label]));
+  const knowledge = state.facts.filter((fact) => fact.source === 'knowledge' && fact.status === 'KNOWN')
+    .map((fact) => `${labels.get(fact.key as ProjectKnowledgeQuestionId) ?? fact.key} : ${fact.value}`)
+    .join('\n');
+  return `${description}\n\nDONNÉES VALIDÉES DU DOSSIER :\n${knowledge || 'Aucune.'}\n\nRÉPONSES CONFIRMÉES PAR L'UTILISATEUR :\n${answers || 'Aucune.'}\n\nPOINTS ENCORE OUVERTS :\n${state.questions.filter((q) => q.status === 'OPEN').map((q) => q.text).join('\n') || 'Aucun.'}\n\nPRÉFÉRENCES DE PRÉSENTATION :\n${COMMERCIAL_PREFERENCES}`;
 }

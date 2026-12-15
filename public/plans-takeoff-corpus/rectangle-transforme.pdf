@@ -1,0 +1,117 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+/Author (Devizia \055 corpus fictif de qualification)
+/Title (Rectangle transforme)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Contents 5 0 R
+/MediaBox [ 0 0 842 1190 ]
+/Resources <<
+/Font 6 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 90
+/Trans <<
+>>
+/Type /Page
+/CropBox [ 20 30 820 1160 ]
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Length 769
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+.08 .14 .18 rg
+BT /F2 18 Tf 21.6 TL ET
+BT 1 0 0 1 35 800 Tm (RECTANGLE TRANSFORME) Tj T* ET
+BT /F1 9 Tf 10.8 TL ET
+BT 1 0 0 1 35 782 Tm (TYPE : PLAN DE NIVEAU | PLAN N\260 T-902 | REVISION A | NIVEAU : RDC | UNITE : m) Tj T* ET
+BT 1 0 0 1 900 782 Tm (Echelle 1:50) Tj T* ET
+n 35 772 m 1155 772 l S
+.12 .23 .25 rg
+BT /F1 9 Tf 10.8 TL ET
+BT 1 0 0 1 650 740 Tm (Echelle 1:50) Tj T* ET
+q
+1.25 0 0 1.25 120 320 cm
+4 w
+.12 .23 .25 RG
+.93 .96 .95 rg
+n 0 0 226.7717 170.0787 re B*
+.12 .23 .25 rg
+BT /F2 11 Tf 13.2 TL ET
+BT 1 0 0 1 94.43283 85.03937 Tm (Garage) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 89.14983 71.03937 Tm (5.00 x 3.75 m) Tj T* ET
+Q
+.12 .23 .25 rg
+BT /F1 9 Tf 10.8 TL ET
+BT 1 0 0 1 650 700 Tm (HSP : 2,50 m) Tj T* ET
+ 
+
+endstream
+endobj
+6 0 obj
+<<
+/F1 7 0 R
+/F2 8 0 R
+>>
+endobj
+7 0 obj
+<<
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+/Name /F1
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+8 0 obj
+<<
+/BaseFont /Helvetica-Bold
+/Encoding /WinAnsiEncoding
+/Name /F2
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000138 00000 n 
+0000000197 00000 n 
+0000000246 00000 n 
+0000000465 00000 n 
+0000001285 00000 n 
+0000001326 00000 n 
+0000001433 00000 n 
+trailer
+<<
+/Size 9
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+1545
+%%EOF

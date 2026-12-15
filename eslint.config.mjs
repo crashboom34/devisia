@@ -1,6 +1,9 @@
 import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTypeScript from 'eslint-config-next/typescript';
+import { readFileSync } from 'node:fs';
+
+const ocrAssets = JSON.parse(readFileSync(new URL('./lib/plans-metres/ocr-assets.json', import.meta.url), 'utf8'));
 
 export default defineConfig([
   ...nextVitals,
@@ -21,6 +24,10 @@ export default defineConfig([
   },
   globalIgnores([
     '.next/**',
+    '.open-next/**',
+    '.wrangler/tmp/**',
+    // Only the pinned files copied by scripts/plans/copy-ocr-assets.mjs.
+    ...ocrAssets.files.map(({ path }) => `public${ocrAssets.basePath}/${path}`),
     'out/**',
     'build/**',
     'next-env.d.ts',
