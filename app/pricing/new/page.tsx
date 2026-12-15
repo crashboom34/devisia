@@ -9,6 +9,8 @@ import { Check, Sparkles, Zap, Rocket, Crown, ArrowRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { SiteHeader } from '@/components/marketing/SiteHeader';
 import { SiteFooter } from '@/components/marketing/SiteFooter';
+import { useCommercialOffers } from '@/components/SubscriptionAccess';
+import { tierNames, type Tier } from '@/lib/commercial-subscription';
 
 interface SubscriptionPlan {
   id: string;
@@ -28,6 +30,7 @@ interface SubscriptionPlan {
 }
 
 export default function PricingPage() {
+  const offers = useCommercialOffers();
   const router = useRouter();
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loading, setLoading] = useState(true);
@@ -210,7 +213,7 @@ export default function PricingPage() {
                   <CardContent className="space-y-6">
                     {/* Features List */}
                     <ul className="space-y-3">
-                      {plan.features.map((feature, idx) => (
+                      {(Object.hasOwn(tierNames, plan.name) ? offers?.[plan.name as Tier] ?? [] : plan.features).map((feature, idx) => (
                         <li key={idx} className="flex items-start gap-3 text-sm text-slate-300">
                           <Check className="h-5 w-5 text-cyan-400 flex-shrink-0 mt-0.5" />
                           <span>{feature}</span>

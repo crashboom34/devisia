@@ -1,3 +1,5 @@
+import { AiBudgetError } from './ai-budget.ts';
+
 export type AiTaskType = 'classification' | 'quote_generation' | 'quote_review' | 'document_extraction'
   | 'plan_page_review' | 'plan_analysis' | 'quantity_takeoff' | 'cctp_analysis' | 'material_research'
   | 'supplier_quote_analysis' | 'commercial_writing' | 'profitability_analysis'
@@ -264,10 +266,21 @@ export async function selectAiRoute(supabase: any, userId: string, request: AiRo
   let mode = request._hasUserRoutingPreference ? requestedMode(request) : defaultMode;
   if (!isRoutingMode(mode)) throw new Error('Mode IA invalide');
   const tier = await resolveTier(supabase, userId, request.organizationId, request.adminTier);
-  const { data: feature, error: featureError } = await supabase.from('feature_entitlements').select('id, limits')
-    .eq('tier_id', tier.id).eq('feature_key', request.taskType).eq('enabled', true).maybeSingle();
+  const commercialTask = ['classification', 'quote_generation', 'quote_review'].includes(request.taskType);
+  if (commercialTask) {
+    const { data: allowed, error } = await supabase.rpc('get_ai_commercial_feature_access', {
+      p_organization_id: request.organizationId, p_user_id: userId, p_feature_key: request.taskType,
+    });
+    if (error || typeof allowed !== 'boolean') throw new AiBudgetError('AI_BUDGET_RPC_ERROR');
+    if (!allowed) throw new AiBudgetError('AI_FEATURE_NOT_ENTITLED');
+  }
+  const metadataQuery = supabase.from('feature_entitlements').select('limits')
+    .eq('tier_id', tier.id).eq('feature_key', request.taskType);
+  const { data: feature, error: featureError } = await (
+    commercialTask ? metadataQuery : metadataQuery.eq('enabled', true)
+  ).maybeSingle();
   if (featureError) throw featureError;
-  if (!feature) throw new Error('Fonctionnalité IA non autorisée par votre abonnement');
+  if (!commercialTask && !feature) throw new Error('Fonctionnalité IA non autorisée par votre abonnement');
 
   const { data: policies, error: policyError } = await supabase.from('plan_ai_policies').select('*')
     .eq('tier_id', tier.id).eq('task_type', request.taskType).eq('enabled', true)
@@ -277,7 +290,7 @@ export async function selectAiRoute(supabase: any, userId: string, request: AiRo
   if (policyError) throw policyError;
   const policy = Array.isArray(policies) ? policies[0] : null;
   if (!policy) {
-    const featureLimits = feature.limits && typeof feature.limits === 'object' ? feature.limits : {};
+    const featureLimits = feature?.limits && typeof feature.limits === 'object' ? feature.limits : {};
     const requiredCapabilities = requiredCapabilitiesForTask(
       request.taskType,
       featureLimits.required_capabilities,

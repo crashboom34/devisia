@@ -43,7 +43,12 @@ function fakeDb(tierId = 'pro', adminRole?: 'admin' | 'super_admin', overrides: 
     ai_system_settings: [{ id: true, default_routing_mode: 'automatic' }],
     ...overrides,
   };
-  return { from(table: string) {
+  return {
+    async rpc(name: string) {
+      if (name !== 'get_ai_commercial_feature_access') throw new Error('RPC inattendue');
+      return { data: true, error: null };
+    },
+    from(table: string) {
     const filters: Array<(row: any) => boolean> = [];
     let limit = Infinity;
     const query: any = {
@@ -71,6 +76,18 @@ function commercialDb(tierId: string, overrides: Record<string, any[]>) {
 }
 
 describe('AI router', () => {
+  it('utilise le droit commercial sans modifier le modèle de l’offre', async () => {
+    const request = { taskType: 'quote_generation', organizationId: 'org', complexity: 1 } as const;
+    const db = fakeDb('starter', undefined, {
+      feature_entitlements: [{ id: 'fg', tier_id: 'starter', feature_key: 'quote_generation', enabled: false }],
+    });
+    const route = await selectAiRoute(db, 'user', request);
+    expect(route.models.map(model => model.id)).toEqual(['luna']);
+
+    await expect(selectAiRoute({ ...db, rpc: async () => ({ data: false, error: null }) }, 'user', request))
+      .rejects.toMatchObject({ code: 'AI_FEATURE_NOT_ENTITLED' });
+  });
+
   it.each([[1,'openai/gpt-5.6-luna'],[2,'openai/gpt-5.6-terra'],[3,'openai/gpt-5.6-sol']] as const)
     ('route le Pro selon la complexité %s', async (complexity, expected) => {
       const route = await selectAiRoute(fakeDb(), 'user', { taskType: 'quote_generation', complexity, organizationId: 'org' });

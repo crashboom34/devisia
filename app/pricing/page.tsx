@@ -6,7 +6,8 @@ import { SiteHeader } from '@/components/marketing/SiteHeader';
 import { SiteFooter } from '@/components/marketing/SiteFooter';
 import { CTASection } from '@/components/marketing/CTASection';
 import { Check, FileText, Users, Crown, Info, Gift } from 'lucide-react';
-import { PLAN_PRICES, PLAN_FEATURES } from '@/lib/tier-model';
+import { PLAN_PRICES, PLAN_SERVICES } from '@/lib/tier-model';
+import { SubscriptionAccess, useCommercialOffers } from '@/components/SubscriptionAccess';
 import { PLAN_LABELS, PLAN_VALUE_PROPS, PLAN_TOOLTIP } from '@/lib/plan-labels';
 
 type BillingPeriod = 'monthly' | 'yearly';
@@ -62,6 +63,7 @@ function formatPrice(n: number): string {
 }
 
 export default function PricingPage() {
+  const offers = useCommercialOffers();
   const [billing, setBilling] = useState<BillingPeriod>('monthly');
 
   return (
@@ -69,6 +71,7 @@ export default function PricingPage() {
       <SiteHeader />
 
       <main>
+        <SubscriptionAccess />
         <section className="pt-24 pb-12 bg-gradient-dark">
           <div className="container mx-auto px-4 sm:px-6 lg:px-8 text-center">
             <h1 className="text-4xl sm:text-5xl font-bold text-white mb-6">
@@ -117,7 +120,7 @@ export default function PricingPage() {
             <div className="grid md:grid-cols-3 gap-8 max-w-6xl mx-auto">
               {PLANS.map((plan) => {
                 const prices = PLAN_PRICES[plan.key];
-                const features = PLAN_FEATURES[plan.key];
+                const features = [...(offers?.[plan.key] ?? []), ...PLAN_SERVICES[plan.key]];
                 const modeLabel = PLAN_LABELS[plan.key]?.label ?? '';
                 const valueProp = PLAN_VALUE_PROPS[plan.key] ?? '';
                 const Icon = plan.icon;
@@ -203,6 +206,7 @@ export default function PricingPage() {
 
                     <div className="px-8 pb-8 flex flex-col flex-1">
                       <ul className="space-y-3 mb-8 flex-1">
+                        {!offers && <li className="text-sm text-slate-400">Détail des fonctionnalités indisponible pour le moment.</li>}
                         {features.map((feature, i) => (
                           <li key={i} className="flex items-start gap-3">
                             <Check className="h-4 w-4 text-brand-green flex-shrink-0 mt-0.5" />
@@ -275,9 +279,9 @@ export default function PricingPage() {
 
         <CTASection
           title="Prêt à commencer ?"
-          description="Créez un compte pour découvrir le parcours Devisia pendant la phase bêta."
+          description="Créez votre espace Devisia pour préparer vos premiers devis."
           cta={{
-            label: "Accéder à la bêta",
+            label: "Créer mon espace",
             href: '/auth/register',
           }}
         />

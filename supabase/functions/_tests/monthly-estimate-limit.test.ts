@@ -7,11 +7,11 @@ import {
 
 const requestId = "11111111-1111-4111-8111-111111111111";
 const leaseToken = "22222222-2222-4222-8222-222222222222";
+const organizationId = "33333333-3333-4333-8333-333333333333";
+const starter = { tier_name: "starter", max_per_month: 10, fair_use: 50 };
+const pro = { tier_name: "pro", max_per_month: 999999, fair_use: 400 };
 
 interface FakeOptions {
-  subscription?: unknown;
-  subscriptionError?: unknown;
-  throwSubscription?: boolean;
   reserveData?: unknown;
   reserveError?: unknown;
   throwReserve?: boolean;
@@ -20,35 +20,12 @@ interface FakeOptions {
 }
 
 function fakeSupabase(options: FakeOptions = {}) {
-  const reads: string[] = [];
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   return {
-    reads,
     rpcCalls,
-    from(table: string) {
-      reads.push(table);
-      const query = {
-        select() {
-          return query;
-        },
-        eq() {
-          return query;
-        },
-        maybeSingle() {
-          if (options.throwSubscription) {
-            return Promise.reject(new Error("private subscription detail"));
-          }
-          return Promise.resolve({
-            data: options.subscription ?? null,
-            error: options.subscriptionError ?? null,
-          });
-        },
-      };
-      return query;
-    },
     rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
-      if (name === "reserve_monthly_estimate_slot") {
+      if (name === "reserve_monthly_estimate_slot_for_organization") {
         if (options.throwReserve) {
           return Promise.reject(new Error("private reservation detail"));
         }
@@ -72,7 +49,7 @@ function assert(condition: unknown, message: string): asserts condition {
 async function assertUnavailable(options: FakeOptions) {
   const db = fakeSupabase(options);
   try {
-    await enforceMonthlyEstimateLimit(db, "user-1", requestId);
+    await enforceMonthlyEstimateLimit(db, "user-1", organizationId, requestId);
   } catch (error) {
     assert(
       error instanceof MonthlyEstimateLimitUnavailableError,
@@ -97,40 +74,20 @@ async function assertUnavailable(options: FakeOptions) {
   throw new Error("Expected monthly-limit enforcement to fail");
 }
 
-Deno.test("monthly slot stops before admission when the subscription read fails", async () => {
-  const db = await assertUnavailable({
-    subscriptionError: { message: "relation private.secret does not exist" },
-  });
-  assert(
-    db.reads.join(",") === "user_subscriptions",
-    "Expected only the subscription read",
-  );
-  assert(
-    db.rpcCalls.length === 0,
-    "An unavailable subscription must not reserve a slot",
-  );
-  await assertUnavailable({ throwSubscription: true });
-  await assertUnavailable({
-    subscription: { tier_id: "missing", subscription_tiers: null },
-  });
-});
-
 Deno.test("monthly slot fails closed on RPC errors and malformed responses", async () => {
   await assertUnavailable({
-    subscription: null,
     reserveError: { message: "count denied" },
   });
-  await assertUnavailable({ subscription: null, throwReserve: true });
+  await assertUnavailable({ throwReserve: true });
   await assertUnavailable({
-    subscription: null,
     reserveData: { allowed: true, used: 0 },
   });
 });
 
-Deno.test("monthly slot preserves the real no-subscription Starter fallback", async () => {
+Deno.test("monthly slot binds reservation to the organization and reports the server Starter baseline", async () => {
   const db = fakeSupabase({
-    subscription: null,
     reserveData: {
+      ...starter,
       allowed: true,
       reservation_id: "slot-1",
       lease_token: leaseToken,
@@ -138,7 +95,7 @@ Deno.test("monthly slot preserves the real no-subscription Starter fallback", as
       limit: 10,
     },
   });
-  const result = await enforceMonthlyEstimateLimit(db, "user-1", requestId);
+  const result = await enforceMonthlyEstimateLimit(db, "user-1", organizationId, requestId);
   assert(result.tierName === "starter", "Expected Starter fallback");
   assert(
     result.maxPerMonth === 10 && result.fairUse === 50 && result.used === 4,
@@ -149,25 +106,35 @@ Deno.test("monthly slot preserves the real no-subscription Starter fallback", as
     "Expected the reservation possession token",
   );
   assert(
-    db.rpcCalls[0].args.p_limit === 10 &&
+    db.rpcCalls[0].args.p_organization_id === organizationId &&
+      !("p_limit" in db.rpcCalls[0].args) &&
       db.rpcCalls[0].args.p_ttl_seconds === 900,
     "Unexpected reservation bounds",
   );
 });
 
-Deno.test("monthly slot preserves an existing fair-use plan and reports quota safely", async () => {
-  const subscription = {
-    tier_id: "tier-pro",
-    subscription_tiers: {
-      name: "pro",
-      max_projects_per_month: 999999,
-      fair_use_limit: 400,
+Deno.test("monthly slot lets an organization bonus admit a generation above the Starter baseline", async () => {
+  const db = fakeSupabase({
+    reserveData: {
+      ...starter,
+      allowed: true,
+      reservation_id: "slot-bonus",
+      lease_token: leaseToken,
+      used: 10,
+      limit: 11,
     },
-  };
+  });
+  const result = await enforceMonthlyEstimateLimit(db, "user-1", organizationId, requestId);
+  assert(result.used === 10 && result.maxPerMonth === 10, "The user baseline must survive an organization bonus");
+  assert(result.reservationId === "slot-bonus" && result.leaseToken === leaseToken, "Use the granted slot");
+  assert(db.rpcCalls.length === 1, "Do not repeat or locally veto the server admission");
+});
+
+Deno.test("monthly slot preserves an existing fair-use plan and reports quota safely", async () => {
   const admitted = await enforceMonthlyEstimateLimit(
     fakeSupabase({
-      subscription,
       reserveData: {
+        ...pro,
         allowed: true,
         reservation_id: "slot-pro",
         lease_token: leaseToken,
@@ -176,6 +143,7 @@ Deno.test("monthly slot preserves an existing fair-use plan and reports quota sa
       },
     }),
     "user-1",
+    organizationId,
     requestId,
   );
   assert(
@@ -187,8 +155,8 @@ Deno.test("monthly slot preserves an existing fair-use plan and reports quota sa
   try {
     await enforceMonthlyEstimateLimit(
       fakeSupabase({
-        subscription,
         reserveData: {
+          ...pro,
           allowed: false,
           code: "MONTHLY_ESTIMATE_LIMIT",
           used: 400,
@@ -196,6 +164,7 @@ Deno.test("monthly slot preserves an existing fair-use plan and reports quota sa
         },
       }),
       "user-1",
+      organizationId,
       requestId,
     );
   } catch (error) {
@@ -213,7 +182,6 @@ Deno.test("monthly slot rejects duplicate admission and releases idempotently", 
   try {
     await enforceMonthlyEstimateLimit(
       fakeSupabase({
-        subscription: null,
         reserveData: {
           allowed: false,
           code: "DUPLICATE_REQUEST",
@@ -221,6 +189,7 @@ Deno.test("monthly slot rejects duplicate admission and releases idempotently", 
         },
       }),
       "user-1",
+      organizationId,
       requestId,
     );
   } catch (error) {
@@ -264,4 +233,18 @@ Deno.test("monthly slot rejects duplicate admission and releases idempotently", 
     return;
   }
   throw new Error("Expected release storage failure");
+});
+
+Deno.test("monthly slot reports expired or revoked commercial access as a forbidden operation", async () => {
+  const db = fakeSupabase({
+    reserveData: { allowed: false, code: "AI_FEATURE_NOT_ENTITLED" },
+  });
+  try {
+    await enforceMonthlyEstimateLimit(db, "user-1", organizationId, requestId);
+  } catch (error) {
+    const safe = toSafeGenerateEstimateError(error);
+    assert(safe.status === 403 && safe.publicCode === "ai_not_entitled", "Expected feature denial");
+    return;
+  }
+  throw new Error("Expected expired or revoked access to block admission");
 });

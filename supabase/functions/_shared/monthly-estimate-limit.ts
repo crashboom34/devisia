@@ -1,3 +1,5 @@
+import { AiBudgetError } from "./ai-budget.ts";
+
 export interface MonthlyEstimateUsage {
   tierName: string;
   maxPerMonth: number;
@@ -25,34 +27,12 @@ class MonthlyEstimateSlotDuplicateError extends Error {
   }
 }
 
-interface SubscriptionTierLimits {
-  name?: string | null;
-  max_projects_per_month?: number | null;
-  fair_use_limit?: number | null;
-}
-
-interface ActiveSubscription {
-  subscription_tiers?: SubscriptionTierLimits | null;
-}
-
-interface SubscriptionQueryResult {
-  data: ActiveSubscription | null;
-  error: unknown;
-}
-
-interface MonthlyLimitQuery {
-  select(columns: string): MonthlyLimitQuery;
-  eq(column: string, value: string): MonthlyLimitQuery;
-  maybeSingle(): Promise<SubscriptionQueryResult>;
-}
-
 interface RpcResult {
   data: unknown;
   error: unknown;
 }
 
 export interface MonthlyLimitClient {
-  from(table: string): MonthlyLimitQuery;
   rpc(name: string, args: Record<string, unknown>): Promise<RpcResult>;
 }
 
@@ -63,6 +43,9 @@ interface SlotReservation {
   lease_token?: string;
   used?: number;
   limit?: number;
+  tierName?: string;
+  maxPerMonth?: number;
+  fairUse?: number;
 }
 
 function unavailable(): never {
@@ -85,45 +68,24 @@ function parseReservation(value: unknown): SlotReservation {
       : undefined,
     used: typeof row.used === "number" ? row.used : undefined,
     limit: typeof row.limit === "number" ? row.limit : undefined,
+    tierName: typeof row.tier_name === "string" ? row.tier_name : undefined,
+    maxPerMonth: typeof row.max_per_month === "number" ? row.max_per_month : undefined,
+    fairUse: typeof row.fair_use === "number" ? row.fair_use : undefined,
   };
 }
 
 export async function enforceMonthlyEstimateLimit(
   supabase: MonthlyLimitClient,
   userId: string,
+  organizationId: string,
   requestId: string,
 ): Promise<MonthlyEstimateUsage> {
-  let subscriptionResult: SubscriptionQueryResult;
-  try {
-    subscriptionResult = await supabase
-      .from("user_subscriptions")
-      .select(
-        "tier_id, subscription_tiers(name, max_projects_per_month, fair_use_limit)",
-      )
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .maybeSingle();
-  } catch {
-    unavailable();
-  }
-
-  if (!subscriptionResult || subscriptionResult.error) unavailable();
-  const subscription = subscriptionResult.data ?? null;
-  if (subscription && !subscription.subscription_tiers) unavailable();
-
-  const tierName: string = subscription?.subscription_tiers?.name ?? "starter";
-  const maxPerMonth: number =
-    subscription?.subscription_tiers?.max_projects_per_month ?? 10;
-  const fairUse: number = subscription?.subscription_tiers?.fair_use_limit ??
-    50;
-  const limit = maxPerMonth >= 999999 ? fairUse : maxPerMonth;
-
   let rpcResult: RpcResult;
   try {
-    rpcResult = await supabase.rpc("reserve_monthly_estimate_slot", {
+    rpcResult = await supabase.rpc("reserve_monthly_estimate_slot_for_organization", {
       p_request_id: requestId,
       p_user_id: userId,
-      p_limit: limit,
+      p_organization_id: organizationId,
       p_ttl_seconds: 900,
     });
   } catch {
@@ -132,52 +94,51 @@ export async function enforceMonthlyEstimateLimit(
   if (!rpcResult || rpcResult.error) unavailable();
 
   const reservation = parseReservation(rpcResult.data);
+  if (reservation.code === "AI_FEATURE_NOT_ENTITLED") {
+    throw new AiBudgetError(reservation.code);
+  }
+  if (reservation.code === "DUPLICATE_REQUEST") {
+    throw new MonthlyEstimateSlotDuplicateError();
+  }
+  const { tierName, maxPerMonth, fairUse, used, limit } = reservation;
+  if (!tierName || typeof maxPerMonth !== "number" || typeof fairUse !== "number" ||
+      typeof used !== "number" || typeof limit !== "number") unavailable();
   if (!reservation.allowed) {
-    if (reservation.code === "DUPLICATE_REQUEST") {
-      throw new MonthlyEstimateSlotDuplicateError();
-    }
-    if (
-      reservation.code !== "MONTHLY_ESTIMATE_LIMIT" ||
-      typeof reservation.used !== "number" ||
-      typeof reservation.limit !== "number"
-    ) unavailable();
+    if (reservation.code !== "MONTHLY_ESTIMATE_LIMIT") unavailable();
     if (maxPerMonth >= 999999) {
       console.warn(
-        `[generate-estimate] Fair-use cap reached for plan ${tierName}: ${reservation.used}/${fairUse}`,
+        `[generate-estimate] Fair-use cap reached for plan ${tierName}: ${used}/${fairUse}`,
       );
       throw new Error(
-        `Limite d'utilisation équitable atteinte (${reservation.used}/${fairUse} devis ce mois). Contactez-nous pour un plan Entreprise sur mesure.`,
+        `Limite d'utilisation équitable atteinte (${used}/${fairUse} devis ce mois). Contactez-nous pour un plan Entreprise sur mesure.`,
       );
     }
     console.log(
-      `[generate-estimate] Monthly usage: ${reservation.used}/${maxPerMonth} (plan: ${tierName})`,
+      `[generate-estimate] Monthly usage: ${used}/${maxPerMonth} (plan: ${tierName})`,
     );
     throw new Error(
-      `Limite mensuelle atteinte (${reservation.used}/${maxPerMonth} devis). Passez au plan supérieur pour continuer.`,
+      `Limite mensuelle atteinte (${used}/${maxPerMonth} devis). Passez au plan supérieur pour continuer.`,
     );
   }
-  if (
-    !reservation.reservation_id || !reservation.lease_token ||
-    typeof reservation.used !== "number"
-  ) unavailable();
+  if (!reservation.reservation_id || !reservation.lease_token) unavailable();
 
   console.log(
     `[generate-estimate] Monthly usage reserved: ${
-      reservation.used + 1
+      used + 1
     }/${limit} (plan: ${tierName})`,
   );
   return {
     tierName,
     maxPerMonth,
     fairUse,
-    used: reservation.used,
+    used,
     reservationId: reservation.reservation_id,
     leaseToken: reservation.lease_token,
   };
 }
 
 export async function releaseMonthlyEstimateSlot(
-  supabase: Pick<MonthlyLimitClient, "rpc">,
+  supabase: MonthlyLimitClient,
   userId: string,
   requestId: string,
   leaseToken: string,

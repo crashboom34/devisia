@@ -30,11 +30,20 @@ Deno.serve(async (req) => {
       .eq('id', body.estimateId).eq('user_id', user.id).eq('estimate_kind', 'preliminary').maybeSingle();
     if (readError) throw readError;
     if (!estimate) return reply({ error: 'Estimation préliminaire introuvable' }, 404);
-    const { data: project } = await supabase.from('projects').select('id, description, user_id')
+    const { data: project, error: projectError } = await supabase.from('projects').select('id, description, organization_id')
       .eq('id', estimate.project_id).eq('user_id', user.id).maybeSingle();
-    const { data: refinement } = await supabase.from('project_refinements').select('version')
+    if (projectError) throw projectError;
+    if (!project || project.organization_id !== estimate.organization_id)
+      return reply({ error: 'Estimation préliminaire introuvable' }, 404);
+    const { data: membership, error: membershipError } = await supabase.from('organization_members').select('user_id')
+      .eq('organization_id', project.organization_id).eq('user_id', user.id).maybeSingle();
+    if (membershipError) throw membershipError;
+    if (!membership) return reply({ error: 'Estimation préliminaire introuvable' }, 404);
+
+    const { data: refinement, error: refinementError } = await supabase.from('project_refinements').select('version')
       .eq('project_id', estimate.project_id).eq('user_id', user.id).maybeSingle();
-    if (!project || refinement?.version !== estimate.estimate_data?.refinement_version ||
+    if (refinementError) throw refinementError;
+    if (refinement?.version !== estimate.estimate_data?.refinement_version ||
         project.description !== estimate.estimate_data?.project_description)
       return reply({ error: 'Le dossier a changé. Recalculez l’estimation avant de préparer le devis.' }, 409);
     if (Array.isArray(estimate.estimate_data?.missing) && estimate.estimate_data.missing.length)
@@ -51,7 +60,10 @@ Deno.serve(async (req) => {
       total_ttc: calculated.totalTTC, total_amount: calculated.totalTTC,
       special_conditions: buildReviewedQuoteConditions(estimate.estimate_data?.assumptions),
       estimate_data: { ...estimate.estimate_data, status: 'REVIEWED_QUOTE', vat_status: 'CONFIRMED_BY_USER', reviewed_at: new Date().toISOString() },
-    }).eq('id', estimate.id).eq('user_id', user.id).eq('estimate_kind', 'preliminary').select('id').maybeSingle();
+    }).eq('id', estimate.id).eq('user_id', user.id).eq('estimate_kind', 'preliminary')
+      .eq('revision', estimate.revision).select('id').maybeSingle();
+    if (updateError?.code === '42501' && updateError.message === 'PRELIMINARY_QUOTE_MEMBERSHIP_REQUIRED')
+      return reply({ error: 'Estimation préliminaire introuvable' }, 404);
     if (updateError) throw updateError;
     if (!finalized) return reply({ error: 'Estimation déjà modifiée. Actualisez la page.' }, 409);
     return reply({ success: true, estimateId: finalized.id });
