@@ -175,7 +175,7 @@ Deno.test('a visual selection binds the session, project, version, format right 
     assert.equal(preview.status, 200);
     const previewBody = await preview.json();
     assert.equal(previewBody.admission.costCeilingUsdMicros, 40000);
-    assert.equal(previewBody.admission.estimatedCostUsdMicros, 32000);
+    assert.equal(previewBody.admission.estimatedCostUsdMicros, 38000);
     assert.ok(
       !calls.slice(previewStart).some((entry) =>
         ['claim_plan_page_review', 'fixture.png', 'reserve_ai_budget'].includes(entry)

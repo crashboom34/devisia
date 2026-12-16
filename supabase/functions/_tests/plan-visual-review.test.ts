@@ -24,7 +24,11 @@ const model = {
   supports_vision: true,
 };
 Deno.test('visual admission prices the maximum counted input and bounded output', () => {
-  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 32000);
+  // Standard 30-minute cache writes can cost more than uncached input.
+  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 38000);
+  assert.equal(visualEstimate({
+    ...model, input_cost_usd_per_million: 1, output_cost_usd_per_million: 5,
+  }, '', 800).estimatedCostUsdMicros, 19000);
   assert.throws(() => visualEstimate(model, '', 801));
   const route = {
     tier: 'pro', tierId: 'tier', taskType: 'plan_analysis', complexity: 1,

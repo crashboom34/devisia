@@ -7,7 +7,7 @@ import {
   type AiProviderResult,
   openAiClient,
 } from './ai-provider.ts';
-import { hasUsableAiPricing, type AiCostModel } from './ai-budget.ts';
+import { calculateAiCostMicros, hasUsableAiPricing, type AiCostModel } from './ai-budget.ts';
 import type { AiRoute } from './ai-router.ts';
 import { planReviewRoute } from './plan-page-review.ts';
 
@@ -134,8 +134,8 @@ export function readVisualReview(
 }
 
 // The provider counts the exact prompt, schema and image/PDF tokenization before
-// inference. Admission prices that post-tokenization ceiling without inventing
-// a format-specific multiplier that is not present in the verified tariff.
+// inference. Reserve the existing worst-case 30-minute cache write price
+// for the entire input budget. Settlement uses only reported usage.
 export function visualEstimate(
   model: AiCostModel,
   _serialized: string,
@@ -152,9 +152,11 @@ export function visualEstimate(
   return {
     estimatedInputTokens: INPUT_LIMIT,
     estimatedTokens: INPUT_LIMIT + output,
-    estimatedCostUsdMicros: Math.ceil(
-      INPUT_LIMIT * price + output * outputPrice,
-    ),
+    estimatedCostUsdMicros: calculateAiCostMicros(model, {
+      tokensInput: INPUT_LIMIT,
+      tokensWritten30m: INPUT_LIMIT,
+      tokensOutput: output,
+    }),
   };
 }
 
