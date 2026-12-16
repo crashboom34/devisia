@@ -2108,13 +2108,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardContent className="space-y-2">
                 {!measurements.length && <p className="text-sm text-slate-400">Aucun métré. Choisissez un outil sur le plan.</p>}
                 {measurements.map((measurement) => (
-                  <button type="button" key={measurement.id} aria-label={`Retrouver la source de ${measurement.label}`} onClick={() => {
+                  <button type="button" key={measurement.id} title={`Retrouver la source de ${measurement.label}`} onClick={() => {
                     setSelectedMeasurementId(measurement.id);
                     goToPlan(measurement.documentVersionId, measurement.pageNumber);
                   }}
                     className={cn('w-full rounded-lg border p-3 text-left', selectedMeasurementId === measurement.id ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30')}>
                     <span className="flex items-start justify-between gap-2"><span><span className="block text-sm font-medium text-white">{measurement.label}</span><span className="block text-xs text-slate-400">{measurement.lot} · page {measurement.pageNumber} · {TOOL_LABELS[measurement.kind]}</span></span><strong className="text-sm text-cyan-200">{quantityLabel(measurement.quantity, measurement.unit)}</strong></span>
                     <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : measurement.status === 'rejected' ? 'Obsolète' : 'À vérifier'}</span>
+                    <span className="sr-only">Retrouver la source sur le plan</span>
                   </button>
                 ))}
                 {measurementsByLot.map(([lotName, lotMeasurements]) => {
