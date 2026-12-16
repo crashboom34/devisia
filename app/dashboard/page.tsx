@@ -2,12 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import { ArrowRight, Building2, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, FilePenLine,
-  FolderOpen, FolderPlus, Plus, RefreshCw, Send, Settings2, Star } from 'lucide-react';
+  FolderOpen, FolderPlus, Plus, RefreshCw, Send, Star } from 'lucide-react';
 import { Sidebar, WorkspaceBrand } from '@/components/Sidebar';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 import UserMenu from '@/components/UserMenu';
 import { StatusBadge } from '@/components/ui/status-badge';
-import AdminPlanSimulator from '@/components/AdminPlanSimulator';
 import { WorkspaceActions } from '@/components/dashboard/WorkspaceActions';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
 import { useWorkspace } from '@/components/dashboard/useWorkspace';
@@ -35,7 +34,6 @@ function Activity({ userId }: { userId: string }) {
   const [filter, setFilter] = useState<ProjectFilter>('recent');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [showPlan, setShowPlan] = useState(false);
   const canPin = !!scope?.enabled.includes('workspace_favorites');
   const activeFilter = filter === 'favorites' && !canPin ? 'recent' : filter;
   const projects = useMemo(() => view ? filterProjects(view.projects, activeFilter, view.scope.favorites, query) : [],
@@ -181,11 +179,7 @@ function Activity({ userId }: { userId: string }) {
                 {plan && <span>{plan.used} chantier{plan.used > 1 ? 's' : ''} créé{plan.used > 1 ? 's' : ''} ce mois · aucun plafond commercial</span>}
                 <a href="/pricing" className="work-link">Voir les formules <ChevronRight size={14} aria-hidden="true" /></a>
               </div>
-              {view.admin && <button type="button" className="work-link" aria-expanded={showPlan} onClick={() => setShowPlan(!showPlan)}>
-                <Settings2 size={16} aria-hidden="true" />Simuler une offre
-              </button>}
             </div>
-            {view.admin && showPlan && <AdminPlanSimulator userId={userId} />}
           </>}
         </main>
       </div>

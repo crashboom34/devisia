@@ -20,7 +20,7 @@ const business: Destination[] = [
   [Boxes, 'Fonctionnalités', 'Matrice des offres', '/admin/beta#offres', true],
   [Gift, 'Avantages commerciaux', 'Campagnes et durées', '/admin/beta#avantages', true],
   [Clock3, 'Historique commercial', 'Décisions et motifs', '/admin/beta#historique', true],
-  [Eye, 'Aperçu des offres', 'Simuler le parcours client', '#simulation'],
+  [Eye, 'Aperçu des offres', 'Comparer les expériences en lecture seule', '#simulation', true],
 ];
 const technical: Destination[] = [
   [Cpu, 'Modèles IA', 'Catalogue et capacités', '/admin/ai#modeles', true],
@@ -46,7 +46,7 @@ function Administration({ isSuper }: { isSuper: boolean }) {
   useEffect(() => {
     function showPanel() {
       const match = panels.find(item => '#' + item === location.hash);
-      setPanel(match && (isSuper || match === 'simulation') ? match : null);
+      setPanel(match && isSuper ? match : null);
     }
     showPanel();
     window.addEventListener('hashchange', showPanel);
@@ -114,7 +114,7 @@ function Administration({ isSuper }: { isSuper: boolean }) {
         </div>
         {panel === 'utilisateurs' && isSuper && <Accounts key={refresh} />}
         {panel === 'services' && isSuper && <ServiceChecks key={refresh} />}
-        {panel === 'simulation' && <AdminPlanPreview />}
+        {panel === 'simulation' && isSuper && <AdminPlanPreview />}
       </section>}
     </main>
   </div>;
