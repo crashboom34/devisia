@@ -25,6 +25,13 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
   if (/Question inconnue|Réponse vide|Répondez à/.test(message)) {
     return { status: 400, publicMessage: message, publicCode: 'invalid_answer' };
   }
+  if (code === 'refinement_conflict') {
+    return {
+      status: 409,
+      publicMessage: 'Le dossier a changé. Actualisez-le avant de répondre.',
+      publicCode: 'stale_data',
+    };
+  }
   if (code === 'duplicate_request') {
     return {
       status: 409,
@@ -62,6 +69,28 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'ai_control_unavailable',
     };
   }
+  if (['incomplete_response', 'invalid_output'].includes(code)) {
+    return {
+      status: 502,
+      publicMessage: 'La réponse IA est incomplète. Vos réponses sont conservées. Vous pouvez reprendre l’analyse ou chiffrer avec les informations disponibles.',
+      publicCode: 'ai_incomplete_response',
+    };
+  }
+  if (code === 'provider_refusal') {
+    return {
+      status: 422,
+      publicMessage: 'Le fournisseur IA a refusé cette demande. Vos réponses sont conservées et le chiffrage reste disponible.',
+      publicCode: 'ai_refused',
+    };
+  }
+  if (['provider_not_configured', 'provider_not_allowed', 'model_invalid',
+    'reasoning_effort_unsupported'].includes(code)) {
+    return {
+      status: 503,
+      publicMessage: 'La configuration IA ne permet pas cette analyse. Vos réponses sont conservées. Contactez votre administrateur.',
+      publicCode: 'ai_configuration_error',
+    };
+  }
   if (['ai_model_not_entitled', 'ai_feature_not_entitled', 'ai_policy_changed'].includes(code)
       || /non autorisé par votre abonnement|Choix manuel non autorisé|Modèle non autorisé/.test(message)) {
     return {
@@ -81,7 +110,7 @@ export function toSafeRefinementError(error: unknown): SafeRefinementError {
       publicCode: 'ai_unavailable',
     };
   }
-  if (/duplicate key|violates .*constraint|save_project_refinement/i.test(message)) {
+  if (code === 'persistence_failed' || /duplicate key|violates .*constraint|save_project_refinement/i.test(message)) {
     return {
       status: 503,
       publicMessage: 'L’analyse n’a pas pu être enregistrée. Vos réponses sont conservées. Réessayez.',

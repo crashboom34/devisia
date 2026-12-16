@@ -41,17 +41,51 @@ Deno.test('AI gateway reserves before dispatch and finalizes actual usage', asyn
   assert(calls[1][1].p_input_tokens === 12 && calls[1][1].p_routing_mode === 'automatic', 'actual usage must be finalized');
 });
 
-Deno.test('AI gateway settles invalid output before authorized fallback', async () => {
+Deno.test('AI gateway settles invalid paid output without an automatic second charge', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   let attempt = 0;
   const provider = async () => ++attempt === 1
     ? { content: 'bad', providerRequestId: 'bad', tokensInput: 10, tokensOutput: 2, tokensCached: 0, tokensReasoning: 0 }
     : { content: '{}', providerRequestId: 'good', tokensInput: 8, tokensOutput: 2, tokensCached: 0, tokensReasoning: 0 };
-  const result = await executeAiRequest(createContext(successfulRpc(calls)), { instructions: 'i', input: 'x', maxOutputTokens: 200 }, JSON.parse, provider);
+  let error: any;
+  try {
+    await executeAiRequest(createContext(successfulRpc(calls)), { instructions: 'i', input: 'x', maxOutputTokens: 200 }, JSON.parse, provider);
+  } catch (caught) {
+    error = caught;
+  }
   const settlements = calls.filter(([name]) => name === 'finalize_ai_usage');
-  assert(result.model.id === 'fallback', 'fallback model expected');
-  assert(settlements.length === 2, 'both billed attempts must be settled');
+  assert(error?.code === 'invalid_output', 'the paid invalid output must remain explicit');
+  assert(attempt === 1, 'no automatic paid fallback expected');
+  assert(settlements.length === 1, 'the single billed attempt must be settled');
   assert(settlements[0][1].p_status === 'error' && settlements[0][1].p_error_code === 'invalid_output', 'invalid output must be billed as error');
+});
+
+Deno.test('AI gateway settles an incomplete paid response once and waits for explicit user retry', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  let providerCalls = 0;
+  let error: any;
+  try {
+    await executeAiRequest(
+      createContext(successfulRpc(calls)),
+      { instructions: 'i', input: 'x', maxOutputTokens: 2_400 },
+      undefined,
+      async () => {
+        providerCalls++;
+        throw new AiProviderError('incomplete', 'incomplete_response', undefined, true, true, {
+          content: '', providerRequestId: 'resp-incomplete', tokensInput: 1_609,
+          tokensOutput: 1_600, tokensCached: 0, tokensReasoning: 1_217,
+        });
+      },
+    );
+  } catch (caught) {
+    error = caught;
+  }
+  const settlements = calls.filter(([name]) => name === 'finalize_ai_usage');
+  assert(error?.code === 'incomplete_response', 'incomplete response must remain distinguishable');
+  assert(providerCalls === 1, 'no automatic second provider call expected');
+  assert(calls.filter(([name]) => name === 'reserve_ai_budget').length === 1, 'one reservation expected');
+  assert(settlements.length === 1 && settlements[0][1].p_error_code === 'incomplete_response', 'usage must be finalized once');
+  assert(settlements[0][1].p_reasoning_tokens === 1_217, 'reasoning usage must be conserved');
 });
 
 Deno.test('AI gateway tries cheaper candidate after primary reservation cap denial', async () => {

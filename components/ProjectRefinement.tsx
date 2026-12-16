@@ -10,6 +10,7 @@ import type { RefinementState } from '@/supabase/functions/_shared/btp-refinemen
 import { mergeProjectKnowledge } from '@/supabase/functions/_shared/project-knowledge-refinement';
 import { toast } from 'sonner';
 import AiRoutingSelector from '@/components/AiRoutingSelector';
+import RefinementRecoveryNotice from '@/components/refinement/RefinementRecoveryNotice';
 import {
   AiClientError,
   areSubmittedAnswersPersisted,
@@ -46,6 +47,11 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
   const [error, setError] = useState('');
   const [failedOperation, setFailedOperation] = useState<'questions' | 'estimate' | null>(null);
   const [retryableFailure, setRetryableFailure] = useState(false);
+  const [recoveryNotice, setRecoveryNotice] = useState<{
+    message: string;
+    answersSaved: boolean;
+    canRetry: boolean;
+  } | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [showAllQuestions, setShowAllQuestions] = useState(false);
@@ -139,7 +145,7 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
   }
 
   async function ask(nextAnswers?: { id: string; value: string }[]) {
-    setWorking('questions'); setError('');
+    setWorking('questions'); setError(''); setRecoveryNotice(null);
     const previousVersion = state?.version ?? 0;
     try {
       const result = await invoke('refine-project', {
@@ -152,6 +158,7 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
       setAnswers({});
       setFailedOperation(null);
       setRetryableFailure(false);
+      setRecoveryNotice(null);
     } catch (cause) {
       const failure = cause instanceof AiClientError ? cause : null;
       const message = cause instanceof Error ? cause.message : 'Impossible de poursuivre l’analyse.';
@@ -167,6 +174,11 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
           setFailedOperation(null);
           setRetryableFailure(false);
           setError('');
+          setRecoveryNotice({
+            message: failure?.message ?? 'La génération de nouvelles questions n’a pas abouti. Vous pouvez reprendre l’analyse sans ressaisir vos réponses.',
+            answersSaved: true,
+            canRetry: failure?.retryable ?? false,
+          });
         } else {
           setFailedOperation(null);
           setRetryableFailure(false);
@@ -202,6 +214,7 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
       toast.success('Estimation préliminaire créée. Vérifiez les montants et la TVA avant remise.');
       setFailedOperation(null);
       setRetryableFailure(false);
+      setRecoveryNotice(null);
       onEstimateCreated();
     } catch (cause) {
       const failure = cause instanceof AiClientError ? cause : null;
@@ -272,6 +285,15 @@ export default function ProjectRefinement({ projectId, organizationId, planKnowl
       </div>
 
       {error && <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 sm:flex-row sm:items-center"><div className="flex flex-1 gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>{failedOperation && retryableFailure && <Button size="sm" variant="outline" disabled={!!working} onClick={() => failedOperation === 'estimate' ? void createPreliminary() : void ask(state ? ready : undefined)}><RefreshCw className="mr-2 h-4 w-4" />Réessayer</Button>}</div>}
+
+      {recoveryNotice && state && <RefinementRecoveryNotice
+        message={recoveryNotice.message}
+        answersSaved={recoveryNotice.answersSaved}
+        canRetry={recoveryNotice.canRetry}
+        disabled={!!working}
+        onRetry={() => void ask()}
+        onContinue={() => void createPreliminary()}
+      />}
 
       {planKnowledgeEnabled && <Button type="button" variant="outline" disabled={!!working} onClick={() => void syncPlanKnowledge()}>
         {working === 'plans' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
