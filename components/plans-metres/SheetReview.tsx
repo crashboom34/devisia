@@ -41,6 +41,14 @@ export function SheetReview({ pages, review, onIdentity, onOpen }: Props) {
             <button type="button" className="col-span-full break-words text-left text-xs text-cyan-200 underline" onClick={() => onOpen(page)}>
               {page.document.name} · v{page.document.version} · p. {page.page}{page.identity ? ' · Identifiée' : ' · À confirmer'}
             </button>
+            <div className="col-span-full flex flex-wrap items-center gap-2 text-xs">
+              {page.analysis.facts.filter(f => f.type === 'scale' || f.type === 'room').slice(0, 12).map(f =>
+                <button key={f.id} type="button" className="rounded border border-slate-600 px-2 py-1 text-slate-200"
+                  onClick={() => onOpen(page, f.id)}>
+                  {f.type === 'scale' ? 'Échelle proposée' : 'Repère'} · {f.value} · voir sur le plan
+                </button>)}
+              {page.analysis.measurements.length === 0 && <p className="text-amber-200">Aucun métré automatique fiable. Vérifiez une distance connue puis calibrez le plan.</p>}
+            </div>
             {(['building', 'level', 'variant'] as const).map(key =>
               <label key={key} className="min-w-0 text-xs text-slate-300">{key === 'variant' ? 'Variante' : titles[key]}
                 <input className="mt-1 block min-h-10 w-full rounded border border-slate-600 bg-slate-950 px-2 text-sm text-white"

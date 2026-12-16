@@ -1,3 +1,4 @@
+import { renderWithProgress } from './pdf-render';
 import { calculateArea, calculateLength, clampPoint } from './geometry';
 import { createProgressiveContourSelector, isSimpleContour, pointInContour } from './takeoff-contour';
 import type { NormalizedPoint } from './types';
@@ -399,7 +400,7 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
   const scales = findScales(input.textRuns);
   for (const scale of scales) analysis.facts.push({
     id: safeId('scale', input.versionId, input.page, scale.denominator, scale.run.bounds.x, scale.run.bounds.y), type: 'scale', label: 'Échelle proposée',
-    value: `1:${scale.denominator}`, confidence: 1, status: 'proposed', source: source(input, scale.run.bounds, scale.run.text, scale),
+    value: `1:${scale.denominator}`, confidence: scale.run.confidence ?? 1, status: 'proposed', source: source(input, scale.run.bounds, scale.run.text, scale),
     hypotheses: ['Échelle lue dans le cartouche ou la zone du dessin. Validation requise avant usage contractuel.'],
   });
   if (!scales.length) analysis.missingData.push({
@@ -471,6 +472,19 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
     }
     if (!scaleResolution.scale) continue;
     addRoomMeasurements(input, analysis, roomRun, contour, scaleResolution.scale);
+  }
+  // A legible room label does not establish a boundary. Keep the source
+  // navigable even when the geometry is insufficient for a takeoff.
+  const measuredRooms = new Set(analysis.facts.filter(fact => fact.type === 'room')
+    .map(fact => normalizeLabel(String(fact.value))));
+  for (const [index, run] of Array.from(roomRuns.entries())) {
+    if (run.confidence === undefined || measuredRooms.has(normalizeLabel(run.text))) continue;
+    analysis.facts.push({
+      id: safeId('room-hint', input.versionId, input.page, index), type: 'room',
+      label: 'Repère OCR sans contour vérifié', value: run.text.trim(),
+      confidence: run.confidence, source: source(input, run.bounds, run.text), status: 'blocked',
+      hypotheses: ['Le libellé de la pièce reste à vérifier. Aucune quantité ne découle de ce repère.'],
+    });
   }
   if (analysis.contradictions.length) {
     const pageBlocking = analysis.contradictions.some((contradiction) => contradiction.affectedMeasurementIds === undefined);
@@ -659,23 +673,23 @@ export async function openPdfTakeoff(bytes: Uint8Array, signal?: AbortSignal) {
     const renderPage = async (pageNumber: number, canvas: HTMLCanvasElement): Promise<TakeoffPageSize> => {
       signal?.throwIfAborted();
       assertPage(pageNumber);
-      const page = await document.getPage(pageNumber);
+      const page = await bounded(document.getPage(pageNumber));
       const initial = page.getViewport({ scale: 1 });
-      const scale = Math.min(1.8, Math.sqrt(8_000_000 / (initial.width * initial.height)));
+      const scale = Math.min(1.6, Math.sqrt(5_500_000 / (initial.width * initial.height)));
       const viewport = page.getViewport({ scale });
       canvas.width = Math.max(1, Math.ceil(viewport.width));
       canvas.height = Math.max(1, Math.ceil(viewport.height));
       const context = canvas.getContext('2d', { alpha: false });
       if (!context) throw new Error("Le navigateur ne permet pas de préparer cette page pour l’OCR.");
       const renderTask = page.render({ canvas, canvasContext: context, viewport });
-      await renderTask.promise;
+      await renderWithProgress(renderTask);
       return { width: canvas.width, height: canvas.height, unit: 'px' };
     };
     return {
       pageCount: document.numPages,
       close,
       read: (identity: PageIdentity) => bounded(readPage(identity)),
-      render: (pageNumber: number, canvas: HTMLCanvasElement) => bounded(renderPage(pageNumber, canvas)),
+      render: (pageNumber: number, canvas: HTMLCanvasElement) => renderPage(pageNumber, canvas),
     };
   } catch (error) {
     await close();

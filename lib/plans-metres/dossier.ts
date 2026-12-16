@@ -163,7 +163,7 @@ async function readSelected(
                   await pdf.render(page, canvas);
                   signal.throwIfAborted();
                   const { recognizePlanCanvas, mergeOcrTextRuns } = await import('./ocr');
-                  const ocr = await recognizePlanCanvas(canvas);
+                  const ocr = await recognizePlanCanvas(canvas, undefined, input.vectorPaths?.length);
                   signal.throwIfAborted();
                   input.textRuns = mergeOcrTextRuns(input, ocr.textRuns).textRuns;
                 } catch {

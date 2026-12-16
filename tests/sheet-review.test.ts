@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { analyzePlanTakeoff } from '@/lib/plans-metres/takeoff';
 import { reconcilePlanDossier, type DossierPage } from '@/lib/plans-metres/dossier';
 import { classifySheet, workSchedule, extractSpecifications } from '@/lib/plans-metres/sheet-review';
 
@@ -16,6 +17,18 @@ function sheet(name: string, versionId: string, quantity = 18): DossierPage {
 }
 
 describe('dossier par bâtiment, niveau et variante', () => {
+  it('localise les pièces OCR sans produire des surfaces imaginaires', async () => {
+    const bounds = {x:.1,y:.3,width:.2,height:.05};
+    const analysis = await analyzePlanTakeoff({
+      page: 1, pageSize: {width: 500, height: 900, unit:'pt'}, documentId:'a', versionId:'b',
+      textRuns:[{text:'Chambre 2', confidence:.83, bounds},{text:'Ech:1/50°', confidence:.91,bounds}],
+    });
+    expect(analysis.measurements).toHaveLength(0);
+    expect(analysis.facts.find(f => f.type === 'room')).toMatchObject({
+      status:'blocked',confidence:.83,source:{documentVersionId:'b',page:1,bounds},
+    });
+    expect(analysis.facts.find(f => f.type === 'scale')?.confidence).toBe(.91);
+  });
   it('isole villas et variantes et ne valide jamais le nom de fichier comme une mesure', () => {
     const pages = ['Villa 1 RDC', 'Villa 2 RdCb', 'Villa 1 RDC variante B'].map((name, i) => sheet(name, String(i)));
     expect(classifySheet(pages[1])).toMatchObject({ building: 'Villa 2', level: 'RDC' });

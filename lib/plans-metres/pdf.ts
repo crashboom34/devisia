@@ -1,3 +1,5 @@
+import { renderWithProgress } from './pdf-render';
+
 export interface PdfPagePreview {
   pageCount: number;
   renderPage: (pageNumber: number, canvas: HTMLCanvasElement) => Promise<string[]>;
@@ -67,11 +69,7 @@ export async function openPdfPreview(bytes: ArrayBuffer): Promise<PdfPagePreview
       const context = canvas.getContext('2d', { alpha: false });
       if (!context) throw new Error("Le navigateur ne permet pas d'afficher ce PDF.");
       const renderTask = page.render({ canvas, canvasContext: context, viewport });
-      await withTimeout(
-        renderTask.promise,
-        () => renderTask.cancel(),
-        "L'affichage de cette page a dépassé la durée autorisée.",
-      );
+      await renderWithProgress(renderTask);
       const text = await page.getTextContent({ disableNormalization: false });
       return text.items
         .flatMap((item) => ('str' in item ? [item.str.trim()] : []))

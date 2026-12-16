@@ -155,6 +155,7 @@ export function mergeOcrTextRuns<T extends TakeoffInput>(input: T, ocrRuns: Take
 export async function recognizePlanCanvas(
   source: HTMLCanvasElement,
   onProgress?: (progress: number) => void,
+  contourCount = 0,
 ): Promise<OcrResult> {
   if (!source.width || !source.height) throw new Error('La page doit être affichée avant la lecture OCR.');
   const sourcePixels = source.width * source.height;
@@ -191,17 +192,22 @@ export async function recognizePlanCanvas(
         user_defined_dpi: '300',
         textord_tabfind_vertical_text: '1',
       });
-    const result = await worker.recognize(canvas, {}, { blocks: true, text: true });
-    let textRuns = textRunsFromRecognition(result.data as RecognitionData, canvas, 0);
+    // Large, portrait CAD sheets often contain a landscape drawing. Try the
+    // rotated view first, then fall back to the original if landmarks are missing.
+    const landscapeFirst = contourCount >= 240 && canvas.height > canvas.width * 1.1;
+    const initial = landscapeFirst ? rotatedCanvas(canvas, -90) : canvas;
+    const result = await worker.recognize(initial, {}, { blocks: true, text: true });
+    let textRuns = textRunsFromRecognition(result.data as RecognitionData, initial, landscapeFirst ? -90 : 0);
     const initialSignals = planTextSignals(textRuns);
     const portraitWithoutPlanAnchors = canvas.height > canvas.width * 1.1
       && !initialSignals.hasScale && !initialSignals.hasRoom && initialSignals.vocabularyCount < 2;
     if (textRuns.length < 2 || portraitWithoutPlanAnchors) {
-      for (const rotation of [-90, 90] as const) {
-        const rotated = rotatedCanvas(canvas, rotation);
+      const remaining: OcrRotation[] = landscapeFirst ? [0, 90] : [-90, 90];
+      for (const rotation of remaining) {
+        const rotated = rotation === 0 ? canvas : rotatedCanvas(canvas, rotation);
         const rotatedResult = await withSoftDeadline(
           worker.recognize(rotated, {}, { blocks: true, text: true }),
-          ROTATED_OCR_TIMEOUT_MS,
+          Math.max(1, Math.min(ROTATED_OCR_TIMEOUT_MS, OCR_TIMEOUT_MS - (performance.now() - started) - 500)),
         );
         if (!rotatedResult) break;
         textRuns = deduplicateOcrRuns([

@@ -17,7 +17,7 @@ const browser = await chromium.launch({
 });
 const receipt = [];
 try {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 820, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = [];
     const foreign = [];
@@ -64,6 +64,14 @@ try {
     await dossier.getByRole('button', { name: 'Reprendre le dossier', exact: true }).click();
     await dossier.getByText('4 pages lues · voir par niveau').waitFor({ timeout: 45_000 });
     await dossier.getByText(/est identique à.*SHA-256/).waitFor();
+    await dossier.getByRole('heading', { name: 'Tableau des ouvrages' }).waitFor();
+    const toolbar = page.locator('[aria-label="Affichage du plan"]');
+    await toolbar.getByRole('button', { name: 'Tourner de 90 degrés à droite' }).click();
+    await toolbar.getByRole('button', { name: 'Agrandir le plan' }).click();
+    await toolbar.getByText('90° · 125 %', { exact: true }).waitFor();
+    await toolbar.getByRole('button', { name: 'Tourner de 90 degrés à gauche' }).click();
+    await toolbar.getByRole('button', { name: 'Recentrer' }).click();
+    await toolbar.getByText('0° · 100 %', { exact: true }).waitFor();
     const conflict = dossier.getByText(/Cotes incompatibles pour/);
     await conflict.waitFor();
     await dossier.getByRole('button', { name: /p\. 1 · 12 m/ }).click();

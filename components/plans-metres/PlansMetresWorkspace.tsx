@@ -1171,7 +1171,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             return;
           }
           setTakeoffStatus('Page scannée détectée · OCR local en cours…');
-          const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress);
+          const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress, input.vectorPaths?.length);
           input = mergeOcrTextRuns(input, ocr.textRuns);
           if (takeoffRequestRef.current !== requestId) return;
           setTextOrigin('ocr');
@@ -1840,7 +1840,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   <canvas ref={canvasRef} className="block h-auto min-w-0 max-h-[72vh] max-w-full" />
                   <svg viewBox="0 0 1000 1000" preserveAspectRatio="none"
                     className={cn('absolute inset-0 h-full w-full', tool === 'select' ? 'pointer-events-none' : 'pointer-events-auto')}
-                    onClick={handleCanvasClick} aria-label="Annotations et sélection sur le plan">
+                    onClick={handleCanvasClick} aria-label="Annotations du plan">
                     {overlayMeasurements.map((measurement) => (
                       <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
                     ))}
