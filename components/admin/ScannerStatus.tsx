@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock3, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/lib/supabase';
+import { parseBlockedPlanScanAlerts, type BlockedPlanScanAlert } from '@/lib/plans-metres/scanner-status';
 import { cn } from '@/lib/utils';
 import { Chip, surfaceClass } from './CommercialControls';
 
@@ -73,6 +74,7 @@ const labels = {
 
 export default function ScannerStatus() {
   const [rows, setRows] = useState<ScannerStatusRow[] | null>(null);
+  const [blocked, setBlocked] = useState<BlockedPlanScanAlert[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -85,15 +87,23 @@ export default function ScannerStatus() {
     setLoading(true);
     setError(false);
     try {
-      const { data, error: rpcError } = await supabase.rpc('get_plan_scanner_status').abortSignal(request.signal);
+      const [fleetResult, blockedResult] = await Promise.all([
+        supabase.rpc('get_plan_scanner_status').abortSignal(request.signal),
+        supabase.rpc('list_blocked_plan_scan_alerts').abortSignal(request.signal),
+      ]);
       if (request !== active.current) return;
-      const parsed = parseScannerStatus(data);
-      if (rpcError || !parsed || request.signal.aborted) throw new Error('Invalid scanner status');
-      setRows(parsed);
+      const parsedRows = parseScannerStatus(fleetResult.data);
+      const parsedBlocked = parseBlockedPlanScanAlerts(blockedResult.data);
+      if (fleetResult.error || blockedResult.error || !parsedRows || !parsedBlocked || request.signal.aborted) {
+        throw new Error('Invalid scanner status');
+      }
+      setRows(parsedRows);
+      setBlocked(parsedBlocked);
     } catch {
       if (request !== active.current) return;
       // An unreadable heartbeat is unknown, never healthy.
       setRows(null);
+      setBlocked(null);
       setError(true);
     } finally {
       clearTimeout(timeout);
@@ -139,6 +149,37 @@ export default function ScannerStatus() {
         </p>
       )}
       {!error && loading && !rows && <p role="status" className="text-sm text-muted-foreground">Lecture de l’état…</p>}
+      {!error && blocked && blocked.length > 0 && (
+        <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-red-100">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold">{blocked.length} {blocked.length === 1 ? 'demande bloquée' : 'demandes bloquées'}</p>
+              <p className="mt-1 text-xs leading-5 text-red-100/80">
+                Intervention manuelle requise. Aucun contrôle ni import n’est relancé automatiquement.
+              </p>
+            </div>
+          </div>
+          <ul className="mt-3 space-y-2">
+            {blocked.map(alert => (
+              <li key={alert.version_id} className="rounded-md border border-red-300/20 bg-background/30 p-2 text-xs">
+                <p className="font-medium">
+                  Entreprise {alert.organization_id.slice(0, 8)} · version {alert.version_id.slice(0, 8)} · {
+                    alert.scan_state === 'expired' ? 'contrôle expiré' : alert.scan_state === 'failed' ? 'contrôle en échec' : 'en attente prolongée'
+                  }
+                </p>
+                <p className="mt-1 text-red-100/75">
+                  Bloquée depuis {dateFormat.format(new Date(alert.blocked_since))} · {
+                    alert.last_poll_at
+                      ? `dernier passage ${dateFormat.format(new Date(alert.last_poll_at))}`
+                      : 'aucun passage du scanner enregistré'
+                  }
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!error && rows?.length === 0 && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

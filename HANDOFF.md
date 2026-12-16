@@ -1,6 +1,19 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+<!-- cloture-16 -->
+## 16 décembre 2026 · Prévention et reprise du scanner
+
+Branche locale `codex/v138-incident-scanner` sur `987aebd8262ec4f0ba92b6eebf83b40e33be9c62`. SQL additionnel 72 sur clone synthétique PostgreSQL 17 distinct de la qualification 71. Aucune application distante. Une source expirée ne peut produire qu’une cible de récupération. Verrouillage, contrôle des droits et du dernier signal, rejeu de la même demande, refus interentreprises. Le navigateur demande l’original, vérifie ses métadonnées et recharge l’état serveur. Ces métadonnées seules ne prouvent pas l’égalité binaire. Tout nouvel envoi reste en quarantaine jusqu’au verdict officiel.
+
+Build Next complet, 550 tests Vitest, 28 tests de garde, tests SQL incluant concurrence et révocation, parcours synthétiques 390 / 768 / 1440 px réussis. CI GitHub et recette hébergée non effectuées. Garder la migration de prévention hors des sept migrations de livraison. La récupération réelle autorisée passe par le circuit officiel déjà en production, une fois seulement, après connexion propriétaire. L'état de la version et les reçus de récupération priment sur l’historique ci-dessous.
+
+Mis à jour le **15 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## 15 décembre 2026 · Scanner en service après incident
+
+La tâche utilisateur du kit [#42](https://github.com/crashboom34/devisia/pull/42) est active depuis le redémarrage contrôlé de 21 h 37, heure de Paris. Superviseur READY, consommateur connecté, ClamD 1.5.5 sur boucle locale et base 28212. Session suivante à observer. V1.3.7 reste en ligne, registre 64. Les quatre demandes expirées ont été clôturées par le scanner avec SCAN_TIMEOUT et zéro tentative. La version active reste en quarantaine. Copie locale chiffrée vérifiée. Aucune purge, réconciliation ou nouvelle importation. Toute récupération réelle demande une décision distincte et une nouvelle version sous les droits existants.
+
+Le prévol en lecture seule du candidat à 71 migrations a réussi après transition. Utiliser uniquement la garde revue du dossier opérateur de l’incident et une nouvelle fenêtre gelée. Le contrôle de continuité du matin est périmé. Garder le scanner actif hors fenêtre. Le correctif sur `codex/v138-incident-scanner` ajoute une migration de lecture distincte, des alertes et une reprise manuelle. PostgreSQL local et trois parcours navigateur synthétiques validés. Isolat distant, build du correctif, nouveau SHA et autorisation avant publication restent à traiter. Aucune modification du candidat approuvé. Voir le rapport local `incident-20261215/ALL_IN_ONE.md` et ses reçus.
 
 ## V1.3.8 · Candidat sur isolat
 

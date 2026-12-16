@@ -41,6 +41,17 @@ export function parsePlansCommand(value: unknown, maxFileBytes: number): PlansCo
     if (!isUuid(value.versionId)) throw new Error('Version invalide.');
     return { action: value.action, versionId: value.versionId };
   }
+  if (value.action === 'prepareExpiredScanRecovery') {
+    if (!isUuid(value.documentId) || !isUuid(value.expiredVersionId) || !isUuid(value.requestId)) {
+      throw new Error('Demande de reprise invalide.');
+    }
+    return {
+      action: value.action,
+      documentId: value.documentId,
+      expiredVersionId: value.expiredVersionId,
+      requestId: value.requestId,
+    };
+  }
   if (value.action === 'saveMeasurement') return parseMeasurement(value);
   if (value.action === 'validateMeasurement') {
     if (!isUuid(value.measurementId) || typeof value.accepted !== 'boolean') throw new Error('Validation invalide.');

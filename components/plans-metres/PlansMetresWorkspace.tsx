@@ -11,6 +11,7 @@ import {
   Loader2,
   MousePointer2,
   Plus,
+  RefreshCw,
   Ruler,
   ScanLine,
   Shapes,
@@ -81,16 +82,24 @@ import {
   createPlanUpload,
   deletePlanDocument,
   finalizePlanUpload,
-  listPlanScanStatuses,
+  getProjectPlanScannerStatus,
+  listProjectPlanScanVersions,
   listPlansAndMeasurements,
   listProjectKnowledge,
   listProjectPurchasePrices,
+  prepareExpiredPlanScanRecovery,
+  retryLostPlansResponseOnce,
   saveProjectKnowledge,
   savePlanMeasurement,
   applyPlanQuoteProposal,
   uploadPlanFile,
   validatePlanMeasurement,
+  type PreparedPlanScanRecoveryResponse,
 } from '@/lib/plans-metres/api-client';
+import {
+  canImportWithScanner,
+  type ProjectPlanScannerStatus,
+} from '@/lib/plans-metres/scanner-status';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 16_000_000;
@@ -100,8 +109,13 @@ const SCAN_STATUS_LABELS: Record<PlanScanStatus, string> = {
   waiting: 'En attente de contrôle',
   scanning: 'Contrôle en cours',
   worker_unavailable: 'Contrôle indisponible',
-  expired: 'Contrôle indisponible',
+  expired: 'Contrôle expiré',
+  failed: 'Contrôle en échec',
 };
+
+const scannerDateFormat = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short',
+});
 
 const CLASSIFICATION_LABELS: Record<PlanClassification, string> = {
   architectural_plan: "Plan d'architecte",
@@ -227,11 +241,14 @@ function documentStatusLabel(document: LocalPlanDocument) {
 }
 
 function hasActivePlanScan(document: LocalPlanDocument) {
-  return document.status === 'quarantined' && document.scanStatus !== undefined && document.scanStatus !== 'expired';
+  return document.status === 'quarantined'
+    && document.scanStatus !== undefined
+    && !['expired', 'failed'].includes(document.scanStatus);
 }
 
 function scanInstructions(status: PlanScanStatus) {
-  if (status === 'expired') return 'Le plan reste en quarantaine. Importez à nouveau le fichier pour relancer le contrôle.';
+  if (status === 'expired') return 'Le délai de contrôle est dépassé. Le plan reste en quarantaine : rechoisissez le fichier d’origine pour créer une nouvelle version.';
+  if (status === 'failed') return 'Le contrôle a échoué. Le plan reste en quarantaine. Demandez à l’administrateur de vérifier le scanner.';
   if (status === 'worker_unavailable') return 'Le plan reste en quarantaine. Vous pouvez continuer à travailler sur le chantier.';
   return 'L’aperçu sera disponible après validation. Vous pouvez continuer à travailler sur le chantier.';
 }
@@ -295,8 +312,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [dragging, setDragging] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [notice, setNotice] = useState<string>();
+  const [scannerStatus, setScannerStatus] = useState<ProjectPlanScannerStatus | null>(null);
+  const [scannerStatusLoading, setScannerStatusLoading] = useState(mode === 'project');
+  const [scannerStatusError, setScannerStatusError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const versionInputRef = useRef<HTMLInputElement>(null);
+  const retryInFlight = useRef(new Set<string>());
+  const recoveryRequestIds = useRef(new Map<string, string>());
+  const retryInputRef = useRef<HTMLInputElement>(null);
+  const retryDocumentIdRef = useRef<string | undefined>(undefined);
+  const scannerStatusRequestRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pdfRef = useRef<PdfPagePreview | undefined>(undefined);
   const imageUrlRef = useRef<string | undefined>(undefined);
@@ -311,6 +336,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const selectedListDocument = documents.find((document) => document.versionId === selectedDocumentId);
   const selectedDocument = selectedListDocument?.status === 'ready' ? selectedListDocument : undefined;
   const hasPendingScan = documents.some(hasActivePlanScan);
+  const scannerAllowsImport = mode === 'demo' || canImportWithScanner(scannerStatus);
+  const selectedDocumentCanRetry = selectedListDocument?.status === 'quarantined'
+    && !documents.some((other) => other.id === selectedListDocument.id
+      && (other.status === 'uploading' || other.version > selectedListDocument.version))
+    && selectedListDocument.scanStatus === 'expired';
   const selectedFile = selectedDocument?.file;
   const selectedPreviewUrl = selectedDocument?.previewUrl;
   const visited = useRef(false);
@@ -414,18 +444,61 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     return () => { active = false; controller.abort(); };
   }, [mode, projectId]);
 
+  const refreshScannerStatus = useCallback(async () => {
+    if (mode !== 'project') return;
+    scannerStatusRequestRef.current?.abort();
+    const request = new AbortController();
+    scannerStatusRequestRef.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 10_000);
+    setScannerStatusLoading(true);
+    setScannerStatusError(false);
+    try {
+      const status = await getProjectPlanScannerStatus(projectId, request.signal);
+      if (scannerStatusRequestRef.current !== request) return;
+      setScannerStatus(status);
+    } catch {
+      if (scannerStatusRequestRef.current !== request) return;
+      setScannerStatus(null);
+      setScannerStatusError(true);
+    } finally {
+      window.clearTimeout(timeout);
+      if (scannerStatusRequestRef.current === request) setScannerStatusLoading(false);
+    }
+  }, [mode, projectId]);
+
+  useEffect(() => {
+    if (mode !== 'project') return;
+    const reload = () => { if (!document.hidden) void refreshScannerStatus(); };
+    reload();
+    const timer = window.setInterval(reload, 60_000);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', reload);
+      scannerStatusRequestRef.current?.abort();
+      scannerStatusRequestRef.current = null;
+    };
+  }, [mode, refreshScannerStatus]);
+
   const pollPlanScans = useEffectEvent(async (signal: AbortSignal) => {
     const pending = documents.filter(hasActivePlanScan);
     if (!pending.length) return false;
-    const result = await listPlanScanStatuses(projectId, signal);
+    const [result, currentScannerStatus] = await Promise.all([
+      listProjectPlanScanVersions(projectId, signal),
+      getProjectPlanScannerStatus(projectId, signal),
+    ]);
     signal.throwIfAborted();
-    const statuses = new Map(result.documents.map((version) => [version.id, version]));
+    setScannerStatus(currentScannerStatus);
+    setScannerStatusError(false);
+    setScannerStatusLoading(false);
+    const statuses = new Map(result.map((version) => [version.version_id, version]));
     const refresh = new Set<string>();
     const updates = new Map<string, PlanScanStatus>();
     for (const document of pending) {
       const version = statuses.get(document.versionId);
-      if (version?.validationStatus === 'quarantined' && version.scanStatus && version.scanStatus !== 'expired') {
-        if (version.scanStatus !== document.scanStatus) updates.set(version.id, version.scanStatus);
+      if (version && ['waiting', 'scanning', 'expired', 'failed'].includes(version.scan_state)) {
+        const scanStatus = version.scan_state as PlanScanStatus;
+        if (scanStatus !== document.scanStatus) updates.set(version.version_id, scanStatus);
       } else {
         refresh.add(document.versionId);
       }
@@ -476,7 +549,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         const changed = await pollPlanScans(controller.signal);
         quietChecks = changed ? 0 : quietChecks + 1;
       } catch {
-        if (timedOut || !controller.signal.aborted) quietChecks += 1;
+        if (timedOut || !controller.signal.aborted) {
+          quietChecks += 1;
+          setScannerStatus(null);
+          setScannerStatusError(true);
+          setScannerStatusLoading(false);
+        }
       } finally {
         window.clearTimeout(requestTimeout);
         request = undefined;
@@ -520,7 +598,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     imageUrlRef.current = undefined;
   }, []);
 
-  const addFiles = useCallback((files: File[], existingDocumentId?: string) => {
+  const addFiles = useCallback(async (files: File[], existingDocumentId?: string, recoverySource?: LocalPlanDocument) => {
+    if (existingDocumentId && (files.length !== 1 || retryInFlight.current.has(existingDocumentId))) return;
+    if (recoverySource && recoverySource.id !== existingDocumentId) return;
     if (!capabilityEnabled) {
       setNotice("Plans & métrés n'est pas activé pour cette entreprise.");
       return;
@@ -536,6 +616,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         problems.push(`${file.name} : plus de 20 Mo`);
         continue;
       }
+      if (recoverySource && (
+        file.name !== recoverySource.name
+        || file.type !== recoverySource.file.type
+        || file.size !== recoverySource.sizeBytes
+      )) {
+        problems.push(`${file.name} : ce fichier ne correspond pas à l’original expiré`);
+        continue;
+      }
       const documentId = crypto.randomUUID();
       accepted.push({
         id: existingDocumentId ?? documentId,
@@ -543,28 +631,123 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         file,
         sizeBytes: file.size,
         name: file.name,
-        classification: defaultClassification(file),
+        classification: recoverySource?.classification ?? defaultClassification(file),
         version: 1,
         pageCount: 1,
         status: mode === 'project' ? 'uploading' : 'ready',
       });
     }
-    setDocuments((current) => [...current, ...accepted]);
-    if (accepted[0]) setSelectedDocumentId((current) => current ?? accepted[0].versionId);
+    if (!accepted.length) {
+      setNotice(problems.length ? problems.join(' · ') : undefined);
+      return;
+    }
+    let preparedRecovery: PreparedPlanScanRecoveryResponse | undefined;
+    if (mode === 'project') {
+      if (existingDocumentId) retryInFlight.current.add(existingDocumentId);
+      const request = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), 10_000);
+      try {
+        const status = await getProjectPlanScannerStatus(projectId, request.signal);
+        setScannerStatus(status);
+        setScannerStatusError(false);
+        setScannerStatusLoading(false);
+        if (!canImportWithScanner(status)) {
+          if (existingDocumentId) retryInFlight.current.delete(existingDocumentId);
+          setNotice('Import suspendu : le scanner doit être joignable avant l’envoi du fichier. Aucun fichier n’a été importé.');
+          return;
+        }
+      } catch {
+        setScannerStatus(null);
+        setScannerStatusError(true);
+        setScannerStatusLoading(false);
+        if (existingDocumentId) retryInFlight.current.delete(existingDocumentId);
+        setNotice('Import suspendu : l’état du scanner n’a pas pu être vérifié. Aucun fichier n’a été importé.');
+        return;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      if (recoverySource) {
+        const requestId = recoveryRequestIds.current.get(recoverySource.versionId) ?? crypto.randomUUID();
+        recoveryRequestIds.current.set(recoverySource.versionId, requestId);
+        const prepare = async () => {
+          const recoveryRequest = new AbortController();
+          const recoveryTimeout = window.setTimeout(() => recoveryRequest.abort(), 12_000);
+          try {
+            return await prepareExpiredPlanScanRecovery(projectId, {
+              documentId: recoverySource.id,
+              expiredVersionId: recoverySource.versionId,
+              requestId,
+            }, recoveryRequest.signal);
+          } finally {
+            window.clearTimeout(recoveryTimeout);
+          }
+        };
+        try {
+          preparedRecovery = await retryLostPlansResponseOnce(prepare);
+          const target = preparedRecovery.recovery;
+          if (!target.uploadRequired && target.recoveryState !== 'uploaded') {
+            // A prior session may already have uploaded different bytes. Only
+            // the authenticated snapshot may provide a validated preview.
+            const snapshot = await listPlansAndMeasurements(projectId);
+            const saved = snapshot.documents.find((item) =>
+              item.id === target.targetVersionId && item.documentId === target.documentId);
+            if (!saved) throw new Error('Version inaccessible. Actualisez le chantier.');
+            setDocuments((current) => [
+              ...current.filter((item) => item.versionId !== saved.id),
+              listDocument(saved),
+            ]);
+            setSelectedDocumentId(saved.id);
+            setNotice('Reprise existante retrouvée. Aucune version supplémentaire n’a été créée.');
+            retryInFlight.current.delete(recoverySource.id);
+            recoveryRequestIds.current.delete(recoverySource.versionId);
+            return;
+          }
+        } catch (error) {
+          retryInFlight.current.delete(recoverySource.id);
+          setNotice(error instanceof Error ? error.message : 'Reprise indisponible. Actualisez puis réessayez.');
+          return;
+        }
+      }
+    }
+    const recoveryPreparation = preparedRecovery;
+    const pendingDocuments = recoveryPreparation ? accepted.map((document) => ({
+      ...document,
+      id: recoveryPreparation.recovery.documentId,
+      versionId: recoveryPreparation.recovery.targetVersionId,
+      version: recoveryPreparation.recovery.targetVersionNumber,
+      status: 'uploading' as const,
+      file: recoveryPreparation.recovery.uploadRequired
+        ? document.file : new File([], document.name, { type: document.file.type }),
+    })) : accepted;
+    setDocuments((current) => [
+      ...current.filter((document) => !pendingDocuments.some((pending) => pending.versionId === document.versionId)),
+      ...pendingDocuments,
+    ]);
+    if (pendingDocuments[0]) setSelectedDocumentId((current) => existingDocumentId ? pendingDocuments[0].versionId : current ?? pendingDocuments[0].versionId);
     setNotice(problems.length ? problems.join(' · ') : undefined);
     if (mode === 'project') {
-      accepted.forEach((localDocument) => {
+      pendingDocuments.forEach((localDocument) => {
         void (async () => {
           try {
-            const created = await createPlanUpload(projectId, {
+            const created = recoveryPreparation ? {
+              versionId: recoveryPreparation.recovery.targetVersionId,
+              documentId: recoveryPreparation.recovery.documentId,
+              versionNumber: recoveryPreparation.recovery.targetVersionNumber,
+              upload: recoveryPreparation.upload,
+            } : await createPlanUpload(projectId, {
               fileName: localDocument.file.name,
               mediaType: localDocument.file.type as 'application/pdf' | 'image/png' | 'image/jpeg',
               sizeBytes: localDocument.file.size,
               classification: localDocument.classification,
               documentId: existingDocumentId,
             });
-            await uploadPlanFile(created.upload, localDocument.file);
-            const finalized = await finalizePlanUpload(projectId, created.versionId);
+            if (!recoveryPreparation || recoveryPreparation.recovery.uploadRequired) {
+              if (!created.upload) throw new Error('Autorisation d’import absente.');
+              await uploadPlanFile(created.upload, localDocument.file);
+            }
+            const finalized = recoveryPreparation
+              ? await retryLostPlansResponseOnce(() => finalizePlanUpload(projectId, created.versionId))
+              : await finalizePlanUpload(projectId, created.versionId);
             setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? {
               ...document,
               id: created.documentId,
@@ -577,12 +760,20 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               scanStatus: finalized.queued ? 'waiting' : undefined,
             } : document));
             setSelectedDocumentId((current) => current === localDocument.versionId ? created.versionId : current);
+            if (recoveryPreparation) {
+              recoveryRequestIds.current.delete(recoveryPreparation.recovery.sourceVersionId);
+              if (recoveryPreparation.recovery.idempotent) {
+                setNotice('Reprise existante retrouvée. Aucune version supplémentaire n’a été créée.');
+              }
+            }
           } catch (error) {
             const message = error instanceof Error ? error.message : "L'import n'a pas abouti.";
             setDocuments((current) => current.map((document) => document.versionId === localDocument.versionId ? {
               ...document, file: new File([], document.name, { type: document.file.type }), status: 'error', error: message,
             } : document));
             setNotice(message);
+          } finally {
+            if (existingDocumentId) retryInFlight.current.delete(existingDocumentId);
           }
         })();
       });
@@ -600,7 +791,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       return new File([blob], url.split('/').at(-1) || 'plan-demo.pdf', { type: 'application/pdf' });
     }))
       .then((samples) => {
-        if (active) addFiles(samples);
+        if (active) void addFiles(samples);
       })
       .catch(() => {
         if (active) setNotice("L'échantillon n'est pas disponible. Vous pouvez importer un PDF local.");
@@ -1457,30 +1648,73 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {mode === 'project' && (
+            <div
+              role={scannerAllowsImport ? 'status' : 'alert'}
+              className={cn(
+                'flex flex-col gap-3 rounded-lg border px-4 py-3 text-left sm:flex-row sm:items-center sm:justify-between',
+                scannerAllowsImport
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-100',
+              )}
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  {scannerStatusLoading && <RefreshCw className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />}
+                  {!scannerStatusLoading && !scannerAllowsImport && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  {!scannerStatusLoading && scannerAllowsImport && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  {scannerStatusError || (!scannerStatusLoading && !scannerStatus)
+                    ? 'État du scanner non vérifié'
+                    : scannerStatusLoading && !scannerStatus
+                      ? 'Vérification du scanner avant import…'
+                      : scannerStatus?.reachability === 'reachable'
+                        ? 'Scanner disponible pour l’import'
+                        : scannerStatus?.reachability === 'stale'
+                          ? 'Scanner sans contact récent'
+                          : scannerStatus?.reachability === 'offline'
+                            ? 'Scanner indisponible'
+                            : 'Scanner jamais détecté pour ce chantier'}
+                </p>
+                <p className="mt-1 text-xs leading-5 opacity-90">
+                  {scannerStatus?.last_poll_at
+                    ? <>Dernier passage : {scannerDateFormat.format(new Date(scannerStatus.last_poll_at))}.</>
+                    : 'Aucun passage du scanner n’a été enregistré.'}
+                  {!scannerAllowsImport && ' Aucun fichier ne sera envoyé tant que le scanner n’est pas joignable.'}
+                </p>
+              </div>
+              <Button type="button" variant="outline" size="sm" disabled={scannerStatusLoading} onClick={() => void refreshScannerStatus()} className="shrink-0">
+                <RefreshCw className={cn('mr-2 h-4 w-4', scannerStatusLoading && 'animate-spin')} aria-hidden="true" />
+                Actualiser
+              </Button>
+            </div>
+          )}
+
           <div
             id="atelier-import" tabIndex={-1} style={{ scrollMarginTop: '6rem' }}
-            onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
+            aria-disabled={!capabilityEnabled || !scannerAllowsImport || scannerStatusLoading}
+            onDragEnter={(event) => { event.preventDefault(); setDragging(scannerAllowsImport && !scannerStatusLoading); }}
             onDragOver={(event) => event.preventDefault()}
             onDragLeave={() => setDragging(false)}
             onDrop={(event) => {
               event.preventDefault();
               setDragging(false);
-              addFiles(Array.from(event.dataTransfer.files));
+              void addFiles(Array.from(event.dataTransfer.files));
             }}
             className={cn(
               'flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors',
               dragging ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-700 bg-slate-950/30',
+              (!capabilityEnabled || !scannerAllowsImport || scannerStatusLoading) && 'opacity-70',
             )}
           >
             <Upload className="h-6 w-6 text-cyan-300" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-white">Déposez plusieurs plans ou photos</p>
             <p className="mt-1 text-xs text-slate-400">PDF, PNG ou JPEG · 20 Mo maximum par fichier</p>
-            <Button type="button" variant="outline" size="sm" className="mt-3" disabled={!capabilityEnabled} onClick={() => fileInputRef.current?.click()}>
+            <Button type="button" variant="outline" size="sm" className="mt-3" disabled={!capabilityEnabled || !scannerAllowsImport || scannerStatusLoading} onClick={() => fileInputRef.current?.click()}>
               Choisir des fichiers
             </Button>
             <input ref={fileInputRef} className="sr-only" type="file" multiple accept="application/pdf,image/png,image/jpeg"
               onChange={(event) => {
-                addFiles(Array.from(event.target.files ?? []));
+                void addFiles(Array.from(event.target.files ?? []));
                 event.target.value = '';
               }} />
           </div>
@@ -1512,11 +1746,30 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             </div>
           )}
           {mode === 'project' && selectedListDocument && (
-            <p className={selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus ? 'text-sm text-slate-300' : 'sr-only'} role="status">
-              <span className="sr-only">{selectedListDocument.name} · {documentStatusLabel(selectedListDocument)} </span>
-              {selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus
-                && scanInstructions(selectedListDocument.scanStatus)}
-            </p>
+            <div className={selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus ? 'space-y-3 text-sm text-slate-300' : 'sr-only'}>
+              <p role="status">
+                <span className="sr-only">{selectedListDocument.name} · {documentStatusLabel(selectedListDocument)} </span>
+                {selectedListDocument.status === 'quarantined' && selectedListDocument.scanStatus
+                  && scanInstructions(selectedListDocument.scanStatus)}
+              </p>
+              {selectedDocumentCanRetry && (
+                <Button type="button" variant="outline" size="sm" disabled={saving || !scannerAllowsImport || scannerStatusLoading} onClick={() => {
+                  retryDocumentIdRef.current = selectedListDocument.id;
+                  retryInputRef.current?.click();
+                }}>
+                  Réimporter le fichier d’origine
+                </Button>
+              )}
+              <input ref={retryInputRef} className="sr-only" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                const documentId = retryDocumentIdRef.current;
+                retryDocumentIdRef.current = undefined;
+                if (files.length && documentId && selectedDocumentCanRetry && selectedListDocument.id === documentId) {
+                  void addFiles(files, documentId, selectedListDocument);
+                }
+                event.target.value = '';
+              }} />
+            </div>
           )}
         </CardContent>
       </Card>
@@ -1579,10 +1832,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   </div>
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-1">
-                  <Button type="button" variant="ghost" size="sm" disabled={!capabilityEnabled || saving} onClick={() => versionInputRef.current?.click()}>Nouvelle version</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={!capabilityEnabled || saving || !scannerAllowsImport || scannerStatusLoading} onClick={() => versionInputRef.current?.click()}>Nouvelle version</Button>
                   <input ref={versionInputRef} className="sr-only" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(event) => {
                     const files = Array.from(event.target.files ?? []);
-                    if (files.length) addFiles(files, selectedDocument.id);
+                    if (files.length) void addFiles(files, selectedDocument.id);
                     event.target.value = '';
                   }} />
                   <Button type="button" variant="ghost" size="icon" disabled={page <= 1} aria-label="Page précédente" onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft className="h-4 w-4" /></Button>
