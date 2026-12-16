@@ -1,6 +1,19 @@
 # Devisia — handoff opérationnel
 
-Mis à jour le **14 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+<!-- cloture-16 -->
+## 16 décembre 2026 · Contrôle final local des offres
+
+Ce contrôle complète la première passe ci-dessous. Le script SQL distinct des sept migrations vérifie désormais la définition complète avant et après intervention, y compris au rejeu. Un commentaire identique dans un autre corps est refusé. SQL exact en UTF-8 LF de SHA-256 `36f15cc3558d31db75a0fd2555d7922aec501223239b1fa1624b7b98bebfb917`. Deux clones synthétiques PostgreSQL 17 aux profils commercial et workspace ont validé le remplacement, le refus, la conservation des abonnements et la réapplication. 14 tests ciblés au vert, build Next complet réussi. Aucun changement de production. La fonction historique y reste active et ne doit pas servir à tester un aperçu. Requalifier le SHA final et obtenir une décision explicite pour le nouveau candidat ainsi que le SQL avant toute application.
+
+Mis à jour le **16 décembre 2026**. Commencer chaque intervention par [AGENTS.md](AGENTS.md), puis par ce handoff.
+
+## Sécurisation de l’aperçu des offres · 16 décembre 2026
+
+**Qualification locale uniquement, production inchangée.** Sur la branche `codex/v138-simulation-lecture` issue de `987aebd8262ec4f0ba92b6eebf83b40e33be9c62`, le dashboard ne propose plus « Simuler une offre ». La Super Administration réutilise un aperçu strictement local des offres Starter, Business et Pro. Les fonctionnalités affichées proviennent du RPC de lecture `list_commercial_access_admin`; la sélection ne modifie ni abonnement, droits, périodes, modèle, quota ou facturation. L’administrateur ordinaire ne reçoit ni lien ni appel de catalogue.
+
+Le fichier de revue `supabase/hotfixes/20261216_neutralize_switch_admin_plan.review.sql` est volontairement hors `supabase/migrations` et hors profils 64 → 71. Il n’a été appliqué à aucune cible durable. Il vérifie la signature unique et l’empreinte de la définition de production, remplace le corps historique par un refus sans DML, retire `SECURITY DEFINER` et révoque l’exécution aux rôles Data API. Son application exige une autorisation séparée, une cible vérifiée, une sauvegarde fraîche et un repli qualifié; ne pas l’intégrer silencieusement aux sept migrations V1.3.8.
+
+Preuves locales : 13 tests Vitest/PGlite ciblés, ESLint ciblé et typecheck réussis. La recette Chromium/Edge sur copie fraîche D: vérifie les trois aperçus sur 1440 px et 390 px, l’absence d’accès administrateur ordinaire, l’absence de débordement et zéro écriture. Aucun build global, aucune CI, aucun réseau distant et aucune mutation d’abonnement dans ce lot. Dossier de recette : `D:/Devisia-suite-20261214/cloture-20261216/simulation/recette`.
 
 ## V1.3.8 · Candidat sur isolat
 
