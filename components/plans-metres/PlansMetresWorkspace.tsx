@@ -71,6 +71,7 @@ import {
   type TakeoffMeasurement,
   type TakeoffPageSize,
 } from '@/lib/plans-metres/takeoff';
+import { readPlanZone } from '@/lib/plans-metres/ocr-zone';
 import { mergeOcrTextRuns, recognizePlanCanvas } from '@/lib/plans-metres/ocr';
 import { recordedVisionBySha256 } from '@/lib/plans-metres/recorded-vision';
 import {
@@ -300,6 +301,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [tool, setTool] = useState<Tool>('select');
   const [draftPoints, setDraftPoints] = useState<NormalizedPoint[]>([]);
   const [selectedZone, setSelectedZone] = useState<NormalizedPoint[]>([]);
+  const [zoneBusy, setZoneBusy] = useState(false);
+  const [zoneReading, setZoneReading] = useState<{
+    points: NormalizedPoint[];
+    key: string;
+    lines: Awaited<ReturnType<typeof readPlanZone>>;
+    message: string;
+    focus?: number;
+  }>();
   const [viewTransform, setViewTransform] = useState<PlanViewTransform>(DEFAULT_PLAN_VIEW);
   const [overlaysVisible, setOverlaysVisible] = useState(true);
   const [readerFullscreen, setReaderFullscreen] = useState(false);
@@ -426,6 +435,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const activeFactId = selectedTakeoffFactId ?? (!activeTakeoffId && !pageTakeoff ? openedDossier?.factId : undefined);
   const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === activeFactId);
   const suggestedRotation = suggestPlanRotation(renderedPageSize, readerViewportSize);
+  const allowZone = capabilityEnabled && localCapabilities.loaded && localCapabilities.autoTakeoff
+    && localCapabilities.localOcr && !!selectedFile?.size && !!renderedPageSize && !loadingPage;
+  const zoneKey = pageKey + ':' + viewTransform.rotation;
+  const activeZone = allowZone && tool === 'zone' && zoneReading?.points === selectedZone && zoneReading.key === zoneKey
+    ? zoneReading : undefined;
+  const zoneHighlight = activeZone?.focus === undefined ? undefined : activeZone.lines[activeZone.focus]?.bounds;
   const submittedExcerpts = pageText
     .map((text, index) => ({ text, index }))
     .filter(({ index }) => selectedExcerptIndices.has(index))
@@ -1137,7 +1152,25 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function readSelectedZone() {
+    if (!allowZone || selectedZone.length !== 2 || !canvasRef.current || takeoffAnalyzing || zoneBusy) return;
+    setZoneBusy(true);
+    setZoneReading(undefined);
+    const selection = { points: selectedZone, key: zoneKey };
+    try {
+      const lines = await readPlanZone(canvasRef.current, selectedZone, viewTransform.rotation);
+      setZoneReading({ ...selection, lines, message: lines.length
+        ? 'Repères OCR à vérifier. Sélectionnez une ligne pour la situer. Aucun transfert au devis.'
+        : 'Aucun texte lisible. Ajustez la zone ou tournez le plan.' });
+    } catch (error) {
+      setZoneReading({ ...selection, lines: [], message: error instanceof Error ? error.message : 'Lecture locale interrompue.' });
+    } finally {
+      setZoneBusy(false);
+    }
+  }
+
   async function analyzeCurrentPage() {
+    if (zoneBusy) return;
     if (!selectedDocument || !selectedFile || !canvasRef.current || loadingPage) return;
     if (!localCapabilities.autoTakeoff) {
       setTakeoffStatus('Les propositions automatiques ne sont pas ouvertes pour cette entreprise. La mesure manuelle reste disponible.');
@@ -1861,6 +1894,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       return <rect key={`${observation.kind}-${index}`} x={x0 * 1000} y={y0 * 1000} width={Math.max(4, (x1 - x0) * 1000)} height={Math.max(4, (y1 - y0) * 1000)} fill="rgba(168,85,247,.12)" stroke="#c084fc" strokeWidth="5" strokeDasharray="12 8" />;
                     })}
                     {calibration && <polyline points={calibration.points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill="none" stroke="#22d3ee" strokeWidth="6" strokeDasharray="14 10" />}
+                     {zoneHighlight && <rect data-testid="ocr-zone-highlight" x={zoneHighlight.x * 1000} y={zoneHighlight.y * 1000}
+                       width={zoneHighlight.width * 1000} height={zoneHighlight.height * 1000}
+                       fill="rgba(251,191,36,.25)" stroke="#d97706" strokeWidth="2" />}
                      {selectedZone.length === 2 && <rect
                        x={Math.min(selectedZone[0].x, selectedZone[1].x) * 1000}
                        y={Math.min(selectedZone[0].y, selectedZone[1].y) * 1000}
@@ -1877,7 +1913,18 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               {tool === 'zone' && (
                 <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 p-4 text-xs text-slate-300">
                   <p className="min-w-48 flex-1">Cliquez deux coins opposés. La zone reste liée aux coordonnées source, même après rotation ou zoom.</p>
+                  {allowZone && <Button type="button" size="sm" disabled={selectedZone.length !== 2 || zoneBusy || takeoffAnalyzing}
+                    onClick={() => void readSelectedZone()}>{zoneBusy ? 'Lecture locale…' : 'Lire la zone en local'}</Button>}
                   <Button type="button" variant="ghost" size="sm" disabled={!selectedZone.length} onClick={() => setSelectedZone([])}>Effacer la zone</Button>
+                  {activeZone && <div className="w-full min-w-0">
+                    <p role="status">{activeZone.message}</p>
+                    <div className="mt-2 flex max-h-44 flex-wrap gap-2 overflow-auto">
+                      {activeZone.lines.map((line, index) => <button key={index} type="button"
+                        aria-pressed={activeZone.focus === index}
+                        className="max-w-full break-words rounded border border-slate-600 px-3 py-2 text-left aria-pressed:border-amber-400"
+                        onClick={() => setZoneReading({ ...activeZone, focus: index })}>{line.text}</button>)}
+                    </div>
+                  </div>}
                 </div>
               )}
 
@@ -1911,7 +1958,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <p className="mt-1 text-xs text-slate-400">Lecture locale des textes, cotes et contours. Un scan utilise un OCR français borné à 6 millions de pixels et 30 secondes.</p>
                     </div>
                   </div>
-                  <Button type="button" className="mt-3 w-full" disabled={loadingPage || takeoffAnalyzing || !localCapabilities.loaded || !automaticReadingAllowed} onClick={() => void analyzeCurrentPage()}>
+                  <Button type="button" className="mt-3 w-full" disabled={loadingPage || zoneBusy || takeoffAnalyzing || !localCapabilities.loaded || !automaticReadingAllowed} onClick={() => void analyzeCurrentPage()}>
                     {takeoffAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
                     {takeoffAnalyzing ? 'Lecture en cours…' : 'Analyser automatiquement'}
                   </Button>
