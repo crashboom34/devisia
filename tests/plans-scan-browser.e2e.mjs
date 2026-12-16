@@ -37,8 +37,9 @@ async function checkScan(browser, width, terminal) {
   const startedAt = performance.now();
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
   const page = await context.newPage();
-  const requests = { snapshot: 0, polls: 0, preview: [], actions: [], storageWrites: 0, unexpected: [] };
+  const requests = { snapshot: 0, polls: 0, scannerChecks: 0, preview: [], actions: [], storageWrites: 0, unexpected: [] };
   const errors = [];
+  let firstRecovery;
   const plan = {
     id: 'c1100000-0000-4000-8000-000000000004', documentId: 'c1100000-0000-4000-8000-000000000005',
     versionNumber: 1, fileName: 'plan-controle.pdf', mediaType: 'application/pdf', classification: 'floor_plan',
@@ -82,9 +83,37 @@ async function checkScan(browser, width, terminal) {
       if (command.action === 'createDocument') {
         assert.equal(command.fileName, plan.fileName);
         assert.equal(command.sizeBytes, pdf.length);
+        assert.equal(admitted, false, 'a retry must never use createDocument');
         admitted = true;
         return route.fulfill({ status: 201, json: {
-          versionId: plan.id, documentId: plan.documentId, versionNumber: 1,
+          versionId: plan.id, documentId: plan.documentId, versionNumber: plan.versionNumber,
+          upload: { bucket: 'plans', path: plan.storagePath, token: 'fixture-upload-only' },
+        } });
+      }
+      if (command.action === 'prepareExpiredScanRecovery') {
+        assert.equal(terminal, 'expired');
+        assert.equal(command.documentId, plan.documentId);
+        assert.equal(requests.storageWrites, 1);
+        assert.equal(plan.scanStatus, 'expired');
+        assert.deepEqual(Object.keys(command).sort(), ['action', 'documentId', 'expiredVersionId', 'requestId']);
+        if (!firstRecovery) {
+          firstRecovery = command;
+          assert.equal(command.expiredVersionId, plan.id);
+          plan.id = 'c1100000-0000-4000-8000-000000000006';
+          plan.versionNumber = 2;
+          plan.storagePath = 'synthetic-private/v2/plan-controle.pdf';
+          uploaded = false;
+          // The server committed the target but its first reply never arrived.
+          return route.abort('connectionreset');
+        }
+        assert.deepEqual(command, firstRecovery);
+        return route.fulfill({ json: {
+          recovery: {
+            recoveryId: 'c1100000-0000-4000-8000-000000000007',
+            requestId: command.requestId, projectId, documentId: plan.documentId,
+            sourceVersionId: command.expiredVersionId, targetVersionId: plan.id, targetVersionNumber: 2,
+            recoveryState: 'upload_required', uploadRequired: true, idempotent: true, scannerLastPollAt: date,
+          },
           upload: { bucket: 'plans', path: plan.storagePath, token: 'fixture-upload-only' },
         } });
       }
@@ -107,6 +136,38 @@ async function checkScan(browser, width, terminal) {
     };
     const respond = (json) => route.fulfill({ headers, json });
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (url.pathname === '/rest/v1/rpc/get_project_plan_scanner_status') {
+      requests.scannerChecks += 1;
+      assert.equal(request.method(), 'POST');
+      assert.deepEqual(request.postDataJSON(), { p_project_id: projectId });
+      const reachable = plan.scanStatus !== 'worker_unavailable';
+      return respond([{
+        project_id: projectId,
+        reachability: reachable ? 'reachable' : 'offline',
+        last_poll_at: reachable ? date : '2026-12-15T08:00:00Z',
+        last_job_claimed_at: null,
+      }]);
+    }
+    if (url.pathname === '/rest/v1/rpc/list_project_plan_scan_versions') {
+      requests.polls += 1;
+      assert.equal(request.method(), 'POST');
+      assert.deepEqual(request.postDataJSON(), { p_project_id: projectId });
+      if (!admitted) return respond([]);
+      const scanState = plan.validationStatus === 'validated' || plan.validationStatus === 'rejected'
+        ? plan.validationStatus
+        : plan.scanStatus === 'worker_unavailable' ? 'waiting' : plan.scanStatus ?? 'waiting';
+      return respond([{
+        document_id: plan.documentId,
+        version_id: plan.id,
+        version_number: plan.versionNumber,
+        scan_state: scanState,
+        reason: null,
+        attempt_count: scanState === 'scanning' ? 1 : 0,
+        created_at: date,
+        enqueued_at: date,
+        deadline_at: '2026-12-15T12:00:00Z',
+      }]);
+    }
     if (url.pathname.startsWith('/storage/v1/object/upload/sign/')) {
       assert.equal(request.method(), 'PUT');
       assert.ok(url.pathname.endsWith(`/${plan.storagePath}`));
@@ -159,9 +220,10 @@ async function checkScan(browser, width, terminal) {
     assert.equal(requests.snapshot, 1);
     if (terminal !== 'validated') {
       plan.scanStatus = 'worker_unavailable';
-      await expect(row).toContainText('Contrôle indisponible', { timeout: 15_000 });
+      await expect(page.getByTestId('plans-workspace').getByRole('alert')).toContainText('Scanner indisponible', { timeout: 15_000 });
       await expect(canvas).toHaveCount(0);
       assert.equal(requests.snapshot, 1);
+      await expect(page.getByRole('button', { name: 'Choisir des fichiers' })).toBeDisabled();
       await capture('indisponible');
     }
 
@@ -172,7 +234,8 @@ async function checkScan(browser, width, terminal) {
     await page.clock.fastForward(8_000);
     assert.equal(requests.polls, inactivePolls);
     await page.getByRole('tab', { name: 'Plans' }).click();
-    await expect(row).toContainText(terminal === 'validated' ? 'Contrôle en cours' : 'Contrôle indisponible');
+    if (terminal === 'validated') await expect(row).toContainText('Contrôle en cours');
+    else await expect(page.getByTestId('plans-workspace').getByRole('alert')).toContainText('Scanner indisponible');
     assert.equal(requests.snapshot, 2);
 
     await page.evaluate(() => {
@@ -198,15 +261,16 @@ async function checkScan(browser, width, terminal) {
       assert.deepEqual(requests.preview, ['/fixture-signed-preview.pdf']);
     } else {
       if (terminal === 'expired') {
-        await expect(row).toContainText('Contrôle indisponible');
-        await expect(page.getByTestId('plans-workspace').getByRole('status')).toContainText('Importez à nouveau le fichier');
+        await expect(row).toContainText('Contrôle expiré');
+        await expect(page.getByTestId('plans-workspace').getByText(/rechoisissez le fichier d’origine/)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Réimporter le fichier d’origine' })).toBeEnabled();
       } else {
         await expect(row).toContainText('Le fichier a été refusé par le contrôle de sécurité.');
       }
       await expect(canvas).toHaveCount(0);
       assert.equal(requests.preview.length, 0);
     }
-    assert.equal(requests.snapshot, 3);
+    assert.equal(requests.snapshot, terminal === 'expired' ? 2 : 3);
     const terminalPolls = requests.polls;
     await page.clock.fastForward(35_000);
     assert.equal(requests.polls, terminalPolls);
@@ -214,6 +278,17 @@ async function checkScan(browser, width, terminal) {
     await capture(terminal);
     assert.equal(requests.storageWrites, 1);
     assert.deepEqual(requests.actions, ['createDocument', 'finalizeUpload']);
+    if (terminal === 'expired') {
+      const filePicker = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: 'Réimporter le fichier d’origine' }).click();
+      await (await filePicker).setFiles({ name: plan.fileName, mimeType: 'application/pdf', buffer: pdf });
+      await expect(page.getByRole('button', { name: /^plan-controle\.pdf v2/ })).toContainText('En attente de contrôle');
+      await expect(row).toContainText('Contrôle expiré');
+      await expect(canvas).toHaveCount(0);
+      assert.equal(requests.storageWrites, 2);
+      assert.deepEqual(requests.actions, ['createDocument', 'finalizeUpload', 'prepareExpiredScanRecovery', 'prepareExpiredScanRecovery', 'finalizeUpload']);
+      await capture('reprise');
+    }
     assert.deepEqual(requests.unexpected, []);
     assert.deepEqual(errors, []);
     const receipt = { width, terminal, elapsedMs: Math.round(performance.now() - startedAt), ...requests };

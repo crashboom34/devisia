@@ -19,6 +19,7 @@ BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
 WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000',
                       '20261214103000', '20261214110000', '20261214113000']
+INCIDENT_VERSION = '20261215100000'
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -173,6 +174,26 @@ def rehearse_workspace(pg, database, sources):
             or pg.run(workspace, sql=check, capture=True).stdout != guards):
         raise RuntimeError('Unexpected historical, commercial or AI mutation')
     print('OK V1.3.8 Seven migrations preserve history, activation, usage, reservations, budgets and offers.', flush=True)
+    incident = database + '_incident72'
+    if (incident in {database, workspace}
+            or len(incident) > 63
+            or not re.fullmatch(r'devisia137_[a-z][a-z0-9_]*_incident72', incident)):
+        raise RuntimeError(f'Unsafe incident qualification database name: {incident}')
+    if len(versions) != 71 or INCIDENT_VERSION in versions:
+        raise RuntimeError('The 71-migration workspace profile must remain unchanged')
+    pg.clone(incident, workspace)
+    local_identity = pg.run(incident, capture=True, sql="""
+      select current_database(),inet_server_addr();
+    """).stdout.strip()
+    if local_identity != f'{incident}|127.0.0.1':
+        raise RuntimeError(f'Incident qualification requires its named loopback clone, got {local_identity}')
+    source = sources[INCIDENT_VERSION]
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    pg.run(incident, path=source)
+    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        raise RuntimeError(f'Migration {INCIDENT_VERSION} changed during qualification')
+    pg.run(incident, path=TESTS / 'plan-scan-incident-visibility.sql')
+    print(f'OK V1.3.8 Isolated migration 72 incident visibility and recovery SHA-256 {digest}.', flush=True)
     pg.run(workspace, path=TESTS / 'workspace-tools.sql')
     pg.run(workspace, path=TESTS / 'workspace-guards.sql')
     pg.run(workspace, path=TESTS / 'workspace-routing.sql')

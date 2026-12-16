@@ -15,6 +15,18 @@ describe('Plans and measurements input boundaries', () => {
     expect(() => parsePlansCommand({ action: 'createDocument', fileName: 'plan.pdf', mediaType: 'application/pdf', sizeBytes: 2001, classification: 'floor_plan' }, 2000)).toThrow('Taille de fichier refusée');
   });
 
+  it('accepts only a bounded recovery identity and no client-controlled file metadata', () => {
+    const documentId = '22222222-2222-4222-8222-222222222222';
+    const requestId = '33333333-3333-4333-8333-333333333333';
+    expect(parsePlansCommand({
+      action: 'prepareExpiredScanRecovery', documentId, expiredVersionId: versionId, requestId,
+      fileName: 'ignored.pdf', sizeBytes: 1,
+    }, 2000)).toEqual({ action: 'prepareExpiredScanRecovery', documentId, expiredVersionId: versionId, requestId });
+    expect(() => parsePlansCommand({
+      action: 'prepareExpiredScanRecovery', documentId, expiredVersionId: versionId, requestId: 'not-a-uuid',
+    }, 2000)).toThrow('Demande de reprise invalide');
+  });
+
   it('requires true page dimensions and normalized finite geometry', () => {
     const valid = {
       action: 'saveMeasurement', documentVersionId: versionId, pageNumber: 1, kind: 'length', label: 'Mur nord',

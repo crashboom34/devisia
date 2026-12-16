@@ -1,7 +1,7 @@
 import { createPlansReadClient, createPlansRequestClient, PlansApiError, plansApiError, plansPrivateHeaders, type PlansBackendEnv, type PlansReadResult, type PlansRequestClient } from './server-auth';
 import { classifyPlansDatabaseError } from './database-errors';
 import { mapMeasurement } from './server-mappers';
-import type { PlanCapability, PlanDocumentVersion, PlansCommand, PlansSnapshot } from './types';
+import { PLAN_SCAN_RECOVERY_STATES, type PlanCapability, type PlanDocumentVersion, type PlansCommand, type PlansSnapshot, type PreparedPlanScanRecovery } from './types';
 
 interface CapabilityRow {
   enabled?: boolean;
@@ -17,6 +17,7 @@ interface CapabilityRow {
 }
 
 interface ScanJobRow {
+  reason?: string | null;
   version_id: string;
   status: string;
 }
@@ -27,6 +28,20 @@ interface ScanStatusVersionRow {
   id: string;
   validation_status: PlanDocumentVersion['validationStatus'];
   rejection_reason: PlanDocumentVersion['rejectionReason'];
+}
+
+interface PlanScanRecoveryRow {
+  recovery_id: string;
+  request_id: string;
+  project_id: string;
+  document_id: string;
+  source_version_id: string;
+  target_version_id: string;
+  target_version_number: number;
+  recovery_state: string;
+  upload_required: boolean;
+  idempotent: boolean;
+  scanner_last_poll_at: string;
 }
 
 type PlansReadClient = Awaited<ReturnType<typeof createPlansReadClient>>;
@@ -158,7 +173,7 @@ async function getScanStatuses(rpc: ProjectReadRpc<'get_plan_scan_status', ScanJ
     if (job.status === 'queued') statuses.set(job.version_id, 'waiting');
     else if (job.status === 'scanning') statuses.set(job.version_id, 'scanning');
     else if (job.status === 'retry') statuses.set(job.version_id, 'worker_unavailable');
-    else if (job.status === 'failed') statuses.set(job.version_id, 'expired');
+    else if (job.status === 'failed') statuses.set(job.version_id, job.reason === 'SCAN_TIMEOUT' ? 'expired' : 'failed');
   }
   return statuses;
 }
@@ -199,6 +214,24 @@ async function executeCommand(client: PlansRequestClient, projectId: string, com
     });
     if (signed.error || !signed.data?.upload) throw new PlansApiError(500, 'Préparation de l’import impossible.');
     return { versionId: version.id, documentId: version.document_id, versionNumber: version.version_number, upload: signed.data.upload };
+  }
+  if (command.action === 'prepareExpiredScanRecovery') {
+    if (!scanQueueEnabled) throw new PlansApiError(409, 'La reprise sécurisée nécessite la file de contrôle documentaire.');
+    const { data, error } = await client.rpc('prepare_expired_plan_scan_recovery', {
+      p_project_id: projectId,
+      p_document_id: command.documentId,
+      p_expired_version_id: command.expiredVersionId,
+      p_request_id: command.requestId,
+    });
+    if (error || !data) throwRecoveryError(error);
+    const row = (Array.isArray(data) ? data[0] : data) as PlanScanRecoveryRow | undefined;
+    const recovery = mapPlanScanRecovery(row, projectId, command);
+    if (!recovery.uploadRequired) return { recovery };
+    const signed = await client.functions.invoke('manage-plan-storage', {
+      body: { action: 'createUploadUrl', projectId, versionId: recovery.targetVersionId },
+    });
+    if (signed.error || !signed.data?.upload) throw new PlansApiError(503, 'Préparation de la reprise impossible. Réessayez avec le même fichier.');
+    return { recovery, upload: signed.data.upload };
   }
   if (command.action === 'finalizeUpload') {
     if (scanQueueEnabled) {
@@ -248,6 +281,55 @@ async function executeCommand(client: PlansRequestClient, projectId: string, com
   const { data, error } = await client.rpc('apply_plan_quote_proposal', { p_project_id: projectId, p_proposal_id: command.proposalId, p_operation_key: command.operationKey });
   if (error) throwDatabaseError(error);
   return { estimate: Array.isArray(data) ? data[0] : data };
+}
+
+function mapPlanScanRecovery(
+  row: PlanScanRecoveryRow | undefined,
+  projectId: string,
+  command: Extract<PlansCommand, { action: 'prepareExpiredScanRecovery' }>,
+): PreparedPlanScanRecovery {
+  if (
+    !row
+    || row.project_id !== projectId
+    || row.document_id !== command.documentId
+    || row.source_version_id !== command.expiredVersionId
+    || typeof row.recovery_id !== 'string'
+    || typeof row.request_id !== 'string'
+    || typeof row.target_version_id !== 'string'
+    || !Number.isSafeInteger(row.target_version_number) || row.target_version_number < 1
+    || !PLAN_SCAN_RECOVERY_STATES.includes(row.recovery_state as PreparedPlanScanRecovery['recoveryState'])
+    || typeof row.upload_required !== 'boolean'
+    || typeof row.idempotent !== 'boolean'
+    || typeof row.scanner_last_poll_at !== 'string'
+    || (row.recovery_state === 'upload_required') !== row.upload_required
+  ) throw new PlansApiError(500, 'Réponse de reprise invalide.');
+  return {
+    recoveryId: row.recovery_id,
+    requestId: row.request_id,
+    projectId: row.project_id,
+    documentId: row.document_id,
+    sourceVersionId: row.source_version_id,
+    targetVersionId: row.target_version_id,
+    targetVersionNumber: row.target_version_number,
+    recoveryState: row.recovery_state as PreparedPlanScanRecovery['recoveryState'],
+    uploadRequired: row.upload_required,
+    idempotent: row.idempotent,
+    scannerLastPollAt: row.scanner_last_poll_at,
+  };
+}
+
+function throwRecoveryError(error: { code?: string; message?: string } | null): never {
+  if (error?.code === '42501' || error?.code === '28000') {
+    throw new PlansApiError(403, 'Vous n’avez plus les droits nécessaires pour reprendre ce document.');
+  }
+  if (error?.code === '23505') {
+    throw new PlansApiError(409, 'Cette clé de reprise appartient à une autre demande. Actualisez le chantier.');
+  }
+  if (error?.code === '22023') throw new PlansApiError(400, 'Demande de reprise invalide.');
+  if (error?.code === '55000') {
+    throw new PlansApiError(409, 'Reprise indisponible. Actualisez puis réessayez.');
+  }
+  throw new PlansApiError(500, 'Préparation de la reprise impossible.');
 }
 
 function throwDatabaseError(error: { code?: string; message?: string } | null): never {

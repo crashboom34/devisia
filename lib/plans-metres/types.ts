@@ -9,7 +9,7 @@ export type PlanClassification = typeof PLAN_CLASSIFICATIONS[number];
 export type MeasurementKind = typeof MEASUREMENT_KINDS[number];
 export type MeasurementMethod = typeof MEASUREMENT_METHODS[number];
 export type MeasurementStatus = typeof MEASUREMENT_STATUSES[number];
-export type PlanScanStatus = 'waiting' | 'scanning' | 'worker_unavailable' | 'expired';
+export type PlanScanStatus = 'waiting' | 'scanning' | 'worker_unavailable' | 'expired' | 'failed';
 
 export interface NormalizedPoint {
   x: number;
@@ -107,6 +107,33 @@ export interface FinalizePlanUploadInput {
   versionId: string;
 }
 
+export const PLAN_SCAN_RECOVERY_STATES = [
+  'upload_required', 'uploaded', 'waiting', 'scanning', 'expired', 'rejected', 'validated', 'failed',
+] as const;
+
+export type PlanScanRecoveryState = typeof PLAN_SCAN_RECOVERY_STATES[number];
+
+export interface PrepareExpiredPlanScanRecoveryInput {
+  action: 'prepareExpiredScanRecovery';
+  documentId: string;
+  expiredVersionId: string;
+  requestId: string;
+}
+
+export interface PreparedPlanScanRecovery {
+  recoveryId: string;
+  requestId: string;
+  projectId: string;
+  documentId: string;
+  sourceVersionId: string;
+  targetVersionId: string;
+  targetVersionNumber: number;
+  recoveryState: PlanScanRecoveryState;
+  uploadRequired: boolean;
+  idempotent: boolean;
+  scannerLastPollAt: string;
+}
+
 export interface SaveMeasurementInput {
   action: 'saveMeasurement';
   measurementId?: string;
@@ -145,7 +172,7 @@ export interface DeletePlanDocumentInput {
   documentId: string;
 }
 
-export type PlansCommand = CreatePlanDocumentInput | FinalizePlanUploadInput | SaveMeasurementInput |
+export type PlansCommand = CreatePlanDocumentInput | FinalizePlanUploadInput | PrepareExpiredPlanScanRecoveryInput | SaveMeasurementInput |
   ValidateMeasurementInput | CreateQuoteProposalInput | ApplyQuoteProposalInput | DeletePlanDocumentInput;
 
 export interface PlansSnapshot {

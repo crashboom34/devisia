@@ -5,6 +5,10 @@ import { routePlans } from '@/cloudflare/plans-router';
 const projectId = 'c1100000-0000-4000-8000-000000000001';
 const versionId = 'c1100000-0000-4000-8000-000000000002';
 const pendingId = 'c1100000-0000-4000-8000-000000000003';
+const documentId = 'c1100000-0000-4000-8000-000000000004';
+const recoveryId = 'c1100000-0000-4000-8000-000000000005';
+const targetVersionId = 'c1100000-0000-4000-8000-000000000006';
+const requestId = 'c1100000-0000-4000-8000-000000000007';
 const endpoint = 'https://qualification.example.test/api/projects/' + projectId + '/plans';
 const isolatedOrigin = 'https://synthetic-qualification.supabase.co';
 const plansEnv = {
@@ -207,5 +211,50 @@ describe('Plans Worker router', () => {
     expect(response?.headers.get('cache-control')).toBe('private, no-store');
     expect(await response?.json()).toMatchObject({ queued: true, version: { validationStatus: 'quarantined' } });
     expect(calls.map(call => call.url.pathname)).toEqual([authPath, capabilityPath, '/rest/v1/rpc/enqueue_plan_scan']);
+  });
+
+  it('uses the atomic recovery RPC and signs only its target through the Worker route', async () => {
+    const calls = interceptSupabase(({ url, body }) => {
+      if (url.pathname === authPath) return Response.json({ id: 'user-id' });
+      if (url.pathname === capabilityPath) return Response.json({ enabled: true });
+      if (url.pathname === '/rest/v1/rpc/prepare_expired_plan_scan_recovery') {
+        expect(body).toEqual({
+          p_project_id: projectId,
+          p_document_id: documentId,
+          p_expired_version_id: versionId,
+          p_request_id: requestId,
+        });
+        return Response.json([{
+          recovery_id: recoveryId,
+          request_id: requestId,
+          project_id: projectId,
+          document_id: documentId,
+          source_version_id: versionId,
+          target_version_id: targetVersionId,
+          target_version_number: 2,
+          recovery_state: 'upload_required',
+          upload_required: true,
+          idempotent: false,
+          scanner_last_poll_at: '2026-12-16T08:30:00Z',
+        }]);
+      }
+      expect(url.pathname).toBe('/functions/v1/manage-plan-storage');
+      expect(body).toEqual({ action: 'createUploadUrl', projectId, versionId: targetVersionId });
+      return Response.json({ upload: {
+        bucket: 'project-plans', path: 'fixture', token: 'signed-token', signedUrl: isolatedOrigin + '/upload',
+      } });
+    });
+    const response = await routePlans(makeRequest('', {
+      action: 'prepareExpiredScanRecovery', documentId, expiredVersionId: versionId, requestId,
+    }), plansEnv);
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response?.json()).toMatchObject({
+      recovery: { targetVersionId, uploadRequired: true, idempotent: false },
+      upload: { bucket: 'project-plans', token: 'signed-token' },
+    });
+    expect(calls.map(call => call.url.pathname)).toEqual([
+      authPath, capabilityPath, '/rest/v1/rpc/prepare_expired_plan_scan_recovery', '/functions/v1/manage-plan-storage',
+    ]);
   });
 });
