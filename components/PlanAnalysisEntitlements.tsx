@@ -2,8 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { usdInputToMicros, usdMicrosToInput } from '@/lib/ai-control-center';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 type Right = {
   id: string;
@@ -21,6 +28,12 @@ const labels: Record<string, string> = {
 const supplierFeatures = ['plan_page_review', 'plan_visual_pdf', 'plan_visual_image'];
 const configurable = [...supplierFeatures, 'plan_auto_takeoff', 'plan_local_ocr'];
 type Tier = { id: string; display_name: string };
+
+function maximumCostUsdMicros(featureKey: string): number {
+  return featureKey === 'plan_visual_pdf' || featureKey === 'plan_visual_image'
+    ? 40_000
+    : 800_000;
+}
 
 export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
   const [rights, setRights] = useState<Right[]>([]);
@@ -44,15 +57,27 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
 
   async function save(form: FormData, right: Right) {
     const pages = Number(form.get('pages'));
-    const vision = right.feature_key === 'plan_visual_pdf' || right.feature_key === 'plan_visual_image';
-    const cap = Number(form.get('maxCost'));
-    if (!configurable.includes(right.feature_key) || (vision && (!Number.isSafeInteger(cap) || cap < 1 || cap > 40000))) return;
-    if (supplierFeatures.includes(right.feature_key) && (!Number.isInteger(pages) || pages < 1 || pages > 100)) return;
+    const remote = supplierFeatures.includes(right.feature_key);
+    const cap = usdInputToMicros(String(form.get('maxCost') ?? ''));
+    if (!configurable.includes(right.feature_key)) return;
+    if (
+      remote &&
+      (cap === null || cap < 1 || cap > maximumCostUsdMicros(right.feature_key))
+    ) return;
+    if (remote && (!Number.isInteger(pages) || pages < 1 || pages > 100)) return;
     setBusy(true);
     try {
       const { error } = await supabase.from('feature_entitlements').update({
         enabled: form.get('enabled') === 'on',
-        limits: { ...right.limits, ...(supplierFeatures.includes(right.feature_key) ? { max_pages_per_project_month: pages } : {}), ...(vision ? {max_cost_usd_micros: cap} : {}) },
+        limits: {
+          ...right.limits,
+          ...(remote
+            ? {
+              max_pages_per_project_month: pages,
+              max_cost_usd_micros: cap,
+            }
+            : {}),
+        },
       }).eq('id', right.id).eq('updated_at', right.updated_at).select('id')
         .single();
       setMessage(
@@ -69,11 +94,33 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Plans et métrés</CardTitle>
+        <CardTitle>Analyse documentaire IA</CardTitle>
+        <CardDescription>
+          Activation distante séparée du droit commercial accordé à une
+          entreprise. Aucune activation automatique : le modèle, le budget,
+          l’arrêt d’urgence et le consentement restent contrôlés avant chaque
+          analyse.
+        </CardDescription>
       </CardHeader>
       <CardContent className='space-y-4'>
         <p className='text-sm text-muted-foreground'>
-          Chaque lecture visuelle porte sur une page de 2 Mo maximum. Starter utilise Luna, Business Terra ou Sol selon sa règle, et Pro Sol. Le centre IA réserve le budget avant lecture. Une lecture déjà enregistrée pour cette version, cette page et cet utilisateur est réutilisée.
+          Chaque lecture visuelle porte sur une page validée de 2 Mo maximum.
+          Seuls un modèle et une tarification explicitement qualifiés par le
+          centre IA peuvent être utilisés ; aucun basculement silencieux n’est
+          permis. Le budget est réservé avant lecture. Une lecture déjà
+          enregistrée pour cette version, cette page et cet utilisateur est
+          réutilisée.
+        </p>
+        <p className='rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950'>
+          Avant tout envoi, Devisia affiche l’estimation et le plafond puis
+          exige un consentement explicite. Les requêtes utilisent store:false,
+          mais les contrôles d’abus du fournisseur peuvent conserver les
+          données jusqu’à 30 jours, hors exceptions contractuelles. Vérifiez
+          les contrôles de données du projet avant tout plan professionnel.
+        </p>
+        <p className='text-sm text-muted-foreground'>
+          Désactiver l’analyse distante ne coupe pas le moteur déterministe :
+          l’OCR local reste disponible selon son propre droit.
         </p>
         {rights.filter(r => configurable.includes(r.feature_key)).map((right) => (
           <form
@@ -105,9 +152,19 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
                 defaultValue={Number(right.limits.max_pages_per_project_month)}
               />
             </label>}
-            {['plan_visual_pdf', 'plan_visual_image'].includes(right.feature_key) && <label className='grid gap-1 text-sm'>
-              Plafond par requête (millionièmes USD)
-              <input name='maxCost' type='number' required min={1} max={40000} defaultValue={Number(right.limits.max_cost_usd_micros)} className='rounded border bg-background px-2 py-1' />
+            {supplierFeatures.includes(right.feature_key) && <label className='grid gap-1 text-sm'>
+              Plafond par analyse (USD)
+              <input
+                name='maxCost'
+                type='number'
+                inputMode='decimal'
+                required
+                min='0.000001'
+                max={maximumCostUsdMicros(right.feature_key) / 1_000_000}
+                step='0.000001'
+                defaultValue={usdMicrosToInput(Number(right.limits.max_cost_usd_micros))}
+                className='rounded border bg-background px-2 py-1'
+              />
             </label>}
             <Button type='submit' variant='outline' disabled={busy}>
               Enregistrer

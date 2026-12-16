@@ -3,6 +3,12 @@ import { plansTargetAllowed } from '../_shared/plans-target.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import { selectAiRoute } from '../_shared/ai-router.ts';
 import { AiProviderError } from '../_shared/ai-provider.ts';
+import { estimateAiRequest } from '../_shared/ai-budget.ts';
+import {
+  PLAN_REMOTE_CONSENT_VERSION,
+  planDocumentAdmission,
+  readPlanRemoteConsent,
+} from '../_shared/plan-document-ai.ts';
 import {
   PLAN_FEATURE,
   PLAN_REVIEW_VERSION,
@@ -49,18 +55,34 @@ async function readSelection(req: Request) {
   if (
     !body ||
     Object.keys(body).some((k) =>
-      !['projectId', 'versionId', 'page', 'excerpts'].includes(k)
+      ![
+        'projectId',
+        'versionId',
+        'page',
+        'excerpts',
+        'action',
+        'consent',
+      ].includes(k)
     ) ||
     !uuid.test(body.projectId) || !uuid.test(body.versionId) ||
-    !Number.isInteger(body.page) || body.page < 1
+    !Number.isInteger(body.page) || body.page < 1 ||
+    !['preview', 'analyze'].includes(body.action)
   ) {
     throw new Error('Sélection de page invalide');
+  }
+  const consent = body.action === 'analyze'
+    ? readPlanRemoteConsent(body.consent)
+    : undefined;
+  if (body.action === 'preview' && body.consent !== undefined) {
+    throw new Error('Consentement prématuré');
   }
   return {
     projectId: body.projectId as string,
     versionId: body.versionId as string,
     page: body.page as number,
     excerpts: planExcerpts(body.excerpts),
+    action: body.action as 'preview' | 'analyze',
+    consent,
   };
 }
 
@@ -100,7 +122,7 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
     } catch {
       return reply({ error: 'Sélection de texte ou de page invalide.' }, 400);
     }
-    const { projectId, versionId, page, excerpts } = input;
+    const { projectId, versionId, page, excerpts, action, consent } = input;
     const { data: cap, error: capError } = await scoped.rpc(
       'get_plan_measurement_capability',
       { p_project_id: projectId },
@@ -147,6 +169,33 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
     if (configError || !entitlement) {
       return reply({ error: 'Analyse documentaire désactivée.' }, 403);
     }
+    const entitlementCost = Number(
+      entitlement.limits?.max_cost_usd_micros,
+    );
+    if (!Number.isSafeInteger(entitlementCost) || entitlementCost < 1) {
+      return reply({ error: 'Plafond documentaire indisponible.' }, 403);
+    }
+    const constrainedRoute = {
+      ...route,
+      maxCostUsdMicros: Math.min(route.maxCostUsdMicros!, entitlementCost),
+    };
+    const providerRequest = planReviewRequest(excerpts, constrainedRoute);
+    let admission;
+    try {
+      const estimate = estimateAiRequest(
+        constrainedRoute.models[0],
+        JSON.stringify(providerRequest),
+        providerRequest.maxOutputTokens,
+      );
+      admission = planDocumentAdmission({
+        costCeilingUsdMicros: constrainedRoute.maxCostUsdMicros,
+        estimatedCostUsdMicros: estimate.estimatedCostUsdMicros,
+        transmission: 'selected_excerpts',
+      });
+    } catch {
+      return reply({ error: 'Coût documentaire non qualifié.' }, 403);
+    }
+    if (action === 'preview') return reply({ admission });
     const fingerprint = Array.from(
       new Uint8Array(
         await crypto.subtle.digest(
@@ -154,7 +203,8 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
           new TextEncoder().encode(
             JSON.stringify([
               PLAN_REVIEW_VERSION,
-              route.models[0].model_id,
+              constrainedRoute.models[0].model_id,
+              PLAN_REMOTE_CONSENT_VERSION,
               excerpts,
             ]),
           ),
@@ -177,7 +227,9 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
       return reply({ error: 'Quota documentaire de ce projet atteint.' }, 429);
     }
     if (claimError || !claim?.id) throw new Error('Claim');
-    if (claim.result) return reply({ ...claim.result, cached: true });
+    if (claim.result) {
+      return reply({ ...claim.result, cached: true, admission });
+    }
     const result = await executeAiRequest(
       {
         supabase: admin,
@@ -185,23 +237,40 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
         organizationId: version.organization_id,
         userId: user.id,
         featureKey: PLAN_FEATURE,
-        route,
+        route: constrainedRoute,
       },
-      planReviewRequest(excerpts, route),
+      providerRequest,
       (content) => {
         readPlanReview(content, excerpts.length);
       },
     );
     const review = readPlanReview(result.content, excerpts.length);
+    const storedReview = {
+      ...review,
+      source: {
+        organizationId: version.organization_id,
+        projectId,
+        versionId,
+        page,
+        modelId: constrainedRoute.models[0].model_id,
+        promptVersion: PLAN_REVIEW_VERSION,
+        reviewVersion: PLAN_REVIEW_VERSION,
+      },
+      processing: {
+        ...admission,
+        consentVersion: consent!.version,
+        actualCostUsdMicros: result.costUsdMicros,
+      },
+    };
     const { data: saved, error: storeError } = await admin.rpc(
       'finish_plan_page_review',
       {
         p_id: claim.id,
-        p_result: review,
+        p_result: storedReview,
       },
     );
     if (storeError || saved !== true) throw new Error('Persistence');
-    return reply({ ...review, cached: false });
+    return reply({ ...storedReview, cached: false, admission });
   } catch (error) {
     if (error instanceof AiProviderError) {
       if (error.status === 409) {

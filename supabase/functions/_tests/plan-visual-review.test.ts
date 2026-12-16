@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {
   INPUT_LIMIT,
   inspectVisual,
+  planVisualRoute,
   readVisualReview,
   visualEstimate,
   visualRequest,
 } from '../_shared/plan-visual-review.ts';
+import type { AiRoute } from '../_shared/ai-router.ts';
 import { analyzePlanVisual } from '../analyze-plan-visual/handler.ts';
 const model = {
   id: 'fixture',
@@ -14,13 +16,33 @@ const model = {
   model_id: 'gpt-6.2-sol',
   input_cost_usd_per_million: 2,
   output_cost_usd_per_million: 10,
+  pricing_verified_at: '2026-12-16',
+  metadata_source: 'https://developers.openai.com/models/gpt-6.2-sol',
+  context_window_tokens: 400_000,
+  max_output_tokens: 32_000,
+  supports_structured_outputs: true,
+  supports_vision: true,
 };
 Deno.test('visual admission prices the maximum counted input and bounded output', () => {
-  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 38000);
+  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 32000);
   assert.throws(() => visualEstimate(model, '', 801));
+  const route = {
+    tier: 'pro', tierId: 'tier', taskType: 'plan_analysis', complexity: 1,
+    reasoningEffort: 'low', maxOutputTokens: 800, models: [model],
+    routingMode: 'automatic', policyId: 'policy', maxCostUsdMicros: 40_000,
+    requiredCapabilities: ['structured_outputs', 'vision'],
+  } satisfies AiRoute;
+  assert.equal(planVisualRoute(route), route);
+  assert.throws(() => planVisualRoute({ ...route, models: [{ ...model, supports_vision: false }] }));
+  assert.throws(() => planVisualRoute({
+    ...route,
+    tier: 'starter',
+    models: [{ ...model, model_id: 'gpt-6-luna' }],
+  }));
+  assert.throws(() => planVisualRoute({ ...route, models: [{ ...model, pricing_verified_at: null }] }));
   assert.throws(() =>
     readVisualReview(
-      '{"observations":[{"kind":"dimension","text":"6 m","zone":[0.8,0.2,0.1,0.3]}],"questions":[]}',
+      '{"document":{"type":"roof_plan","evidence":"visual"},"observations":[{"kind":"dimension","text":"6 m","zone":[0.8,0.2,0.1,0.3],"evidence":"visual"}],"questions":[]}',
     )
   );
 });
@@ -31,11 +53,14 @@ Deno.test('a visual preflight covers the exact same file and schema; an oversize
   const observed: string[] = [];
   let count = 100;
   let counted = '';
+  let responseStatus = 'completed';
   const review = {
+    document: { type: 'roof_plan', evidence: 'visual' },
     observations: [{
       kind: 'dimension',
       text: '6 m',
       evidence: 'written',
+      classification: 'to_verify',
       zone: [0.1, 0.1, 0.3, 0.2],
     }],
     questions: [],
@@ -81,7 +106,7 @@ Deno.test('a visual preflight covers the exact same file and schema; an oversize
       object: 'response',
       id: 'resp_synthetic',
       model: model.model_id,
-      status: 'completed',
+      status: responseStatus,
       output: [{
         id: 'm',
         type: 'message',
@@ -110,9 +135,28 @@ Deno.test('a visual preflight covers the exact same file and schema; an oversize
         'application/pdf',
       );
     assert.deepEqual(readVisualReview((await run()).content), review);
+    const classified = readVisualReview(JSON.stringify({
+      document: { type: 'structural_plan', evidence: 'uncertain' },
+      observations: [
+        { kind: 'element', text: 'Poutre probable', evidence: 'visual', zone: [0.1, 0.1, 0.2, 0.2] },
+        { kind: 'contradiction', text: 'Deux repères diffèrent', evidence: 'uncertain', zone: [0.2, 0.2, 0.3, 0.3] },
+      ],
+      questions: [],
+    }));
+    assert.deepEqual(
+      classified.observations.map((observation) => observation.classification),
+      ['estimated', 'contradictory'],
+    );
+    responseStatus = 'incomplete';
+    await assert.rejects(run, (error) =>
+      error instanceof Error && error.message === 'Lecture visuelle incomplète'
+    );
+    responseStatus = 'completed';
     count = INPUT_LIMIT + 1;
     await assert.rejects(run, /Limite/);
     assert.deepEqual(observed, [
+      '/v1/responses/input_tokens',
+      '/v1/responses',
       '/v1/responses/input_tokens',
       '/v1/responses',
       '/v1/responses/input_tokens',

@@ -20,6 +20,12 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     versionId: id,
     page: 1,
     excerpts: ['Mur A : 6,00 m'],
+    action: 'analyze',
+    consent: {
+      accepted: true,
+      provider: 'openai',
+      version: 'plan-document-remote-openai-v1',
+    },
   };
   const trace: string[] = [];
   let cached: unknown = null;
@@ -117,7 +123,10 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       }],
       feature_entitlements: [{
         id,
-        limits: { max_pages_per_project_month: 12 },
+        limits: {
+          max_pages_per_project_month: 12,
+          max_cost_usd_micros: 800000,
+        },
       }],
       plan_ai_policies: [{
         id,
@@ -140,7 +149,9 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
         input_cost_usd_per_million: 2,
         output_cost_usd_per_million: 10,
         pricing_verified_at: '2026-12-03',
-        metadata_source: 'official',
+        metadata_source: 'https://developers.openai.com/models/gpt-6.2-sol',
+        context_window_tokens: 400000,
+        max_output_tokens: 32000,
       }],
     };
     if (!(key in rows)) throw Error('unknown fixture operation ' + key);
@@ -174,6 +185,22 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     if ((await run({ ...page, image: 'forbidden' })).status !== 400) {
       throw Error('modality');
     }
+    if ((await run({ ...page, consent: undefined })).status !== 400) {
+      throw Error('explicit consent');
+    }
+    const previewStart = trace.length;
+    const preview = await run({ ...page, action: 'preview', consent: undefined });
+    if (preview.status !== 200) throw Error('preview unavailable');
+    const admission = (await preview.json()).admission;
+    if (
+      admission?.costCeilingUsdMicros !== 800000 ||
+      admission?.requiresConsentVersion !== 'plan-document-remote-openai-v1'
+    ) throw Error('preview contract');
+    if (
+      trace.slice(previewStart).some((entry) =>
+        ['claim_plan_page_review', 'reserve_ai_budget', 'responses'].includes(entry)
+      )
+    ) throw Error('preview must not reserve or call provider');
     const res = await run();
     if (res.status !== 200) {
       throw Error(
@@ -181,7 +208,11 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       );
     }
     const output = await res.json();
-    if (output.cached !== false || output.observations[0].excerpt !== 0) {
+    if (
+      output.cached !== false || output.observations[0].excerpt !== 0 ||
+      output.processing?.actualCostUsdMicros !== 320 ||
+      output.source?.modelId !== 'gpt-6.2-sol'
+    ) {
       throw Error('classification');
     }
     const again = await run();

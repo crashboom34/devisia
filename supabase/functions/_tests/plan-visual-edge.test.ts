@@ -127,6 +127,13 @@ Deno.test('a visual selection binds the session, project, version, format right 
           supports_vision: true,
           supports_structured_outputs: true,
           reasoning_efforts: ['low'],
+          input_cost_usd_per_million: 2,
+          output_cost_usd_per_million: 10,
+          pricing_verified_at: '2026-12-16',
+          metadata_source:
+            'https://developers.openai.com/models/gpt-6.2-sol',
+          context_window_tokens: 400000,
+          max_output_tokens: 32000,
         }];
         break;
       default:
@@ -137,12 +144,23 @@ Deno.test('a visual selection binds the session, project, version, format right 
     );
     return Response.json(one ? rows[0] ?? null : rows);
   };
-  const run = () =>
+  const run = (overrides: Record<string, unknown> = {}) =>
     analyzePlanVisual(
       new Request('https://edge.invalid', {
         method: 'POST',
         headers: { Authorization: 'Bearer fixture-session' },
-        body: JSON.stringify({ projectId: id, versionId: id, page: 1, consent: true }),
+        body: JSON.stringify({
+          projectId: id,
+          versionId: id,
+          page: 1,
+          action: 'analyze',
+          consent: {
+            accepted: true,
+            provider: 'openai',
+            version: 'plan-document-remote-openai-v1',
+          },
+          ...overrides,
+        }),
       }),
     );
   try {
@@ -151,6 +169,18 @@ Deno.test('a visual selection binds the session, project, version, format right 
     assert.equal((await run()).status, 403);
     assert.ok(!calls.includes('claim_plan_page_review'));
     entitled = true;
+    assert.equal((await run({ consent: undefined })).status, 400);
+    const previewStart = calls.length;
+    const preview = await run({ action: 'preview', consent: undefined });
+    assert.equal(preview.status, 200);
+    const previewBody = await preview.json();
+    assert.equal(previewBody.admission.costCeilingUsdMicros, 40000);
+    assert.equal(previewBody.admission.estimatedCostUsdMicros, 32000);
+    assert.ok(
+      !calls.slice(previewStart).some((entry) =>
+        ['claim_plan_page_review', 'fixture.png', 'reserve_ai_budget'].includes(entry)
+      ),
+    );
     assert.equal((await run()).status, 422);
     cached = true;
     const r = await run();
