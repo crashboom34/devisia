@@ -1,5 +1,10 @@
 # Avancement et preuves
 
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Production et droits contrôlés en lecture seule. Développement dans un worktree dédié. Les tests de non-régression couvrent la troncature, la facture unique, la reprise, la distinction des bâtiments, les erreurs par page, la rotation et les longueurs OCR ambiguës. Deux incidents reproduits localement sur documents validés. La première mesure sous charge a montré des dépassements des délais de rendu et d’OCR. Aucune conclusion de précision globale. Les traces client et les fichiers de recette réels restent locaux. Le résultat de la CI et le bilan de qualification sont à consulter sur la PR et dans le rapport local.
+
 ## 14 décembre 2026 · séparation des quotas et centre IA
 
 - Sur PostgreSQL 17 synthétique, les étapes 64 → 70 et 70 → 71 préservent les quatre droits du pilote de test, les offres, les budgets, le routage et les historiques. La création déléguée reste comptée après suppression. Une entreprise étrangère est refusée. Deux créations concurrentes passent sans consommer de génération IA. Les prérequis incluent le câblage et les empreintes des trois déclencheurs. Conserver à part les reçus de la répétition sur données restaurées.

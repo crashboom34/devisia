@@ -1,5 +1,12 @@
 # Décisions d’architecture
 
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Utiliser le routeur, les droits, la réservation, le cache et le journal existants. Un résultat déjà facturé ne déclenche pas de second essai automatique. Une demande ambiguë reste à rapprocher. Le contrôle de coût précède le consentement versionné. Aucune nouvelle migration. La lecture distante du document complet reste limitée à une page validée, derrière les gardes existantes. L’analyse de plusieurs PDF reste locale. Le consentement ne dispense pas de vérifier les conditions applicables de conservation fournisseur.
+
+Les transformations du lecteur sont visuelles. Les contours, la calibration et les zones restent dans le repère du PDF. L’identité de planche suggérée s’affine en session. Une correspondance de texte ne constitue pas un métré validé. Le cache d’extraction est versionné et vérifié par empreinte avant réutilisation.
+
 ## 14 décembre 2026 · séparer usage IA et activité de chantier
 
 La colonne historique `max_projects_per_month` concerne les générations de devis IA. Aucun plafond supplémentaire de création de chantiers n’a été autorisé. Conserver le verrou transactionnel et le décompte des insertions effectives par auteur sur le mois UTC, toutes ses entreprises réunies. Une correction additive suit le registre immuable de l’isolat à 70. Ne pas exposer l’état intermédiaire pendant une future bascule.

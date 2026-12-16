@@ -1,5 +1,13 @@
 # Plan de travail
 
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+1. Poursuivre la qualification synthétique et la recette locale hors réseau. Conserver les échecs et les rejeux avec leur contexte.
+2. Comparer les cotes, surfaces, volumes et comptages à un relevé indépendant par planche et ouvrage. Documenter les sources absentes et les confusions.
+3. Avant ouverture éventuelle, contrôler le SHA et sa CI, vérifier les droits et sauvegarder le registre 71, les rôles et Storage avec restauration indépendante. Vérifier les versions des fonctions Edge partageant la passerelle, les contrats et la cohérence du repli.
+4. Sur autorisation distincte seulement, tester d’abord en environnement isolé puis sur la seule entreprise pilote. La réouverture distante et toute dépense exigent un accord. En cas d’incident, suspendre l’option distante, rétablir les artefacts Edge et Worker V1.3.8, vérifier les accès et le scanner, rapprocher les réservations. Ne pas restaurer des données en production de façon automatique.
+
 ## Séquence du 14 décembre 2026
 
 1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.

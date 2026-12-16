@@ -1,5 +1,12 @@
 # Devisia — handoff opérationnel
 
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+La branche codex/v139-metre-hybride part du SHA de production 1c6dabe331a5eb13d109e9dba5adbe7263d7a778, PR #45. Le 16 décembre, le Worker e16cf0e4-0033-4ab7-96ae-a84a675b340e servait ce SHA à 100 %, au registre 71 avec sept droits permanents. Les travaux ci-dessous antérieurs à cette livraison sont historiques. Le scanner #46 et le changement 72 sont hors périmètre.
+
+La V1.3.9 reste en préparation. Le correctif d’affinage 0aaba6e enregistre les réponses avant l’inférence. Le moteur 398f92b limite les tracés, conserve les résultats partiels et refuse une cote OCR isolée. L’atelier rapproche les sources et affiche les conflits sans validation automatique. Les analyses réseau restent fermées par défaut. Ne pas fusionner, déployer, changer les droits ou faire un essai facturé. Prochain contrôle requis avant toute ouverture, comparer la recette métier à des relevés indépendants puis revoir les limites, la confidentialité et les preuves du SHA final.
+
 <!-- cloture-16 -->
 ## 16 décembre 2026 · Contrôle final local des offres
 
