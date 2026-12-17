@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · B · Qualification 71 et toiture
 
+Le rejeu des réponses archivées a révélé que deux cotes bloquées pour revue étaient classées à tort en contradiction. Le test ajouté reproduit le défaut, puis 43 tests passent après séparation des états. La contradiction des deux pentes est conservée. Aucun fait validé automatiquement.
+
 Rejeu local des quatre PDF synthétiques. Deux liens proposés sur le niveau, aucun sur masse, coupe et toiture. Aucune quantité validée automatiquement. Scénarios de forte densité, inclinaison, ambiguïté et séparation bâtiment/niveau couverts. Les résultats Terra, Sol et Astra de la campagne clôturée restent historiques.
 
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique

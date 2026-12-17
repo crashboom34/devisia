@@ -22,6 +22,7 @@ export type HybridProposalStatus =
   | 'corroborated'
   | 'relocated'
   | 'contradictory'
+  | 'pending_review'
   | 'blocked_identity'
   | 'duplicate'
   | 'unmatched';
@@ -190,7 +191,7 @@ function needsLevel(fact: TakeoffFact, kind: string) {
 }
 
 function factIsContradictory(page: DossierPage, fact: TakeoffFact) {
-  return fact.status === 'blocked' || page.analysis.contradictions.some(item => item.factIds.includes(fact.id));
+  return page.analysis.contradictions.some(item => item.factIds.includes(fact.id));
 }
 
 export function reconcileHybridReview(page: DossierPage, review: HybridRecordedReview): HybridFactProposal[] {
@@ -214,6 +215,7 @@ export function reconcileHybridReview(page: DossierPage, review: HybridRecordedR
       if (!localFact) status = 'unmatched';
       else if (!identity.building || (needsLevel(localFact, identity.kind) && !identity.level)) status = 'blocked_identity';
       else if (factIsContradictory(page, localFact)) status = 'contradictory';
+      else if (localFact.status === 'blocked') status = 'pending_review';
       else if (usedFacts.has(localFact.id)) status = 'duplicate';
       else status = zone === 'consistent' ? 'corroborated' : 'relocated';
       if (localFact) usedFacts.add(localFact.id);

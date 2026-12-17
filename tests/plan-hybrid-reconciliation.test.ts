@@ -235,6 +235,19 @@ describe('rapprochement hybride local et multimodal enregistré', () => {
     expect(proposal.localFactType).not.toBe('dimension');
   });
 
+  it('distingue une cote en attente de revue d’une contradiction documentée', () => {
+    const floor = page('Villa A RDC.pdf', 'floor', [
+      fact('floor', 'edge', 'dimension', 5, { x: .20, y: .73, width: .08, height: .04 }, 'm', 'blocked'),
+    ], review([{ kind: 'dimension', text: '5 m', zone: [.17, .70, .31, .79] }]));
+
+    const result = reconcilePlanDossier([floor]);
+    expect(result.hybridProposals).toEqual([
+      expect.objectContaining({ localFactId: 'edge', status: 'pending_review', requiresHumanReview: true }),
+    ]);
+    expect(floor.analysis.measurements).toHaveLength(0);
+    expect(floor.analysis.facts[0].status).toBe('blocked');
+  });
+
   it('transmet le blocage déterministe des pentes contradictoires du même pan', () => {
     const roof = page('Villa A Toiture.pdf', 'roof', [
       fact('roof', 'slope-30', 'angle', 30, { x: .20, y: .73, width: .08, height: .04 }, '%', 'blocked'),
