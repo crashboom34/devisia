@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+Privilégier un contour cohérent avec la cote native et son unité. Refuser les valeurs ambiguës, les altitudes signées et les rapprochements hors périmètre. Aucun transfert automatique au devis.
+
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique
 
 Tester si une observation recoupée avec la géométrie locale aide le métreur. Conserver la distinction entre la réponse brute, une proposition et une quantité validée.

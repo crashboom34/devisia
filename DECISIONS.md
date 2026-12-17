@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+Les règles commerciales actuelles demeurent prioritaires. La sélection future par usage, offre et exception individuelle reste une étude. Dérogation et arrêt financier doivent être vérifiés avant tout accès au contenu. Astra est exclu du circuit actif. Aucun changement de modèle, d’abonnement ou de plafond.
+
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique
 
 Le comparateur Astra dispose de limites propres et ne produit aucun ordre de travail. Le barème Terra et Sol reste figé. Les rapprochements enregistrés sont des propositions sous contrôle humain, aucune quantité n’est promue. Business reste limité à Terra ou Sol et Pro à Sol pour le pilote.

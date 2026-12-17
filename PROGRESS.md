@@ -1,5 +1,9 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+Rejeu local des quatre PDF synthétiques. Deux liens proposés sur le niveau, aucun sur masse, coupe et toiture. Aucune quantité validée automatiquement. Scénarios de forte densité, inclinaison, ambiguïté et séparation bâtiment/niveau couverts. Les résultats Terra, Sol et Astra de la campagne clôturée restent historiques.
+
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique
 
 Quatre tests Node du comparatif verts après échec initial. Rapprochement hybride couvert par 8 nouveaux cas et 44 tests ciblés au total. Sur les quatre pages simples, Astra reconnaît les deux pentes incompatibles. Les six observations non tranchées restent hors du calcul de précision.

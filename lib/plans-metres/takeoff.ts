@@ -1,6 +1,7 @@
 import { releasePdfPage, renderWithProgress } from './pdf-render';
 import { calculateArea, calculateLength, clampPoint } from './geometry';
 import { createProgressiveContourSelector, isSimpleContour, pointInContour } from './takeoff-contour';
+import { associateDimensionToContour, type SpatialContour } from './spatial-association';
 import type { NormalizedPoint } from './types';
 
 export type TakeoffMethod = 'explicit_dimension' | 'vector_geometry' | 'derived' | 'manual_required';
@@ -448,6 +449,73 @@ function addRoomMeasurements(input: TakeoffInput, analysis: TakeoffAnalysis, roo
   });
 }
 
+function addSpatiallyLinkedDimensions(
+  input: TakeoffInput,
+  analysis: TakeoffAnalysis,
+  rooms: Array<{ roomRun: TakeoffTextRun; contour: TakeoffVectorPath; scale: ScaleReading }>,
+) {
+  const scope = {
+    documentId: input.documentId,
+    documentVersionId: input.versionId,
+    page: input.page,
+  };
+  const contours: SpatialContour[] = rooms.map(({ roomRun, contour, scale }) => ({
+    id: safeId('room-contour', input.versionId, input.page, roomRun.text, contour.bounds.x, contour.bounds.y),
+    vertices: contour.vertices,
+    metersPerPoint: scale.metersPerPoint,
+    scope,
+  }));
+  const roomByContour = new Map(contours.map((contour, index) => [contour.id, rooms[index]]));
+  const readings = Array.from(input.textRuns.entries()).flatMap(([runIndex, run]) => {
+    // OCR-only values remain rejected: without an explicit dimension line they
+    // are too easy to confuse with altitudes, areas, slopes or annotations.
+    if (run.confidence !== undefined) return [];
+    // A leading sign is an altimetric signal. Never bind it to a length edge,
+    // even if its absolute value happens to match the geometry.
+    const reading = run.text.match(/^\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)\s*$/iu);
+    return reading ? [{ runIndex, run, reading }] : [];
+  });
+  if (readings.length > 64) {
+    analysis.missingData.push({
+      code: 'spatial_dimension_budget',
+      message: 'Plus de 64 cotes isolées sont présentes sur la page. Le rapprochement spatial a été refusé.',
+      requiredFor: ['réduction de la zone ou validation humaine des lignes de cote'],
+    });
+    return;
+  }
+  for (const { runIndex, run, reading } of readings) {
+    const factor = reading[2].toLowerCase() === 'mm' ? .001 : reading[2].toLowerCase() === 'cm' ? .01 : 1;
+    const valueMeters = Number(reading[1].replace(',', '.')) * factor;
+    const association = associateDimensionToContour({
+      id: safeId('spatial-dimension', input.versionId, input.page, runIndex),
+      valueMeters,
+      bounds: run.bounds,
+      scope,
+    }, contours, input.pageSize);
+    if (association.status === 'ambiguous') {
+      analysis.missingData.push({
+        code: `ambiguous_dimension_link:${safeId(input.versionId, input.page, runIndex)}`,
+        message: `La cote « ${run.text.trim()} » peut viser plusieurs bords. Aucun ouvrage n’a été choisi.`,
+        requiredFor: ['validation humaine de la ligne de cote'],
+      });
+      continue;
+    }
+    if (association.status !== 'linked' || !association.contourId) continue;
+    const room = roomByContour.get(association.contourId);
+    if (!room) continue;
+    analysis.facts.push({
+      id: safeId('spatial-dimension', input.versionId, input.page, runIndex, valueMeters),
+      type: 'dimension', label: `Cote liée au contour · ${room.roomRun.text.trim()}`,
+      value: round(valueMeters, 6), unit: 'm', confidence: .9, status: 'blocked',
+      source: source(input, run.bounds, run.text, room.scale),
+      hypotheses: [
+        `Lien géométrique proposé vers le contour de « ${room.roomRun.text.trim()} » (bord ${association.edgeIndex! + 1}).`,
+        'Validation humaine requise avant toute utilisation dans un métré.',
+      ],
+    });
+  }
+}
+
 export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAnalysis> {
   const analysis: TakeoffAnalysis = { facts: [], measurements: [], missingData: [], contradictions: [] };
   explicitMetadata(input, analysis);
@@ -484,6 +552,7 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
     requiredFor: ['contrôle des contours écartés'],
   });
   const roomGroups = new Map<string, TakeoffTextRun[]>();
+  const linkedRoomContours: Array<{ roomRun: TakeoffTextRun; contour: TakeoffVectorPath; scale: ScaleReading }> = [];
   for (const run of roomRuns) {
     const key = normalizeLabel(run.text);
     roomGroups.set(key, [...(roomGroups.get(key) ?? []), run]);
@@ -526,8 +595,10 @@ export async function analyzePlanTakeoff(input: TakeoffInput): Promise<TakeoffAn
       continue;
     }
     if (!scaleResolution.scale) continue;
+    linkedRoomContours.push({ roomRun, contour, scale: scaleResolution.scale });
     addRoomMeasurements(input, analysis, roomRun, contour, scaleResolution.scale);
   }
+  addSpatiallyLinkedDimensions(input, analysis, linkedRoomContours);
   // A legible room label does not establish a boundary. Keep the source
   // navigable even when the geometry is insufficient for a takeoff.
   const measuredRooms = new Set(analysis.facts.filter(fact => fact.type === 'room')

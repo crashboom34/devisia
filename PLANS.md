@@ -1,5 +1,9 @@
 # Plan de travail
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+Poursuivre hors ligne la vérification des contours sur scans et la segmentation de niveaux présents sur une même planche. Ne jamais confondre correction vectorielle et redressement des pixels. Conserver un relevé de référence indépendant.
+
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique
 
 Prochaine étape éventuelle avec accord distinct, vérifier sur des plans denses et inclinés un protocole ciblé avec zones locales, une donnée par observation et confrontation à un relevé indépendant. Vérifier également l’accès propriétaire, le refus interentreprises et la révocation en isolat autorisé avant toute ouverture.

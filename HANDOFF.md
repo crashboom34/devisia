@@ -1,5 +1,9 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+PR #47 uniquement, à la suite de b41dfee. Les liens cote / bord restent soumis à revue humaine. Le moteur local ne consomme aucun corrigé. Voir docs/v139-routage-documentaire-propose.md pour le projet de routage, sans activation. Aucun hébergement B.
+
 ## 17 décembre 2026 · B · Clôture de la campagne synthétique
 
 Quatre appels Astra synthétiques terminés. Campagnes closes. Aucune nouvelle inférence, transmission de dossier réel, publication ou activation. Les mesures sur 18 faits donnent Terra 8, Sol 12 et Astra 14. Seuls 3 faits Astra sont localisés. Coût calculé cumulé 0,136217 USD, provisions de comptage 0,550000 USD, solde prudent 0,313783 USD. Aucun changement de routage.
