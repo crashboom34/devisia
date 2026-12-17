@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { renderWithProgress } from '@/lib/plans-metres/pdf-render';
+import { releasePdfPage, renderWithProgress } from '@/lib/plans-metres/pdf-render';
 
 afterEach(() => vi.useRealTimers());
 
@@ -36,4 +36,12 @@ it.each([false,true])('arrête le blocage ou la progression sans fin, progressio
   await result;
   expect(task.cancel).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('libère la page et les caches communs après chaque traitement', async () => {
+  const page = { cleanup: vi.fn() };
+
+  releasePdfPage(page);
+
+  expect(page.cleanup).toHaveBeenCalledWith(true);
 });

@@ -191,6 +191,8 @@ async function readSelected(
           }
           done += 1;
           onProgress({ done, total, name: document.name });
+          // Give PDF.js and the OCR worker a collection point before the next page.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
       } finally {
         await pdf.close();

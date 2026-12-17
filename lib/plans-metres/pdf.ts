@@ -1,4 +1,4 @@
-import { renderWithProgress } from './pdf-render';
+import { releasePdfPage, renderWithProgress } from './pdf-render';
 
 export interface PdfPagePreview {
   pageCount: number;
@@ -58,6 +58,7 @@ export async function openPdfPreview(bytes: ArrayBuffer): Promise<PdfPagePreview
         throw new Error('Page PDF invalide.');
       }
       const page = await document.getPage(pageNumber);
+      try {
       const sourceViewport = page.getViewport({ scale: 1 });
       const boundedScale = Math.min(
         1.6,
@@ -76,6 +77,9 @@ export async function openPdfPreview(bytes: ArrayBuffer): Promise<PdfPagePreview
         .filter(Boolean)
         .slice(0, 32)
         .map((excerpt) => excerpt.slice(0, 160));
+      } finally {
+        releasePdfPage(page);
+      }
     },
     async destroy() {
       await loadingTask.destroy();

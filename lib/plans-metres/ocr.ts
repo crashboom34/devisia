@@ -185,7 +185,12 @@ export async function recognizePlanCanvas(
           if (event.status === 'recognizing text' && Number.isFinite(event.progress)) onProgress?.(event.progress);
         },
       });
-  return runWithOcrDeadline(workerPromise, async (worker) => {
+  const release = (temporary: HTMLCanvasElement) => {
+    temporary.width = 0;
+    temporary.height = 0;
+  };
+  try {
+    return await runWithOcrDeadline(workerPromise, async (worker) => {
     await worker.setParameters({
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
         preserve_interword_spaces: '1',
@@ -196,8 +201,13 @@ export async function recognizePlanCanvas(
     // rotated view first, then fall back to the original if landmarks are missing.
     const landscapeFirst = contourCount >= 240 && canvas.height > canvas.width * 1.1;
     const initial = landscapeFirst ? rotatedCanvas(canvas, -90) : canvas;
-    const result = await worker.recognize(initial, {}, { blocks: true, text: true });
-    let textRuns = textRunsFromRecognition(result.data as RecognitionData, initial, landscapeFirst ? -90 : 0);
+    let textRuns: OcrTextRun[];
+    try {
+      const result = await worker.recognize(initial, {}, { blocks: true, text: true });
+      textRuns = textRunsFromRecognition(result.data as RecognitionData, initial, landscapeFirst ? -90 : 0);
+    } finally {
+      if (initial !== canvas) release(initial);
+    }
     const initialSignals = planTextSignals(textRuns);
     const portraitWithoutPlanAnchors = canvas.height > canvas.width * 1.1
       && !initialSignals.hasScale && !initialSignals.hasRoom && initialSignals.vocabularyCount < 2;
@@ -205,15 +215,19 @@ export async function recognizePlanCanvas(
       const remaining: OcrRotation[] = landscapeFirst ? [0, 90] : [-90, 90];
       for (const rotation of remaining) {
         const rotated = rotation === 0 ? canvas : rotatedCanvas(canvas, rotation);
-        const rotatedResult = await withSoftDeadline(
-          worker.recognize(rotated, {}, { blocks: true, text: true }),
-          Math.max(1, Math.min(ROTATED_OCR_TIMEOUT_MS, OCR_TIMEOUT_MS - (performance.now() - started) - 500)),
-        );
-        if (!rotatedResult) break;
-        textRuns = deduplicateOcrRuns([
-          ...textRuns,
-          ...textRunsFromRecognition(rotatedResult.data as RecognitionData, rotated, rotation),
-        ]);
+        try {
+          const rotatedResult = await withSoftDeadline(
+            worker.recognize(rotated, {}, { blocks: true, text: true }),
+            Math.max(1, Math.min(ROTATED_OCR_TIMEOUT_MS, OCR_TIMEOUT_MS - (performance.now() - started) - 500)),
+          );
+          if (!rotatedResult) break;
+          textRuns = deduplicateOcrRuns([
+            ...textRuns,
+            ...textRunsFromRecognition(rotatedResult.data as RecognitionData, rotated, rotation),
+          ]);
+        } finally {
+          if (rotated !== canvas) release(rotated);
+        }
         const signals = planTextSignals(textRuns);
         if (signals.hasScale || signals.hasRoom) break;
       }
@@ -226,5 +240,8 @@ export async function recognizePlanCanvas(
         ? textRuns.reduce((sum, run) => sum + run.confidence, 0) / textRuns.length
         : 0,
     };
-  });
+    });
+  } finally {
+    release(canvas);
+  }
 }

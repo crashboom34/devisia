@@ -71,6 +71,7 @@ import {
   type TakeoffMeasurement,
   type TakeoffPageSize,
 } from '@/lib/plans-metres/takeoff';
+import { RectangleReview } from './RectangleReview';
 import { readPlanZone } from '@/lib/plans-metres/ocr-zone';
 import { mergeOcrTextRuns, recognizePlanCanvas } from '@/lib/plans-metres/ocr';
 import { recordedVisionBySha256 } from '@/lib/plans-metres/recorded-vision';
@@ -1916,6 +1917,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   {allowZone && <Button type="button" size="sm" disabled={selectedZone.length !== 2 || zoneBusy || takeoffAnalyzing}
                     onClick={() => void readSelectedZone()}>{zoneBusy ? 'Lecture locale…' : 'Lire la zone en local'}</Button>}
                   <Button type="button" variant="ghost" size="sm" disabled={!selectedZone.length} onClick={() => setSelectedZone([])}>Effacer la zone</Button>
+                  {selectedZone.length === 2 && !loadingPage && <RectangleReview
+                    key={pageKey + JSON.stringify(selectedZone)} page={page} calibration={calibration} points={selectedZone}
+                    onPrepare={(outline) => {
+                      setDraftPoints(outline);
+                      setTool('area');
+                      setSelectedZone([]);
+                      setNotice('Contrôlez le tracé, le libellé et le lot avant d’ajouter le métré.');
+                    }} />}
                   {activeZone && <div className="w-full min-w-0">
                     <p role="status">{activeZone.message}</p>
                     <div className="mt-2 flex max-h-44 flex-wrap gap-2 overflow-auto">

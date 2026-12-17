@@ -1,4 +1,4 @@
-import { renderWithProgress } from './pdf-render';
+import { releasePdfPage, renderWithProgress } from './pdf-render';
 import { calculateArea, calculateLength, clampPoint } from './geometry';
 import { createProgressiveContourSelector, isSimpleContour, pointInContour } from './takeoff-contour';
 import type { NormalizedPoint } from './types';
@@ -606,6 +606,7 @@ export async function openPdfTakeoff(bytes: Uint8Array, signal?: AbortSignal) {
       signal?.throwIfAborted();
       assertPage(identity.page);
       const page = await document.getPage(identity.page);
+      try {
       const viewport = page.getViewport({ scale: 1 });
       const text = await page.getTextContent({ disableNormalization: false });
       if (text.items.length > 8000) throw new Error('Cette page contient trop d’objets texte pour le relevé automatique.');
@@ -669,11 +670,15 @@ export async function openPdfTakeoff(bytes: Uint8Array, signal?: AbortSignal) {
         filteredPaths: contours.filteredPaths,
         duplicatePaths: contours.duplicatePaths,
       };
+      } finally {
+        releasePdfPage(page);
+      }
     };
     const renderPage = async (pageNumber: number, canvas: HTMLCanvasElement): Promise<TakeoffPageSize> => {
       signal?.throwIfAborted();
       assertPage(pageNumber);
       const page = await bounded(document.getPage(pageNumber));
+      try {
       const initial = page.getViewport({ scale: 1 });
       const scale = Math.min(1.6, Math.sqrt(5_500_000 / (initial.width * initial.height)));
       const viewport = page.getViewport({ scale });
@@ -684,6 +689,9 @@ export async function openPdfTakeoff(bytes: Uint8Array, signal?: AbortSignal) {
       const renderTask = page.render({ canvas, canvasContext: context, viewport });
       await renderWithProgress(renderTask);
       return { width: canvas.width, height: canvas.height, unit: 'px' };
+      } finally {
+        releasePdfPage(page);
+      }
     };
     return {
       pageCount: document.numPages,

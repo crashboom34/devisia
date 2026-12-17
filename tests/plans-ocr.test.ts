@@ -53,10 +53,12 @@ describe('plan OCR preparation', () => {
     const { mergeOcrTextRuns, recognizePlanCanvas } = await import('../lib/plans-metres/ocr');
 
     const result = await recognizePlanCanvas(source);
-    const prepared = canvases[0];
-
-    expect(prepared.width).toBeGreaterThan(source.width);
-    expect(prepared.height).toBeGreaterThan(source.height);
+    expect(drawImage).toHaveBeenCalledWith(
+      source, 0, 0,
+      expect.any(Number), expect.any(Number),
+    );
+    expect(drawImage.mock.calls[0][3]).toBeGreaterThan(source.width);
+    expect(drawImage.mock.calls[0][4]).toBeGreaterThan(source.height);
     expect(setParameters).toHaveBeenCalledWith(expect.objectContaining({
       tessedit_pageseg_mode: 'sparse-text',
       user_defined_dpi: '300',
@@ -69,6 +71,8 @@ describe('plan OCR preparation', () => {
       bounds: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }),
     })]));
     expect(terminate).toHaveBeenCalledOnce();
+    expect(canvases).not.toHaveLength(0);
+    expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
 
     const vectorPaths = [{
       bounds: { x: .1, y: .1, width: .4, height: .4 }, closed: true,

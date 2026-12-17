@@ -1,3 +1,7 @@
+export function releasePdfPage(page: { cleanup: (resetStats?: boolean) => unknown }) {
+  page.cleanup(true);
+}
+
 // PDF.js yields between batches. A busy drawing may need more than one batch,
 // but a stalled page or an unending stream must always release the canvas.
 export async function renderWithProgress(task: {

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { classifySheet, sheetKinds, workSchedule, type SheetIdentity } from '@/lib/plans-metres/sheet-review';
+import { compareQuantityReference, quantityReviewRows } from '@/lib/plans-metres/quantity-review';
 import type { DossierPage, DossierReconciliation } from '@/lib/plans-metres/dossier';
 
 interface Props {
@@ -18,7 +19,10 @@ const titles = {building: 'Bâtiment', level: 'Niveau', lot: 'Lot'};
 export function SheetReview({ pages, review, onIdentity, onOpen }: Props) {
   const [filters, setFilters] = useState({building: '', level: '', lot: ''});
   const [limit, setLimit] = useState(30);
+  const [references, setReferences] = useState<Record<string, { quantity: string; source: string }>>({});
   const rows = workSchedule(pages, review).map(row => ({...row, lot: row.measurement.lot}));
+  const quantityRows = quantityReviewRows(pages, review);
+  const visibleQuantityRows = quantityRows.filter(row => keys.every(key => !filters[key] || filters[key] === row[key]));
   const visible = rows.filter(row => keys.every(k => !filters[k] || filters[k] === row[k]));
   const specs = pages.flatMap(page => (page.specifications ?? []).map(spec => ({ ...spec, page, ...classifySheet(page) })))
     .filter(row => keys.every(k => !filters[k] || filters[k] === row[k]));
@@ -86,6 +90,42 @@ export function SheetReview({ pages, review, onIdentity, onOpen }: Props) {
         <span className="text-cyan-200 underline">Voir la source</span>
       </button>)}
     {visible.length > limit && <button type="button" className="p-2 text-sm underline" onClick={() => setLimit(limit + 30)}>Afficher la suite</button>}
+    <details>
+      <summary className="cursor-pointer text-sm font-medium text-white">Comparer à un relevé indépendant</summary>
+      <p className="my-2 text-xs text-slate-400">Chaque ligne reste à vérifier. Le relevé sert uniquement à calculer un écart local : il ne valide ni le métré, ni le devis.</p>
+      <div className="max-h-[32rem] space-y-2 overflow-auto">
+        {visibleQuantityRows.map(row => {
+          const sourcePage = pages.find(page => page.key === row.pageKey);
+          const reference = references[row.key] ?? { quantity: '', source: '' };
+          const referenceQuantity = Number(reference.quantity.replace(',', '.'));
+          const comparison = row.quantity !== undefined && row.unit && Number.isFinite(referenceQuantity)
+            ? compareQuantityReference(row.quantity, row.unit, { quantity: referenceQuantity, unit: row.unit, source: reference.source }) : undefined;
+          return <article key={row.key} className="grid min-w-0 gap-2 rounded-md border border-slate-700 p-3 text-xs sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="min-w-0 space-y-1">
+              <p className="break-words font-medium text-slate-100">{row.lot} · {row.label}</p>
+              <p className="break-words text-slate-400">{[row.building || 'Bâtiment à identifier', row.level, row.documentName].filter(Boolean).join(' · ')} · v{row.documentVersion} · p. {row.page}</p>
+              <p className="text-slate-300">Origine · {row.evidence} · {row.validation}</p>
+              {row.missingReason && <p className="text-amber-200">{row.missingReason}</p>}
+              {sourcePage && row.source && <button type="button" className="text-cyan-200 underline" onClick={() => onOpen(sourcePage, undefined, row.source?.measurementId)}>Voir la source</button>}
+            </div>
+            {row.quantity !== undefined && row.unit && <div className="min-w-44 space-y-1">
+              <p className="font-medium tabular-nums text-cyan-100">Moteur · {format.format(row.quantity)} {row.unit}</p>
+              <label className="block text-slate-300">Relevé indépendant ({row.unit})
+                <input aria-label={`Relevé indépendant pour ${row.label} · ${row.documentName} v${row.documentVersion}`}
+                  value={reference.quantity} onChange={event => setReferences(current => ({ ...current, [row.key]: { ...reference, quantity: event.target.value } }))}
+                  inputMode="decimal" className="mt-1 block min-h-10 w-full rounded border border-slate-600 bg-slate-950 px-2 text-sm text-white" />
+              </label>
+              <label className="block text-slate-300">Source et date du relevé
+                <input aria-label={`Source du relevé pour ${row.label} · ${row.documentName} v${row.documentVersion}`}
+                  value={reference.source} onChange={event => setReferences(current => ({ ...current, [row.key]: { ...reference, source: event.target.value } }))}
+                  maxLength={160} className="mt-1 block min-h-10 w-full rounded border border-slate-600 bg-slate-950 px-2 text-sm text-white" />
+              </label>
+              {comparison && <p className="tabular-nums text-slate-200">Écart · {format.format(comparison.delta)} {row.unit} · {format.format(comparison.deltaPercent)} %</p>}
+            </div>}
+          </article>;
+        })}
+      </div>
+    </details>
     {specs.length > 0 && <details>
       <summary className="cursor-pointer">Prestations à rapprocher du descriptif</summary>
       {specs.slice(0, 60).map(({page, lot, text, bounds}, index) =>
