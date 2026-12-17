@@ -78,16 +78,25 @@ export function score(sheet, observations) {
 }
 
 export function compare(rows) {
+  return compareWithLimits(rows, rates);
+}
+
+// Evaluation only. Never add Astra to the historical manifest or dispatch list.
+export function compareAstra(rows) {
+  return compareWithLimits(rows, new Map([['gpt-6.3-astra', 160_000]]));
+}
+
+function compareWithLimits(rows, limits) {
   const seen=new Set();
-  assert(Array.isArray(rows) && rows.length<=2*corpus.length);
+  assert(Array.isArray(rows) && rows.length<=limits.size*corpus.length);
   return rows.map(row=>{
     const sheet=corpus.find(s=>s.id===row.sheet);
-    assert(sheet && sheet.sha256===row.sha256 && rates.has(row.model));
+    assert(sheet && sheet.sha256===row.sha256 && limits.has(row.model));
     const key=row.sheet+'/'+row.model;
     assert(!seen.has(key),'Doublon, rapprochement nécessaire');seen.add(key);
     for(const n of [row.input,row.output,row.reasoning,row.costMicros,row.durationMs]) assert(Number.isSafeInteger(n)&&n>=0);
     assert(row.input<=10000&&row.output<=1500&&row.reasoning<=row.output&&row.durationMs>0);
-    assert(row.costMicros<=rates.get(row.model));
+    assert(row.costMicros<=limits.get(row.model));
     assert(['completed','incomplete','refused','error'].includes(row.status));
     if(row.status==='completed') assert(row.costMicros>0&&row.input>0&&row.output>0);
     return {key,status:row.status,documentCorrect:row.status==='completed'?sheet.type===row.documentType:null,

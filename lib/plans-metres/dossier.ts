@@ -4,6 +4,12 @@ import {
 } from './takeoff';
 
 import { classifySheet, extractSpecifications, spatialKey, type SheetIdentity } from './sheet-review';
+import {
+  reconcileHybridReview,
+  recordedHybridReview,
+  type HybridFactProposal,
+  type HybridRecordedReview,
+} from './hybrid-review';
 
 export interface DossierDocument {
   id: string;
@@ -26,6 +32,7 @@ export interface DossierPage {
   fingerprint?: string;
   identity?: SheetIdentity;
   specifications?: ReturnType<typeof extractSpecifications>;
+  hybridReview?: HybridRecordedReview;
 }
 
 export interface DossierIssue {
@@ -51,6 +58,7 @@ export interface DossierReconciliation {
   blockedPages: Set<string>;
   blockedMeasurementIds: Set<string>;
   heightSuggestions: DossierHeightSuggestion[];
+  hybridProposals: HybridFactProposal[];
 }
 
 export const MAX_DOSSIER_PAGES = 80;
@@ -183,7 +191,7 @@ async function readSelected(
               if (cache.size >= MAX_DOSSIER_PAGES) cache.delete(cache.keys().next().value!);
               cache.set(key, result);
             }
-            pages.push({ ...result, document });
+            pages.push({ ...result, document, hybridReview: result.hybridReview ?? recordedHybridReview(hash) });
           } catch (error) {
             signal.throwIfAborted();
             options.onFailure?.(document.versionId);
@@ -240,6 +248,7 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
   const blockedPages = new Set<string>();
   const blockedMeasurementIds = new Set<string>();
   const heightSuggestions: DossierHeightSuggestion[] = [];
+  const hybridProposals: HybridFactProposal[] = [];
   const repeatedWorks = new Map<string, Array<{page: DossierPage; measurement: TakeoffMeasurement}>>();
   const sheets = new Map<string, DossierPage[]>();
   const dimensions = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact }>>();
@@ -278,6 +287,7 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
     issue.pages.forEach(({ key }) => blockedPages.add(key));
   };
   for (const page of pages) {
+    if (page.hybridReview) hybridProposals.push(...reconcileHybridReview(page, page.hybridReview));
     for (const contradiction of page.analysis.contradictions) {
       const facts = contradiction.factIds.map((id) => page.analysis.facts.find((fact) => fact.id === id))
         .filter((fact): fact is TakeoffFact => fact !== undefined);
@@ -385,5 +395,5 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
       affectedMeasurementIds: [area.measurement.id],
     });
   }
-  return { issues, blockedPages, blockedMeasurementIds, heightSuggestions };
+  return { issues, blockedPages, blockedMeasurementIds, heightSuggestions, hybridProposals };
 }

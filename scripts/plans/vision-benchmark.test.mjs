@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { corpus, score, estimate, fixture, compare } from './vision-benchmark.mjs';
+import { corpus, score, estimate, fixture, compare, compareAstra } from './vision-benchmark.mjs';
 
 test('strict budget, bounded jobs, identical documents and no automatic retry', () => {
   assert.equal(estimate(4), 240000);
@@ -47,4 +47,18 @@ test('never treats a truncated or unpriced response as success or approves repea
     {reasoning:701},{model:'unapproved'},{sha256:'other-file'},{durationMs:0}]) {
     assert.throws(() => compare([{...row,...patch}]));
   }
+});
+
+test('isolated offline Astra scores cannot extend or mix with the closed comparison', () => {
+  const rows = corpus.map(({ id, sha256 }) => ({sheet:id, model:'gpt-6.3-astra', sha256,
+    input:10000, output:1500, reasoning:110, costMicros:160000, durationMs:2670,
+    status:'completed', observations:[], documentType:'unknown'}));
+  assert.equal(compareAstra(rows).length,4);
+  assert.throws(() => compare(rows));
+  assert.throws(() => compareAstra([...rows, rows[0]]));
+  assert.throws(() => compareAstra([rows[1], rows[1]]));
+  for (const patch of [{costMicros:160001},{input:10001},{output:1501},{model:'gpt-6.2-sol'}]) {
+    assert.throws(() => compareAstra([{...rows[0],...patch}]));
+  }
+  assert.equal(estimate(4),240000);
 });

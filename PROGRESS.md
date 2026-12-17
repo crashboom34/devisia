@@ -1,5 +1,9 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Quatre tests Node du comparatif verts après échec initial. Rapprochement hybride couvert par 8 nouveaux cas et 44 tests ciblés au total. Sur les quatre pages simples, Astra reconnaît les deux pentes incompatibles. Les six observations non tranchées restent hors du calcul de précision.
+
 ## 17 décembre 2026 · Lot B · Qualification réelle
 
 Rejeu des quatre PDF synthétiques inchangés. Une alerte sur les pentes de 30 % et 40 % du même pan bloque la toiture. Six quantités restent proposées sur le niveau, dont les sols de 20 et 12 m². Le dossier rapproche la hauteur de 2,50 m de la coupe et propose 50 m³ pour le salon. Quatre premiers tests rouges puis 31 tests ciblés réussis. La campagne locale sur la révision visuelle de d77e152 a consommé les huit inférences autorisées. Sept réponses exploitables, une réponse Terra non conforme sur la masse, sans réessai. Coût calculé à partir des usages retournés de 40 849 microdollars hors éventuel comptage. Ne relancer aucun couple. Le code de la requête est inchangé.

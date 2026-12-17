@@ -1,5 +1,9 @@
 # Plan de travail
 
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Prochaine étape éventuelle avec accord distinct, vérifier sur des plans denses et inclinés un protocole ciblé avec zones locales, une donnée par observation et confrontation à un relevé indépendant. Vérifier également l’accès propriétaire, le refus interentreprises et la révocation en isolat autorisé avant toute ouverture.
+
 ## 17 décembre 2026 · Lot B · Qualification réelle
 
 Contrôler le SHA final de chaque PR. Seul A peut être publié sur l’isolat. Retour vers le Worker QA 3298974e et refine-project v7 si nécessaire. Vérifier la connexion, les parcours métier, l’intégrité des données historiques, les quotas et le téléphone physique avant toute décision distincte de publication.

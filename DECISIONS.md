@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Le comparateur Astra dispose de limites propres et ne produit aucun ordre de travail. Le barème Terra et Sol reste figé. Les rapprochements enregistrés sont des propositions sous contrôle humain, aucune quantité n’est promue. Business reste limité à Terra ou Sol et Pro à Sol pour le pilote.
+
 ## 17 décembre 2026 · Lot B · Qualification réelle
 
 Une indication de même pan renvoie à la pente précédente dans l’ordre du texte, avec traçabilité des deux sources. Les pans distincts ne sont pas confondus. En cas de conflit, bloquer la page avant tout calcul. Une hauteur provenant d’une autre page exige un bâtiment et un niveau identifiés. Ne jamais valider de quantité sur la seule interprétation du modèle.

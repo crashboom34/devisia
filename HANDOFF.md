@@ -1,5 +1,9 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Quatre appels Astra synthétiques terminés. Campagnes closes. Aucune nouvelle inférence, transmission de dossier réel, publication ou activation. Les mesures sur 18 faits donnent Terra 8, Sol 12 et Astra 14. Seuls 3 faits Astra sont localisés. Coût calculé cumulé 0,136217 USD, provisions de comptage 0,550000 USD, solde prudent 0,313783 USD. Aucun changement de routage.
+
 ## 17 décembre 2026 · Lot B · Qualification réelle
 
 Les PR #48 et #47 restent indépendantes, issues de 1c6dabe. L’isolat possède 72 entrées, dont le même script preserve_duplicate_quote_documents sous un autre horodatage et la migration scanner. Ne pas supprimer cette migration. Aucun déploiement en production ni évolution de la branche scanner. Conserver les preuves d’artefacts, les reçus de publication et les résultats CI dans les fiches des PR et le dossier privé de qualification du 17 décembre.
