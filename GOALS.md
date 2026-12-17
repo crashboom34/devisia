@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
+Réduire les pointes résiduelles sur les documents de connexion et de santé, sans assouplir la porte de qualification.
+
 Réduire le CPU à la connexion, libérer le canevas de zone et faciliter la relecture mobile des seules versions déjà autorisées. Le quatrième import reste un critère ouvert.
 
 ## 17 décembre 2026 · Lot A · Qualification réelle

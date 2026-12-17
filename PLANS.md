@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
+Vérifier sur le Worker privé l’identité du HTML précompilé, les redirections, les refus et les cinq liens, puis mesurer les cinq mêmes sessions. Conserver e6f154f en référence de repli privé.
+
 Comparer des connexions et lectures identiques sur les deux Worker privés. Contrôler les liens, l’isolation, la compatibilité au registre 71 et le téléphone physique. Avant tout nouvel essai distinctement autorisé, vérifier les objets, versions, réservations, places occupées par entreprise et file. Ne présenter que la toiture absente.
 
 ## 17 décembre 2026 · Lot A · Qualification réelle

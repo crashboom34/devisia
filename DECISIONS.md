@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
+Réserver la lecture directe des deux documents au HTML statique complet vérifié par le manifeste. La porte privée reste en amont et le cache privé est désactivé. Les requêtes de navigation serveur et les mutations ne changent pas.
+
 Un état de file vide ne prouve pas qu’une place de quarantaine est disponible. La limite SQL reste inchangée. Le lien plan ne sélectionne que dans la liste autorisée déjà reçue. Le canevas de travail est libéré après copie et le canevas de lecture reste intact. Aucun cache de session public.
 
 ## 17 décembre 2026 · Lot A · Qualification réelle

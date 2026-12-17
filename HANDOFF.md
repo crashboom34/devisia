@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
+Suite du 17 décembre. Le Worker privé e6f154f a été contrôlé sur les trois imports, les liens mobiles et l’OCR local. Prochaine vérification sur ce candidat, mesurer les documents statiques de connexion et santé après CI. La toiture reste interdite de reprise sans nouvel accord.
+
 Le pilote privé a soumis quatre PDF synthétiques en une sélection sur f1e98de. Trois versions 1 ont été admises et validées par ClamAV. Une ancienne quarantaine non active occupait une place sur quatre. PostgreSQL a refusé la toiture avant création. Relais privé restauré en v13 avec les trois sources identiques à la v11 et garde 401 vérifiée. Aucune reprise implicite. Conserver la toiture en attente, sans modifier l’ancienne quarantaine. Le Worker public reste sur 1c6dabe.
 
 ## 17 décembre 2026 · Lot A · Qualification réelle

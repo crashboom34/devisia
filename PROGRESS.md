@@ -2,6 +2,8 @@
 
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
+Sur cinq sessions privées comparables, 70 puis 40 invocations, CPU cumulé 245 puis 156 ms. Quatre requêtes au-dessus de 10 ms sur chaque essai. Après suppression du préchargement, les quatre pointes restantes concernent la connexion et la santé. Tests Cloudflare ciblés, premier échec puis 42 succès.
+
 Ancien relevé hébergé, 11 dépassements associés aux préchargements de navigation sur 15 relevés. Désactivation limitée aux quatre liens de connexion. Test initial en échec, puis 27 tests ciblés verts. Import privé partiel, trois reçus valides et un refus PLAN_STORAGE_QUARANTINE_LIMIT. Aucune réémission.
 
 ## 17 décembre 2026 · Lot A · Qualification réelle
