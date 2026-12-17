@@ -204,6 +204,21 @@ function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
       });
       continue;
     }
+    // A terminal NGF qualifies a level. Ambiguous groups must not fall through
+    // to the rectangle or length parser, even when they contain metres.
+    if (/\bNGF\s*$/iu.test(run.text)) {
+      const level = run.text.match(/^\s*(?:([^:;|]{2,60})\s*:\s*)?([+-]?\d{1,5}(?:[.,]\d{1,6})?)\s*(?:m\s*)?NGF\s*$/iu);
+      if (level && !/^\d+$/u.test(level[1]?.trim() ?? '')) {
+        const value = Number(level[2].replace(',', '.'));
+        analysis.facts.push({
+          id: safeId('altitude', input.versionId, input.page, 'ngf', value, run.bounds.x, run.bounds.y),
+          type: 'altitude', label: level[1]?.trim() || 'Altitude NGF', value, unit: 'm',
+          confidence: run.confidence ?? 1, status: 'proposed', source: source(input, run.bounds, run.text),
+          hypotheses: ['Cote altimétrique NGF à vérifier. Aucune longueur déduite.'],
+        });
+      }
+      continue;
+    }
     const pair = run.text.match(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*m\b/iu);
     if (pair) for (const [axis, raw] of [['largeur', pair[1]], ['profondeur', pair[2]]] as const) {
       analysis.facts.push({

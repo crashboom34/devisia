@@ -78,24 +78,75 @@ function numbers(value: string) {
     .filter(Number.isFinite);
 }
 
+type NumericReading = { value: number; unit: 'm' | 'm²' | 'm³' | '%' | '°' };
+
+function numericReadings(value: string): NumericReading[] {
+  const readings: NumericReading[] = [];
+  const pattern = /([+-]?\d+(?:[.,]\d+)?)\s*(mm|cm|m|%|°|deg(?:re)?s?)([²³23])?(?![a-z0-9])/giu;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(normalize(value))) !== null) {
+    const rawValue = Number(match[1].replace(',', '.'));
+    const rawUnit = match[2].toLowerCase();
+    if (!Number.isFinite(rawValue)) continue;
+    if (rawUnit === '%') {
+      readings.push({ value: rawValue, unit: '%' });
+      continue;
+    }
+    if (rawUnit === '°' || rawUnit.startsWith('deg')) {
+      readings.push({ value: rawValue, unit: '°' });
+      continue;
+    }
+    const factor = rawUnit === 'mm' ? .001 : rawUnit === 'cm' ? .01 : 1;
+    const exponent = match[3] === '²' || match[3] === '2' ? 2 : match[3] === '³' || match[3] === '3' ? 3 : 1;
+    readings.push({
+      value: rawValue * factor ** exponent,
+      unit: exponent === 2 ? 'm²' : exponent === 3 ? 'm³' : 'm',
+    });
+  }
+  return readings;
+}
+
+function altitudeValues(value: string) {
+  const text = normalize(value);
+  const marker = '(?:ngf|altitude|altimetrie|tn|tf)';
+  const number = '([+-]?\\d+(?:[.,]\\d+)?)';
+  const unit = '(?:\\s*(mm|cm|m)(?![a-z]))?';
+  const pattern = new RegExp(`(?:${marker})\\s*:?\\s*${number}${unit}|${number}${unit}\\s*(?:${marker})`, 'gu');
+  const values: number[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const rawValue = Number((match[1] ?? match[3]).replace(',', '.'));
+    const rawUnit = match[2] ?? match[4];
+    if (!Number.isFinite(rawValue)) continue;
+    values.push(rawValue * (rawUnit === 'mm' ? .001 : rawUnit === 'cm' ? .01 : 1));
+  }
+  return values;
+}
+
+function matchingReading(text: string, value: number, unit: string) {
+  const normalizedUnit = unit === 'm2' ? 'm²' : unit === 'm3' ? 'm³' : unit;
+  return numericReadings(text).some(reading => reading.unit === normalizedUnit && Math.abs(reading.value - value) <= 1e-6);
+}
+
+function matchingScale(text: string, value: string) {
+  const expected = normalize(value).match(/^1\s*[:/]\s*(\d{1,5})$/u)?.[1];
+  if (!expected) return false;
+  return Array.from(normalize(text).matchAll(/\b1\s*[:/]\s*(\d{1,5})(?![\d.,])/gu))
+    .some(match => match[1] === expected);
+}
+
 function hasValue(segment: string, fact: TakeoffFact) {
   const text = normalize(segment);
   const value = normalize(fact.value);
   if (typeof fact.value === 'number') {
     const expectedValue = fact.value;
-    if (!numbers(text).some(candidate => Math.abs(candidate - expectedValue) <= 1e-6)) return false;
-    if (fact.type === 'altitude') return /\b(?:ngf|altitude|altimetrie|tn|tf)\b/u.test(text);
-    if (fact.type === 'angle') return fact.unit === '%' ? text.includes('%') : /(?:°|deg)/u.test(text);
-    if (fact.unit === 'm²') return /m\s*(?:2|²)/u.test(text);
-    if (fact.unit === 'm³') return /m\s*(?:3|³)/u.test(text);
-    if (fact.unit === 'm') return /\bm\b/u.test(text);
-    return true;
+    const altitudes = altitudeValues(text);
+    if (fact.type === 'altitude') return altitudes.some(candidate => Math.abs(candidate - expectedValue) <= 1e-6);
+    if (altitudes.length) return false;
+    if (fact.unit) return matchingReading(text, expectedValue, fact.unit);
+    return numbers(text).some(candidate => Math.abs(candidate - expectedValue) <= 1e-6);
   }
-  if (fact.type === 'scale') {
-    const compact = text.replace(/[^0-9:/]/g, '');
-    const expected = value.replace(/\//g, ':').replace(/[^0-9:]/g, '');
-    return compact.replace('/', ':').includes(expected);
-  }
+  if (fact.type === 'scale') return matchingScale(text, value);
   const expected = wordTokens(value);
   const actual = new Set(wordTokens(text));
   return expected.length > 0 && expected.every(token => actual.has(token));

@@ -147,6 +147,78 @@ describe('rapprochement hybride local et multimodal enregistré', () => {
     expect(proposals.map(item => item.localFactId)).toEqual(['dimension-4m', 'dimension-5m', 'dimension-3m']);
   });
 
+  it('compare une échelle entière sans confondre 1:50 et 1:500', () => {
+    const wrongScale = page('Villa A RDC.pdf', 'scale-500', [
+      fact('scale-500', 'scale-50', 'scale', '1:50', { x: .8, y: .04, width: .1, height: .04 }),
+    ], review([{ kind: 'scale', text: 'ECHELLE 1:500', zone: [.75, .02, .95, .1], evidence: 'written' }]));
+    const exactScale = page('Villa A RDC.pdf', 'scale-50', [
+      fact('scale-50', 'scale-50', 'scale', '1:50', { x: .8, y: .04, width: .1, height: .04 }),
+    ], review([{ kind: 'scale', text: 'ECHELLE 1 / 50', zone: [.75, .02, .95, .1], evidence: 'written' }]));
+    const decimalScale = page('Villa A RDC.pdf', 'scale-decimal', [
+      fact('scale-decimal', 'scale-50', 'scale', '1:50', { x: .8, y: .04, width: .1, height: .04 }),
+    ], review([{ kind: 'scale', text: 'ECHELLE 1:50.5', zone: [.75, .02, .95, .1], evidence: 'written' }]));
+
+    expect(reconcilePlanDossier([wrongScale]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([decimalScale]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([exactScale]).hybridProposals[0]).toMatchObject({ localFactId: 'scale-50' });
+  });
+
+  it('lie chaque unité à sa valeur et refuse les surfaces ou volumes comme longueurs', () => {
+    const area = page('Villa A RDC.pdf', 'area-unit', [
+      fact('area-unit', 'length-5m', 'dimension', 5, { x: .2, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'dimension', text: 'Surface: 5 m²', zone: [.1, .1, .4, .3], evidence: 'written' }]));
+    const volume = page('Villa A RDC.pdf', 'volume-unit', [
+      fact('volume-unit', 'length-5m', 'dimension', 5, { x: .2, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'dimension', text: 'Volume: 5 m³', zone: [.1, .1, .4, .3], evidence: 'written' }]));
+    const unitPrefix = page('Villa A RDC.pdf', 'unit-prefix', [
+      fact('unit-prefix', 'length-5m', 'dimension', 5, { x: .2, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'dimension', text: '5 matériaux', zone: [.1, .1, .4, .3], evidence: 'written' }]));
+    const mixed = page('Villa A RDC.pdf', 'mixed-units', [
+      fact('mixed-units', 'length-5m', 'dimension', 5, { x: .2, y: .2, width: .1, height: .04 }, 'm'),
+      fact('mixed-units', 'length-2m', 'dimension', 2, { x: .5, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'dimension', text: '5 cm x 2 m', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+
+    expect(reconcilePlanDossier([area]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([volume]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([unitPrefix]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([mixed]).hybridProposals[0]).toMatchObject({ localFactId: 'length-2m' });
+  });
+
+  it('donne la priorité altimétrique à NGF et vérifie son unité éventuelle', () => {
+    const collision = page('Villa A Plan de masse.pdf', 'ngf-collision', [
+      fact('ngf-collision', 'length-113', 'dimension', 113.7, { x: .2, y: .2, width: .1, height: .04 }, 'm'),
+      fact('ngf-collision', 'altitude-113', 'altitude', 113.7, { x: .5, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'dimension', text: '+113.70 m NGF', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+    const wrongUnit = page('Villa A Plan de masse.pdf', 'ngf-cm', [
+      fact('ngf-cm', 'altitude-113', 'altitude', 113.7, { x: .5, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'level', text: '+113.70 cm NGF', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+    const ngfArea = page('Villa A Plan de masse.pdf', 'ngf-area', [
+      fact('ngf-area', 'altitude-5', 'altitude', 5, { x: .5, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'level', text: '5 m² NGF', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+    const ngfMillimeterArea = page('Villa A Plan de masse.pdf', 'ngf-mm-area', [
+      fact('ngf-mm-area', 'altitude-5', 'altitude', 5, { x: .5, y: .2, width: .1, height: .04 }, 'm'),
+    ], review([{ kind: 'level', text: '5 mm² NGF', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+
+    expect(reconcilePlanDossier([collision]).hybridProposals[0]).toMatchObject({
+      localFactId: 'altitude-113',
+      localFactType: 'altitude',
+      categoryMismatch: true,
+    });
+    expect(reconcilePlanDossier([wrongUnit]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([ngfArea]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+    expect(reconcilePlanDossier([ngfMillimeterArea]).hybridProposals[0]).toMatchObject({ status: 'unmatched', localFactId: undefined });
+  });
+
+  it('laisse deux faits locaux équivalents sans rapprochement arbitraire', () => {
+    const duplicateFacts = page('Villa A RDC.pdf', 'equivalent', [
+      fact('equivalent', 'room-salon-a', 'room', 'SALON', { x: .2, y: .2, width: .1, height: .04 }),
+      fact('equivalent', 'room-salon-b', 'room', 'SALON', { x: .5, y: .2, width: .1, height: .04 }),
+    ], review([{ kind: 'room', text: 'SALON', zone: [.1, .1, .7, .3], evidence: 'written' }]));
+
+    expect(reconcilePlanDossier([duplicateFacts]).hybridProposals[0])
+      .toMatchObject({ status: 'unmatched', localFactId: undefined });
+  });
+
   it('conserve NGF comme altitude même si le fournisseur l’a classé comme niveau', () => {
     const site = page('Villa A Plan de masse.pdf', 'site', [
       fact('site', 'altitude-ngf', 'altitude', 113.7, { x: .55, y: .39, width: .14, height: .04 }, 'm'),

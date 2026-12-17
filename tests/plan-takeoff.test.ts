@@ -268,6 +268,19 @@ describe('intelligent plan takeoff', () => {
     expect(result.measurements.find((measurement) => measurement.label === 'Sol · Salon')).toBeDefined();
   });
 
+  it('keeps standalone and labelled NGF elevations separate from lengths and areas', async () => {
+    const rows = ['+113.70 NGF', '-1,25 m NGF', 'Repère : 82 m NGF', '12 m² NGF', '1:50 NGF', '3 x 4 m NGF'];
+    const result = await analyzePlanTakeoff(syntheticInput(rows.map((text, i) => ({
+      text, bounds: { x: .1, y: .1 * (i + 1), width: .3, height: .02 },
+    }))));
+    const levels = result.facts.filter(fact => fact.type === 'altitude');
+    expect(levels.map(fact => fact.value)).toEqual([113.7, -1.25, 82]);
+    expect(levels.every(fact => fact.unit === 'm' && fact.status === 'proposed')).toBe(true);
+    expect(levels[0].source.excerpt).toBe(rows[0]);
+    expect(result.facts.some(fact => fact.type === 'dimension')).toBe(false);
+    expect(result.measurements).toHaveLength(0);
+  });
+
   it('distinguishes altitude, angle, area and length while converting their units', async () => {
     const result = await analyzePlanTakeoff(syntheticInput([
       { text: 'Altitude NGF : 72 m', bounds: { x: .1, y: .1, width: .2, height: .02 } },
