@@ -1,6 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
-import { applyAnswers, fallbackQuestions, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
+import { fallbackQuestions, reviseAnswers, type AnswerInput, type RefinementState } from '../_shared/btp-refinement.ts';
 import { resolveAiRequestId } from '../_shared/ai-usage.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import {
@@ -9,6 +9,7 @@ import {
   type RefinementAiPreferences,
 } from '../_shared/refinement-ai.ts';
 import { toSafeRefinementError } from '../_shared/refinement-error.ts';
+import { persistSubmittedRefinementAnswers } from '../_shared/refinement-persistence.ts';
 import {
   listProjectKnowledgeAnswers,
   mergeProjectKnowledge,
@@ -50,6 +51,7 @@ Deno.serve(async (req) => {
   let userId: string | null = null;
   let projectId: string | null = null;
   let organizationId: string | null = null;
+  let answersPersisted = false;
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers });
   if (req.method !== 'POST') return response({ error: 'Method not allowed' }, 405);
   try {
@@ -168,9 +170,30 @@ Deno.serve(async (req) => {
       withoutSubmittedKnowledge(authoritativeKnowledge, body.answers),
     );
     state = firstKnowledgeMerge.state;
+    let expectedSaveVersion = stored?.version ?? 0;
     if (body.answers !== undefined) {
       if (!stored) return response({ error: 'Démarrez l’analyse avant de répondre.' }, 400);
-      state = applyAnswers(state, body.answers as AnswerInput[]);
+      state = await persistSubmittedRefinementAnswers(supabase, {
+        projectId: project.id,
+        userId: user.id,
+        expectedVersion: stored.version,
+        state,
+        answers: body.answers as AnswerInput[],
+      });
+      answersPersisted = true;
+      expectedSaveVersion = state.version;
+      if (state.questions.some((question) => question.status === 'OPEN')) {
+        return response({
+          refinement: state,
+          questionSource: 'existing',
+          answersPersisted: true,
+          knowledge: {
+            status: knowledgeRead.status,
+            applied: firstKnowledgeMerge.applied,
+            ignored: firstKnowledgeMerge.ignored,
+          },
+        });
+      }
     }
     const knowledgeApplied = new Map<string, ProjectKnowledgeAnswerProvenance>(
       firstKnowledgeMerge.applied.map((item) => [item.answerKey, item]),
@@ -216,7 +239,7 @@ Deno.serve(async (req) => {
     for (const item of finalKnowledgeMerge.applied) knowledgeApplied.set(item.answerKey, item);
 
     const { data: saved, error: saveError } = await supabase.rpc('save_project_refinement', {
-      p_project_id: project.id, p_user_id: user.id, p_expected_version: stored?.version ?? 0,
+      p_project_id: project.id, p_user_id: user.id, p_expected_version: expectedSaveVersion,
       p_status: state.status === 'DISCOVERY' ? 'REFINEMENT' : state.status,
       p_facts: state.facts, p_questions: state.questions,
     });
@@ -228,6 +251,7 @@ Deno.serve(async (req) => {
       refinement: saved,
       questionSource: source,
       complexity,
+      answersPersisted,
       knowledge: {
         status: knowledgeRead.status,
         applied: [...knowledgeApplied.values()],
@@ -260,6 +284,11 @@ Deno.serve(async (req) => {
       });
       if (logError) console.error(`[refine-project] ${correlationId} diagnostic log failed`);
     }
-    return response({ error: safe.publicMessage, code: safe.publicCode, correlationId }, safe.status, correlationId);
+    return response({
+      error: safe.publicMessage,
+      code: safe.publicCode,
+      correlationId,
+      answersPersisted,
+    }, safe.status, correlationId);
   }
 });

@@ -1,6 +1,7 @@
 import {
   ensureProjectClassification,
   generateRefinementQuestions,
+  resolveRefinementOutputTokens,
 } from '../_shared/refinement-ai.ts';
 import { toSafeRefinementError } from '../_shared/refinement-error.ts';
 import type { RefinementState } from '../_shared/btp-refinement.ts';
@@ -179,4 +180,44 @@ Deno.test('refinement sends knowledge values without document provenance', async
   assert(input.includes('42 m²'), 'validated value must remain available to question routing');
   assert(!input.includes('nom-client-confidentiel') && !input.includes('documentVersionId'),
     'document provenance must not leave the refinement boundary');
+});
+
+Deno.test('refinement output allowance adapts to complexity and reasoning without bypassing the route cap', () => {
+  const economical = resolveRefinementOutputTokens({
+    ...route, maxOutputTokens: 6_000, reasoningEffort: 'none',
+  }, 1, state);
+  const complexReasoning = resolveRefinementOutputTokens({
+    ...route, maxOutputTokens: 6_000, reasoningEffort: 'medium',
+  }, 3, {
+    ...state,
+    facts: Array.from({ length: 8 }, (_, index) => ({
+      key: `fact-${index}`, value: 'valeur', status: 'KNOWN' as const,
+      scope: 'BASE' as const, source: 'user' as const, revision: 1,
+    })),
+  });
+  const budgetBound = resolveRefinementOutputTokens({
+    ...route, maxOutputTokens: 1_800, reasoningEffort: 'high',
+  }, 3, state);
+
+  assert(economical < complexReasoning, 'simple non-reasoning work must not pay the complex allowance');
+  assert(complexReasoning > 1_600, 'complex reasoning must not retain the incident cap');
+  assert(budgetBound === 1_800, 'the authorized route/model/budget cap remains final');
+});
+
+Deno.test('refinement sends the adaptive allowance to the gateway', async () => {
+  let maxOutputTokens = 0;
+  await generateRefinementQuestions(
+    classificationDb(), project, state, 'user', 3, preferences,
+    {
+      selectRoute: async () => ({ ...route, taskType: 'quote_review', maxOutputTokens: 6_000, reasoningEffort: 'medium' }),
+      resolvePrompt: async () => ({ instructions: 'questions', version: 'test' }),
+      executeRequest: async (_context, request, validate) => {
+        maxOutputTokens = request.maxOutputTokens;
+        const content = '{"questions":[]}';
+        validate?.(content);
+        return { content };
+      },
+    },
+  );
+  assert(maxOutputTokens > 1_600 && maxOutputTokens <= 6_000, 'adaptive bounded allowance expected');
 });

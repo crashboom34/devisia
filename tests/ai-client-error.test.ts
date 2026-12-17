@@ -65,6 +65,16 @@ describe('AI client errors', () => {
     expect(shouldRetainAiRequestId(new Error('avant envoi'))).toBe(false);
   });
 
+  it('distingue sortie incomplète, refus et configuration et renouvelle la clé après règlement', () => {
+    const incomplete = aiErrorFromResponse(502, { code: 'ai_incomplete_response' });
+    expect(incomplete).toMatchObject({ code: 'ai_incomplete_response', retryable: true });
+    expect(shouldRetainAiRequestId(incomplete)).toBe(false);
+    expect(aiErrorFromResponse(422, { code: 'ai_refused' }))
+      .toMatchObject({ code: 'ai_refused', retryable: false });
+    expect(aiErrorFromResponse(503, { code: 'ai_configuration_error' }))
+      .toMatchObject({ code: 'ai_configuration_error', retryable: false });
+  });
+
   it.each([
     ['invalid_answer', 'incomplete_data'],
     ['monthly_limit_unavailable', 'ai_control_unavailable'],
@@ -120,7 +130,10 @@ describe('AI client errors', () => {
     }, { projectId, expectedVersion: 2 })).toBe(true);
     expect(isValidAiOperationResult('refine-project', {
       refinement: { project_id: projectId, version: 4, facts: [], questions: [] },
-    }, { projectId, expectedVersion: 2 })).toBe(false);
+    }, { projectId, expectedVersion: 2, answers: [{ id: 'q', value: 'r' }] })).toBe(true);
+    expect(isValidAiOperationResult('refine-project', {
+      refinement: { project_id: projectId, version: 5, facts: [], questions: [] },
+    }, { projectId, expectedVersion: 2, answers: [{ id: 'q', value: 'r' }] })).toBe(false);
 
     expect(isValidAiOperationResult('generate-estimate', {}, { projectId, refinementVersion: 3 })).toBe(false);
     expect(isValidAiOperationResult('generate-estimate', {

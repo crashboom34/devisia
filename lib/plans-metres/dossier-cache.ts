@@ -25,13 +25,15 @@ export interface PersistentDossierPageRecord {
   pageSize: TakeoffPageSize;
   analysis: TakeoffAnalysis;
   needsOcr: boolean;
+  fingerprint?: string;
+  specifications?: DossierPage['specifications'];
   savedAt: number;
   expiresAt: number;
 }
 
 const DATABASE_NAME = 'devizia-plan-dossier-v133';
 const STORE_NAME = 'completed-pages';
-const ENGINE_VERSION = 'v133-1';
+const ENGINE_VERSION = 'v139-1';
 const MAX_SCOPE_PAGES = 80;
 const MAX_TOTAL_PAGES = 240;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -63,6 +65,8 @@ export function createPersistentDossierPageRecord(
     pageSize: page.pageSize,
     analysis: page.analysis,
     needsOcr: page.needsOcr,
+    fingerprint: page.fingerprint,
+    specifications: page.specifications,
     savedAt: now,
     expiresAt: now + MAX_AGE_MS,
   };
@@ -146,6 +150,8 @@ export async function loadPersistentDossierPages(
         pageSize: record.pageSize,
         analysis: record.analysis,
         needsOcr: record.needsOcr,
+        fingerprint: record.fingerprint,
+        specifications: record.specifications,
       });
     }
     return pages;

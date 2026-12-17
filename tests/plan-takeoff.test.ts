@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { analyzePlanTakeoff, extractPdfTakeoffInput, type TakeoffInput } from '@/lib/plans-metres/takeoff';
+import { analyzePlanTakeoff, extractPdfTakeoffInput, openPdfTakeoff, type TakeoffInput } from '../lib/plans-metres/takeoff';
 
 const root = new URL('../public/plans-takeoff-corpus/', import.meta.url);
 const read = async (name: string) => new Uint8Array(await readFile(new URL(name, root)));
@@ -17,6 +17,41 @@ const syntheticInput = (textRuns: TakeoffInput['textRuns']): TakeoffInput => ({
     vertices: [{ x: .1, y: .1 }, { x: .326771654, y: .1 }, { x: .326771654, y: .27007874 }, { x: .1, y: .27007874 }],
   }],
 });
+
+function syntheticComplexPdf(contourCount = 2_100) {
+  const drawing = Array.from({ length: contourCount }, (_, index) => {
+    const column = index % 70;
+    const row = Math.floor(index / 70);
+    const x = 10 + column * 4;
+    const y = 10 + row * 4;
+    return `${x} ${y} m ${x + 1} ${y} l ${x + 1} ${y + 1} l ${x} ${y + 1} l h S`;
+  });
+  drawing.push(
+    '350 350 m 650 350 l 650 650 l 350 650 l h S',
+    'BT /F1 14 Tf 100 900 Td (Echelle 1:50) Tj ET',
+    'BT /F1 14 Tf 470 500 Td (Salon) Tj ET',
+    'BT /F1 12 Tf 700 300 Td (HSP : 2.50 m) Tj ET',
+  );
+  const content = drawing.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1000 1000] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let document = '%PDF-1.7\n';
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index += 1) {
+    offsets.push(document.length);
+    document += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = document.length;
+  document += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  document += offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  document += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return new TextEncoder().encode(document);
+}
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -187,6 +222,81 @@ describe('intelligent plan takeoff', () => {
       const facts = result.facts.filter((fact) => fact.type === type);
       expect(facts).toHaveLength(2);
       expect(new Set(facts.map((fact) => fact.id)).size).toBe(2);
+    }
+  });
+
+  it('processes more than 2,000 PDF contours progressively and preserves the useful room result', async () => {
+    const input = await extractPdfTakeoffInput(syntheticComplexPdf(), {
+      documentId: 'complex-pdf', versionId: 'complex-pdf-v1', page: 1,
+    });
+
+    expect(input.vectorPaths?.length).toBeGreaterThan(0);
+    expect(input.vectorPaths?.length).toBeLessThan(2_101);
+    expect(input.partialPaths).toBeGreaterThan(0);
+
+    const result = await analyzePlanTakeoff(input);
+    expect(result.measurements.find((measurement) => measurement.label === 'Sol · Salon')).toMatchObject({
+      status: 'proposed', method: 'vector_geometry', unit: 'm²',
+    });
+    expect(result.missingData).toContainEqual(expect.objectContaining({ code: 'partial_contours' }));
+  });
+
+  it('blocks only an ambiguous drawing zone when two different scales are equally plausible', async () => {
+    const result = await analyzePlanTakeoff({
+      ...syntheticInput([
+        { text: 'Echelle 1:50', bounds: { x: .05, y: .45, width: .12, height: .02 } },
+        { text: 'Echelle 1:100', bounds: { x: .83, y: .45, width: .12, height: .02 } },
+        { text: 'Salon', bounds: { x: .475, y: .49, width: .05, height: .02 } },
+      ]),
+      vectorPaths: [{
+        bounds: { x: .1, y: .1, width: .8, height: .8 }, closed: true,
+        vertices: [{ x: .1, y: .1 }, { x: .9, y: .1 }, { x: .9, y: .9 }, { x: .1, y: .9 }],
+      }],
+    });
+
+    expect(result.measurements).toHaveLength(0);
+    expect(result.missingData).toContainEqual(expect.objectContaining({ code: 'ambiguous_scale:salon' }));
+  });
+
+  it('accepts a bounded OCR scale notation with a trailing orientation mark', async () => {
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: 'Ech:1/200°', bounds: { x: .05, y: .05, width: .12, height: .02 } },
+      { text: 'Salon', bounds: { x: .18, y: .17, width: .05, height: .02 } },
+    ]));
+
+    expect(result.facts).toContainEqual(expect.objectContaining({ type: 'scale', value: '1:200' }));
+    expect(result.measurements.find((measurement) => measurement.label === 'Sol · Salon')).toBeDefined();
+  });
+
+  it('distinguishes altitude, angle, area and length while converting their units', async () => {
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: 'Altitude NGF : 72 m', bounds: { x: .1, y: .1, width: .2, height: .02 } },
+      { text: 'Pente toiture : 35°', bounds: { x: .1, y: .2, width: .2, height: .02 } },
+      { text: 'Surface dalle : 250000 cm²', bounds: { x: .1, y: .3, width: .25, height: .02 } },
+      { text: 'Longueur mur A : 850 cm', bounds: { x: .1, y: .4, width: .25, height: .02 } },
+    ]));
+
+    expect(result.facts.find((fact) => fact.type === 'altitude')).toMatchObject({ value: 72, unit: 'm' });
+    expect(result.facts.find((fact) => fact.type === 'angle')).toMatchObject({ value: 35, unit: '°' });
+    expect(result.facts.find((fact) => fact.type === 'surface')).toMatchObject({ value: 25, unit: 'm²' });
+    expect(result.facts.find((fact) => fact.type === 'dimension')).toMatchObject({ value: 8.5, unit: 'm' });
+  });
+
+  it('rejects an isolated OCR length without semantic context', async () => {
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: '72m', confidence: .91, bounds: { x: .53, y: .307, width: .04, height: .02 } },
+    ]));
+
+    expect(result.facts.some((fact) => fact.type === 'dimension')).toBe(false);
+    expect(result.missingData).toContainEqual(expect.objectContaining({ code: 'unqualified_ocr_dimension' }));
+  });
+
+  it('exposes a bounded page renderer for local OCR without changing the read contract', async () => {
+    const pdf = await openPdfTakeoff(syntheticComplexPdf(2));
+    try {
+      expect(pdf).toMatchObject({ pageCount: 1, read: expect.any(Function), render: expect.any(Function), close: expect.any(Function) });
+    } finally {
+      await pdf.close();
     }
   });
 });

@@ -1,5 +1,16 @@
 # Première mission persistante · V1.3.8
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
+
+Établir des métrés contrôlables, réduire le pic mémoire sur les gros PDF, qualifier le lecteur sur téléphone physique et séparer le pilote multimodal de la livraison locale. Exiger une référence indépendante avant toute conclusion de précision métier.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Corriger la perte de réponses et les sorties tronquées. Lire les dossiers complexes sans confondre altitude et longueur. Rapprocher bâtiments, variantes, niveaux et lots, retrouver les sources, préserver les devis acceptés et privilégier le traitement local. Un échantillon métier de référence est nécessaire pour qualifier la précision. Ne pas convertir des observations visuelles en mesures.
+
 ## Suite du 14 décembre 2026
 
 Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.
