@@ -100,6 +100,7 @@ import {
 import {
   DEFAULT_PLAN_VIEW,
   panPlanView,
+  pinchPlanView,
   rotatePlanView,
   suggestPlanRotation,
   zoomPlanView,
@@ -392,7 +393,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const planViewRef = useRef<HTMLDivElement>(null);
   const readerFullscreenRef = useRef<HTMLDivElement>(null);
   const readerViewportRef = useRef<HTMLDivElement>(null);
-  const panGestureRef = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined);
+  const panGestureRef = useRef(new Map<number, { x: number; y: number }>());
 
   const selectedListDocument = documents.find((document) => document.versionId === selectedDocumentId);
   const selectedDocument = selectedListDocument?.status === 'ready' ? selectedListDocument : undefined;
@@ -911,23 +912,36 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }
 
   function beginPan(event: React.PointerEvent<HTMLDivElement>) {
-    if (tool !== 'select' || event.button !== 0) return;
+    const fingers = panGestureRef.current;
+    if (tool !== 'select' || event.button !== 0 || fingers.size >= 2) return;
+    if (fingers.size && event.pointerType !== 'touch') return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    panGestureRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }
 
   function movePan(event: React.PointerEvent<HTMLDivElement>) {
-    const gesture = panGestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - gesture.x;
-    const deltaY = event.clientY - gesture.y;
-    panGestureRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-    setViewTransform((current) => panPlanView(current, deltaX, deltaY));
+    const fingers = panGestureRef.current;
+    const previous = fingers.get(event.pointerId);
+    if (!previous || tool !== 'select') return;
+    const next = { x: event.clientX, y: event.clientY };
+    fingers.set(event.pointerId, next);
+    const other = Array.from(fingers.values()).find(point => point !== next);
+    if (!other) {
+      setViewTransform(current => panPlanView(current, next.x - previous.x, next.y - previous.y));
+      return;
+    }
+    const bounds = canvasRef.current?.parentElement?.getBoundingClientRect();
+    if (!bounds) return;
+    const relative = (point: { x: number; y: number }) => ({
+      x: point.x - bounds.left - bounds.width / 2 + viewTransform.panX,
+      y: point.y - bounds.top - bounds.height / 2 + viewTransform.panY,
+    });
+    const anchor = relative(other);
+    setViewTransform(current => pinchPlanView(current, [relative(previous), anchor], [relative(next), anchor]));
   }
 
   function endPan(event: React.PointerEvent<HTMLDivElement>) {
-    if (panGestureRef.current?.pointerId !== event.pointerId) return;
-    panGestureRef.current = undefined;
+    if (!panGestureRef.current.delete(event.pointerId)) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
@@ -1866,11 +1880,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 <ToolButton active={tool === 'count'} onClick={() => { setTool('count'); setDraftPoints([]); }} icon={Plus}>Compter</ToolButton>
               </div>
 
+              {tool === 'select' && (
+                <p className="px-3 py-1 text-xs text-slate-300 lg:hidden">
+                  Glissez avec un doigt. Pincez avec deux doigts pour zoomer.
+                </p>
+              )}
               <div ref={readerViewportRef}
                 className={cn('relative min-w-0 max-w-full overflow-hidden bg-slate-950 p-3 sm:p-5', readerFullscreen ? 'h-[calc(100vh-13rem)] min-h-0' : 'min-h-[300px] sm:min-h-[520px]')}
                 style={{ touchAction: 'none' }}
-                onPointerDown={beginPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onWheel={zoomWithWheel}
-                aria-label="Lecteur du plan. Faites glisser pour déplacer. Contrôle et molette pour zoomer.">
+                onPointerDown={beginPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onLostPointerCapture={endPan} onWheel={zoomWithWheel}
+                aria-label="Lecteur du plan. En mode Déplacer, glissez avec un doigt et pincez avec deux doigts pour zoomer. Contrôle et molette pour zoomer.">
                 {loadingPage && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70"><Loader2 className="h-7 w-7 animate-spin text-cyan-300" /></div>}
                 <div className={cn('relative mx-auto min-w-0 w-fit max-w-full select-none bg-white shadow-2xl will-change-transform', tool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair')}
                   style={{ transform: `translate(${viewTransform.panX}px, ${viewTransform.panY}px) scale(${viewTransform.zoom}) rotate(${viewTransform.rotation}deg)`, transformOrigin: 'center center' }}

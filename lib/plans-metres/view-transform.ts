@@ -34,6 +34,24 @@ export function panPlanView(view: PlanViewTransform, deltaX: number, deltaY: num
   return { ...view, panX: view.panX + deltaX, panY: view.panY + deltaY };
 }
 
+type FingerPair = readonly [{ x: number; y: number }, { x: number; y: number }];
+
+/** Coordinates in CSS pixels relative to the untransformed plan centre. */
+export function pinchPlanView(view: PlanViewTransform, before: FingerPair, after: FingerPair): PlanViewTransform {
+  const distance = ([a, b]: FingerPair) => Math.hypot(a.x - b.x, a.y - b.y);
+  const oldSpan = distance(before);
+  const newSpan = distance(after);
+  if (!Number.isFinite(oldSpan + newSpan) || oldSpan < 2 || newSpan < 2) return view;
+  const next = zoomPlanView(view, newSpan / oldSpan);
+  const ratio = next.zoom / view.zoom;
+  const midpoint = ([a, b]: FingerPair, axis: 'x' | 'y') => (a[axis] + b[axis]) / 2;
+  return {
+    ...next,
+    panX: midpoint(after, 'x') - ratio * (midpoint(before, 'x') - view.panX),
+    panY: midpoint(after, 'y') - ratio * (midpoint(before, 'y') - view.panY),
+  };
+}
+
 export function sourcePointToDisplay(point: NormalizedPoint, rotation: PlanRotation): NormalizedPoint {
   switch (rotation) {
     case 90: return { x: 1 - point.y, y: point.x };

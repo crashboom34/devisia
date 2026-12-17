@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { calculateLength, type PageCalibration } from '@/lib/plans-metres/geometry';
 import {
   DEFAULT_PLAN_VIEW,
+  pinchPlanView,
   displayPointToSource,
   panPlanView,
   rotatePlanView,
@@ -57,5 +58,24 @@ describe('transformations visuelles du lecteur de plans', () => {
       knownDistance: 5,
       unit: 'm',
     });
+  });
+});
+
+describe('zoom tactile du plan', () => {
+  const view = { ...DEFAULT_PLAN_VIEW, panX: 10, panY: -10, rotation: 90 as const };
+  it('garde le même point source sous le milieu des doigts en combinant zoom, rotation et déplacement', () => {
+    const next = pinchPlanView(view,
+      [{ x: 10, y: 30 }, { x: 50, y: 30 }],
+      [{ x: 0, y: 35 }, { x: 80, y: 35 }]);
+    expect(next).toEqual({ rotation: 90, zoom: 2, panX: 0, panY: -45 });
+  });
+
+  it('respecte les bornes, même lorsque le milieu est décentré', () => {
+    const start = [{ x: 10, y: 5 }, { x: 30, y: 5 }] as const;
+    const end = [{ x: -180, y: 5 }, { x: 220, y: 5 }] as const;
+    expect(pinchPlanView(view, start, end)).toEqual({ rotation: 90, zoom: 4, panX: -20, panY: -55 });
+    expect(pinchPlanView(view, end, start).zoom).toBe(.5);
+    expect(pinchPlanView(view, [start[0], start[0]], end)).toEqual(view);
+    expect(pinchPlanView(view, start, [end[0], { x: NaN, y: 0 }])).toEqual(view);
   });
 });

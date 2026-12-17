@@ -1,5 +1,9 @@
 # Plan de travail
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Vérifier la CI du nouveau SHA et son artefact privé, la mémoire OCR et les temps CPU. Terminer le rejeu synthétique à 71. Maintenir les blocages de recette identifiés dans le rapport externe du 17 décembre.
+
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
 Vérifier sur le Worker privé l’identité du HTML précompilé, les redirections, les refus et les cinq liens, puis mesurer les cinq mêmes sessions. Conserver e6f154f en référence de repli privé.

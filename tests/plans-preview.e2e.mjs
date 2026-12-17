@@ -15,7 +15,7 @@ const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHR
 const timings = [];
 try {
   for (const width of [1440,390]) {
-    const page = await browser.newPage({viewport:{width,height:960},deviceScaleFactor:1});
+    const page = await browser.newPage({viewport:{width,height:960},deviceScaleFactor:1,hasTouch:width===390});
   if (process.env.DEVIZIA_PREVIEW_ENTRY) {
     const entry=new URL(process.env.DEVIZIA_PREVIEW_ENTRY);
     if(entry.origin!==origin) throw Error('Cible de recette incorrecte.');
@@ -40,6 +40,24 @@ try {
     await canvas.waitFor({timeout:45000});
     await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="plan-canvas"] canvas'); return el && el.width>450 && el.width/el.height>1.45 && el.width/el.height<1.55;},{},{timeout:45000});
     const openMs=Date.now()-start;
+    if (width === 390) {
+      await page.getByRole('button',{name:'Déplacer',exact:true}).first().tap();
+      await canvas.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      const box=await canvas.boundingBox();
+      const session=await page.context().newCDPSession(page);
+      const touch=(type,span)=>session.send('Input.dispatchTouchEvent',{
+        type, touchPoints:span ? [-1,1].map((sign,i)=>({
+          x:box.x+box.width/2+sign*span, y:box.y+box.height/2, id:i+1,
+        })) : [],
+      });
+      await touch('touchStart',30);
+      for (let span=36;span<=60;span+=6) await touch('touchMove',span);
+      await touch('touchEnd',0);
+      await page.waitForFunction(w=>document.querySelector('[data-testid="plan-canvas"]').getBoundingClientRect().width > w*1.7,box.width);
+      await page.getByRole('button',{name:'Recentrer',exact:true}).first().tap();
+      await page.waitForFunction(w=>Math.abs(document.querySelector('[data-testid="plan-canvas"]').getBoundingClientRect().width-w)<1,box.width);
+      await session.detach();
+    }
     const useQuote=page.getByRole('button',{name:'Utiliser dans mon devis'});
     assert(await useQuote.isDisabled());
     await page.getByRole('button',{name:'Calibrer',exact:true}).click();

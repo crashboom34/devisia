@@ -1,5 +1,9 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Échec reproduit à 360 px sur ec7c4eb. Le second doigt déplaçait le plan sans zoom. Deux tests de géométrie ajoutés, 18 tests ciblés réussis. Quarantaine historique conservée, aucune nouvelle version. ClamAV privé arrêté avant disponibilité, repli confirmé.
+
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
 Sur cinq sessions privées comparables, 70 puis 40 invocations, CPU cumulé 245 puis 156 ms. Quatre requêtes au-dessus de 10 ms sur chaque essai. Après suppression du préchargement, les quatre pointes restantes concernent la connexion et la santé. Tests Cloudflare ciblés, premier échec puis 42 succès.

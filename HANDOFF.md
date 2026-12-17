@@ -1,5 +1,9 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+La PR #48 poursuit ec7c4eb, sans changement SQL, Edge, droits ou IA. Le lecteur accepte deux doigts en mode Déplacer. Isolat à 72, cible à 71. La qualification privée de la toiture a été interrompue avant import, le relais initial est rétabli. Aucun feu vert de production.
+
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
 Suite du 17 décembre. Le Worker privé e6f154f a été contrôlé sur les trois imports, les liens mobiles et l’OCR local. Prochaine vérification sur ce candidat, mesurer les documents statiques de connexion et santé après CI. La toiture reste interdite de reprise sans nouvel accord.

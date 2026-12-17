@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Le pincement s’applique uniquement à Déplacer et respecte les limites de zoom. Aucun assouplissement de l’antivirus. Une session de scanner terminée ne peut pas être réutilisée. Aucun changement de production.
+
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
 Réserver la lecture directe des deux documents au HTML statique complet vérifié par le manifeste. La porte privée reste en amont et le cache privé est désactivé. Les requêtes de navigation serveur et les mutations ne changent pas.

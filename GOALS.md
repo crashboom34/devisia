@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Contrôler la même surface après rotation, pincement et recentrage. Distinguer émulation tactile, téléphone physique, contrat local à 71 et application hébergée à 72.
+
 ## 17 décembre 2026 · A · Clôture de la campagne synthétique
 
 Réduire les pointes résiduelles sur les documents de connexion et de santé, sans assouplir la porte de qualification.
