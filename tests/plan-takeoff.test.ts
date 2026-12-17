@@ -282,6 +282,35 @@ describe('intelligent plan takeoff', () => {
     expect(result.facts.find((fact) => fact.type === 'dimension')).toMatchObject({ value: 8.5, unit: 'm' });
   });
 
+  it('blocks two incompatible slopes explicitly tied to the same roof face and keeps both sources', async () => {
+    const first = { x: .15, y: .2, width: .18, height: .02 };
+    const second = { x: .55, y: .2, width: .25, height: .02 };
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: 'PENTE 30 %', bounds: first },
+      { text: 'PENTE DU MEME PAN 40 %', bounds: second },
+    ]));
+
+    const slopes = result.facts.filter((fact) => fact.type === 'angle' && fact.unit === '%');
+    expect(slopes).toEqual([
+      expect.objectContaining({ value: 30, status: 'blocked', source: expect.objectContaining({ bounds: first, excerpt: 'PENTE 30 %' }) }),
+      expect.objectContaining({ value: 40, status: 'blocked', source: expect.objectContaining({ bounds: second, excerpt: 'PENTE DU MEME PAN 40 %' }) }),
+    ]);
+    expect(result.contradictions).toEqual([expect.objectContaining({
+      factIds: slopes.map(({ id }) => id),
+      message: expect.stringMatching(/même pan.+30.+40/iu),
+    })]);
+  });
+
+  it('does not compare slopes explicitly attached to different roof faces', async () => {
+    const result = await analyzePlanTakeoff(syntheticInput([
+      { text: 'PENTE DU PAN A : 30 %', bounds: { x: .15, y: .2, width: .22, height: .02 } },
+      { text: 'PENTE DU PAN B : 40 %', bounds: { x: .55, y: .2, width: .22, height: .02 } },
+    ]));
+
+    expect(result.facts.filter((fact) => fact.type === 'angle' && fact.unit === '%')).toHaveLength(2);
+    expect(result.contradictions).toEqual([]);
+  });
+
   it('rejects an isolated OCR length without semantic context', async () => {
     const result = await analyzePlanTakeoff(syntheticInput([
       { text: '72m', confidence: .91, bounds: { x: .53, y: .307, width: .04, height: .02 } },

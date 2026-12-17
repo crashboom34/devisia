@@ -53,6 +53,7 @@ function page(versionId: string, facts: TakeoffFact[], measurements: TakeoffMeas
     pageSize: { width: 100, height: 100, unit: 'pt' },
     analysis,
     needsOcr: false,
+    identity: { building: 'Villa 1', level: 'RDC', variant: '', kind: versionId.startsWith('coupe') ? 'Coupe' : 'Plan de niveau' },
   };
 }
 

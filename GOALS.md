@@ -1,5 +1,10 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · Lot B · Qualification réelle
+
+Permettre au propriétaire de tester A en privé sans transmission documentaire. Mesurer B uniquement en local avec le corpus synthétique. Un appareil physique et un relevé indépendant restent nécessaires pour conclure sur l’usage métier réel.
+
+
 <!-- lot17 -->
 ## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
 

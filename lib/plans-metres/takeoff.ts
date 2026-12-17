@@ -184,7 +184,9 @@ function explicitMetadata(input: TakeoffInput, analysis: TakeoffAnalysis) {
 
 function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
   const grouped = new Map<string, Array<{ id: string; value: number; run: TakeoffTextRun }>>();
-  for (const run of input.textRuns) {
+  const slopes: Array<{ fact: TakeoffFact; scope?: string }> = [];
+  for (let runIndex = 0; runIndex < input.textRuns.length; runIndex += 1) {
+    const run = input.textRuns[runIndex];
     if (run.confidence !== undefined && /^\s*[+-]?\d+(?:[.,]\d+)?\s*(?:mm|cm|m)\s*$/iu.test(run.text)) {
       if (!analysis.missingData.some((missing) => missing.code === 'unqualified_ocr_dimension')) analysis.missingData.push({
         code: 'unqualified_ocr_dimension',
@@ -209,6 +211,20 @@ function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
         type: 'dimension', label: `${axis} · ${run.text.split('|')[0].trim()}`, value: Number(raw.replace(',', '.')),
         unit: 'm', confidence: 1, status: 'proposed', source: source(input, run.bounds, run.text), hypotheses: [],
       });
+    }
+    const slope = run.text.match(/^\s*pente(?:\s+(?:du|de la|de l['’])\s+([^:;]+?))?\s*[:=]?\s*([+-]?\d+(?:[.,]\d+)?)\s*%\s*$/iu);
+    if (slope) {
+      const scope = slope[1]?.trim();
+      const value = Number(slope[2].replace(',', '.'));
+      const fact: TakeoffFact = {
+        id: safeId('slope', input.versionId, input.page, scope ?? 'unspecified', value, run.bounds.x, run.bounds.y),
+        type: 'angle', label: scope ? `Pente · ${scope}` : 'Pente', value, unit: '%',
+        confidence: run.confidence ?? 1, status: 'proposed', source: source(input, run.bounds, run.text),
+        hypotheses: ['Pente explicitement inscrite en pourcentage. Elle n’est utilisée ni comme longueur, ni comme surface.'],
+      };
+      analysis.facts.push(fact);
+      slopes.push({ fact, scope });
+      continue;
     }
     const angle = run.text.match(/^\s*([^:;]{2,60})\s*:\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:°|deg(?:ré)?s?)\s*$/iu);
     if (angle) {
@@ -258,6 +274,30 @@ function explicitDimensions(input: TakeoffInput, analysis: TakeoffAnalysis) {
       if (fact) fact.status = 'blocked';
     }
   });
+  const blockSlopes = (rows: typeof slopes, label: string) => {
+    if (rows.length < 2 || new Set(rows.map(({ fact }) => fact.value)).size < 2) return;
+    rows.forEach(({ fact }) => {
+      fact.status = 'blocked';
+    });
+    analysis.contradictions.push({
+      factIds: rows.map(({ fact }) => fact.id),
+      message: `Pentes incompatibles pour ${label} : ${rows.map(({ fact }) => `${fact.value} %`).join(' et ')}.`,
+    });
+  };
+  const scoped = new Map<string, typeof slopes>();
+  let previous: typeof slopes[number] | undefined;
+  for (const row of slopes) {
+    const scope = row.scope && normalizeLabel(row.scope);
+    if (scope && /^meme\s+pan$/u.test(scope)) {
+      if (previous) blockSlopes([previous, row], 'le même pan');
+    } else if (scope) {
+      const rows = scoped.get(scope);
+      if (rows) rows.push(row);
+      else scoped.set(scope, [row]);
+    }
+    previous = row;
+  }
+  scoped.forEach((rows, scope) => blockSlopes(rows, `le pan « ${scope} »`));
 }
 
 type OpeningGroup = { doors: number; windows: number; deduction: number; excerpt: string; run?: TakeoffTextRun };

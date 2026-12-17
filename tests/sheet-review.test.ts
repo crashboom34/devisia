@@ -63,4 +63,39 @@ describe('dossier par bâtiment, niveau et variante', () => {
     section.document.name = 'Villa 1 RDC Coupe';
     expect(reconcilePlanDossier([floor, section]).heightSuggestions[0].projectedVolumeM3).toBe(45);
   });
+
+  it('refuse un rapprochement sans bâtiment ou entre niveaux différents', () => {
+    const floor = sheet('Plan RDC', 'floor');
+    const section = sheet('Coupe RDC', 'section');
+    section.analysis.facts = [{id:'h',type:'height',label:'HSP Salon',value:2.5,unit:'m',status:'proposed',
+      confidence:1,source:section.analysis.measurements[0].source,hypotheses:[]}];
+    section.analysis.measurements = [];
+
+    expect(reconcilePlanDossier([floor, section]).heightSuggestions).toEqual([]);
+    floor.identity = { building: 'Villa 1', level: 'RDC', variant: '', kind: 'Plan de niveau' };
+    section.identity = { building: 'Villa 1', level: 'R+1', variant: '', kind: 'Coupe' };
+    expect(reconcilePlanDossier([floor, section]).heightSuggestions).toEqual([]);
+    section.identity.level = 'RDC';
+    expect(reconcilePlanDossier([floor, section]).heightSuggestions).toHaveLength(1);
+  });
+
+  it('remonte une contradiction de page avec ses sources et bloque la page du dossier', () => {
+    const roof = sheet('Villa 2 Toiture', 'roof');
+    const source = roof.analysis.measurements[0].source;
+    roof.analysis.measurements = [];
+    roof.analysis.facts = [
+      { id: 's30', type: 'angle', label: 'Pente', value: 30, unit: '%', status: 'blocked', confidence: 1, source, hypotheses: [] },
+      { id: 's40', type: 'angle', label: 'Pente · même pan', value: 40, unit: '%', status: 'blocked', confidence: 1, source, hypotheses: [] },
+    ];
+    roof.analysis.contradictions = [{ factIds: ['s30', 's40'], message: 'Pentes incompatibles pour le même pan.' }];
+
+    const review = reconcilePlanDossier([roof]);
+
+    expect(review.blockedPages).toEqual(new Set(['roof:1']));
+    expect(review.issues).toEqual([expect.objectContaining({
+      message: 'Pentes incompatibles pour le même pan.',
+      pages: [roof],
+      facts: roof.analysis.facts,
+    })]);
+  });
 });

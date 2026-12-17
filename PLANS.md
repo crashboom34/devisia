@@ -1,5 +1,10 @@
 # Plan de travail
 
+## 17 décembre 2026 · Lot B · Qualification réelle
+
+Contrôler le SHA final de chaque PR. Seul A peut être publié sur l’isolat. Retour vers le Worker QA 3298974e et refine-project v7 si nécessaire. Vérifier la connexion, les parcours métier, l’intégrité des données historiques, les quotas et le téléphone physique avant toute décision distincte de publication.
+
+
 <!-- lot17 -->
 ## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
 

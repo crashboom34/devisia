@@ -244,6 +244,11 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
   const sheets = new Map<string, DossierPage[]>();
   const dimensions = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact }>>();
 
+  const identifiedSpatialKey = (page: DossierPage) => {
+    const identity = classifySheet(page);
+    return identity.building && identity.level ? spatialKey(page) : undefined;
+  };
+
   for (const page of pages) {
     const level = uniquePageFact(page, 'level') ?? classifySheet(page).level;
     const type = uniquePageFact(page, 'document_type');
@@ -272,6 +277,23 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
     issues.push(issue);
     issue.pages.forEach(({ key }) => blockedPages.add(key));
   };
+  for (const page of pages) {
+    for (const contradiction of page.analysis.contradictions) {
+      const facts = contradiction.factIds.map((id) => page.analysis.facts.find((fact) => fact.id === id))
+        .filter((fact): fact is TakeoffFact => fact !== undefined);
+      const issue = {
+        message: contradiction.message,
+        pages: [page],
+        facts: facts.length ? facts : undefined,
+        affectedMeasurementIds: contradiction.affectedMeasurementIds,
+      };
+      if (contradiction.affectedMeasurementIds === undefined) block(issue);
+      else {
+        issues.push(issue);
+        contradiction.affectedMeasurementIds.forEach((id) => blockedMeasurementIds.add(id));
+      }
+    }
+  }
   for (const rows of Array.from(sheets.values())) {
     if (new Set(rows.map(({ document }) => document.versionId)).size < 2) continue;
     const revisions = new Set(rows.map((page) => uniquePageFact(page, 'revision')));
@@ -311,17 +333,18 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
   for (const page of pages) {
     if (blockedPages.has(page.key)) continue;
     const level = uniquePageFact(page, 'level') ?? classifySheet(page).level;
-    if (!level) continue;
+    const scope = identifiedSpatialKey(page);
+    if (!level || !scope) continue;
     for (const measurement of page.analysis.measurements) {
       const room = roomFromAreaMeasurement(measurement);
       if (!room || blockedMeasurementIds.has(measurement.id)) continue;
-      const key = JSON.stringify([...spatialKey(page), normalize(room)]);
+      const key = JSON.stringify([...scope, normalize(room)]);
       areas.set(key, [...(areas.get(key) ?? []), { page, measurement, room, level }]);
     }
     for (const fact of page.analysis.facts) {
       const room = roomFromHeightFact(fact);
       if (!room) continue;
-      const key = JSON.stringify([...spatialKey(page), normalize(room)]);
+      const key = JSON.stringify([...scope, normalize(room)]);
       heights.set(key, [...(heights.get(key) ?? []), { page, fact, room, level }]);
     }
   }
