@@ -8,6 +8,7 @@ import {
   ChevronRight,
   FileImage,
   FileText,
+  Focus,
   Loader2,
   MousePointer2,
   Plus,
@@ -52,6 +53,7 @@ import { PlanPurchasingList } from './PlanPurchasingList';
 import type { KnownPurchasePrice } from '@/lib/plans-metres/purchasing';
 import { PlanVolumeView } from './PlanVolumeView';
 import { ProjectPlanVolume } from './ProjectPlanVolume';
+import { PlanReaderToolbar } from './PlanReaderToolbar';
 import type { PlanAction } from '@/lib/workspace';
 import { ProjectKnowledgeDemoRefinement } from './ProjectKnowledgeDemoRefinement';
 import { currentKnowledgeFacts, draftFromPlanFact, sameKnowledgeSubject, type KnowledgeDraft, type KnowledgeFact } from '@/lib/plans-metres/project-knowledge';
@@ -69,7 +71,9 @@ import {
   type TakeoffMeasurement,
   type TakeoffPageSize,
 } from '@/lib/plans-metres/takeoff';
-import { recognizePlanCanvas } from '@/lib/plans-metres/ocr';
+import { RectangleReview } from './RectangleReview';
+import { readPlanZone } from '@/lib/plans-metres/ocr-zone';
+import { mergeOcrTextRuns, recognizePlanCanvas } from '@/lib/plans-metres/ocr';
 import { recordedVisionBySha256 } from '@/lib/plans-metres/recorded-vision';
 import {
   buildPricingBasisDraft,
@@ -91,6 +95,14 @@ import {
   uploadPlanFile,
   validatePlanMeasurement,
 } from '@/lib/plans-metres/api-client';
+import {
+  DEFAULT_PLAN_VIEW,
+  panPlanView,
+  rotatePlanView,
+  suggestPlanRotation,
+  zoomPlanView,
+  type PlanViewTransform,
+} from '@/lib/plans-metres/view-transform';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 16_000_000;
@@ -121,7 +133,18 @@ const TOOL_LABELS: Record<MeasurementKind, string> = {
   volume: 'Volume',
 };
 
-type Tool = 'select' | 'calibrate' | MeasurementKind;
+type Tool = 'select' | 'zone' | 'calibrate' | MeasurementKind;
+
+const PLAN_WORKFLOW_STEPS = [
+  ['Documents', 'atelier-documents'],
+  ['Analyse intelligente', 'atelier-analysis'],
+  ['Métrés', 'atelier-measures'],
+  ['Vérifications', 'atelier-verifications'],
+  ['Affinage', 'atelier-refinement'],
+  ['Achats', 'atelier-purchases'],
+  ['Visualisation 3D', 'atelier-volume'],
+  ['Transfert vers le devis', 'atelier-quote'],
+] as const;
 
 interface LocalPlanDocument {
   id: string;
@@ -159,9 +182,21 @@ interface VisualPlanObservation {
 }
 
 interface VisualPlanAnalysis {
+  actualCost?: string;
   observations: VisualPlanObservation[];
   questions: string[];
   cached: boolean;
+}
+
+interface RemoteAnalysisAdmission {
+  remoteProcessing: true;
+  provider: 'openai';
+  store: false;
+  maxAbuseMonitoringDays: number;
+  transmission: 'selected_excerpts' | 'validated_single_page';
+  costCeilingUsdMicros: number;
+  estimatedCostUsdMicros: number;
+  requiresConsentVersion: string;
 }
 
 interface LocalTakeoffCapabilities {
@@ -187,6 +222,30 @@ function bytesLabel(bytes: number) {
 
 function quantityLabel(quantity: number, unit: string) {
   return `${quantity.toLocaleString('fr-FR', { maximumFractionDigits: unit === 'u' ? 0 : 2 })} ${unit}`;
+}
+
+function costOfRun(cached: unknown, cost: unknown) {
+  if (cached === true) return 'Réutilisation du résultat, sans nouveau coût IA.';
+  return typeof cost === 'number' && Number.isSafeInteger(cost) && cost >= 0
+    ? 'Coût réel de cette analyse · ' + usdMicrosLabel(cost)
+    : 'Coût réel à rapprocher du journal IA.';
+}
+
+function usdMicrosLabel(value: number) {
+  return `${(value / 1_000_000).toLocaleString('fr-FR', { minimumFractionDigits: 6, maximumFractionDigits: 6 })} USD`;
+}
+
+function parseRemoteAdmission(value: unknown): RemoteAnalysisAdmission {
+  const admission = value && typeof value === 'object' && 'admission' in value
+    ? (value as { admission?: Partial<RemoteAnalysisAdmission> }).admission
+    : undefined;
+  if (!admission || admission.remoteProcessing !== true || admission.provider !== 'openai' || admission.store !== false
+    || !Number.isSafeInteger(admission.estimatedCostUsdMicros) || !Number.isSafeInteger(admission.costCeilingUsdMicros)
+    || admission.requiresConsentVersion !== 'plan-document-remote-openai-v1'
+    || !['selected_excerpts', 'validated_single_page'].includes(admission.transmission ?? '')) {
+    throw new Error("L'estimation distante reçue est incomplète.");
+  }
+  return admission as RemoteAnalysisAdmission;
 }
 
 function defaultClassification(file: File): PlanClassification {
@@ -242,16 +301,34 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [page, setPage] = useState(1);
   const [tool, setTool] = useState<Tool>('select');
   const [draftPoints, setDraftPoints] = useState<NormalizedPoint[]>([]);
+  const [selectedZone, setSelectedZone] = useState<NormalizedPoint[]>([]);
+  const [zoneBusy, setZoneBusy] = useState(false);
+  const [zoneReading, setZoneReading] = useState<{
+    points: NormalizedPoint[];
+    key: string;
+    lines: Awaited<ReturnType<typeof readPlanZone>>;
+    message: string;
+    focus?: number;
+  }>();
+  const [viewTransform, setViewTransform] = useState<PlanViewTransform>(DEFAULT_PLAN_VIEW);
+  const [overlaysVisible, setOverlaysVisible] = useState(true);
+  const [readerFullscreen, setReaderFullscreen] = useState(false);
+  const [renderedPageSize, setRenderedPageSize] = useState<{ width: number; height: number }>();
+  const [readerViewportSize, setReaderViewportSize] = useState<{ width: number; height: number }>();
   const [calibrations, setCalibrations] = useState<Record<string, PageCalibration>>({});
   const [knownDistance, setKnownDistance] = useState('6');
   const [label, setLabel] = useState('Mur périphérique');
   const [lot, setLot] = useState('Maçonnerie');
   const [measurements, setMeasurements] = useState<WorkspaceMeasurement[]>([]);
   const [selectedMeasurementId, setSelectedMeasurementId] = useState<string>();
+  const [textOrigin, setTextOrigin] = useState<'pdf' | 'ocr'>('pdf');
   const [pageText, setPageText] = useState<string[]>([]);
   const [selectedExcerptIndices, setSelectedExcerptIndices] = useState<Set<number>>(new Set());
-  const [analysis, setAnalysis] = useState<{ observations: Array<{ excerpt: number; label: string; sourceText: string }>; questions: string[] }>();
+  const [analysis, setAnalysis] = useState<{ actualCost: string; observations: Array<{ excerpt: number; label: string; sourceText: string }>; questions: string[] }>();
   const [analyzing, setAnalyzing] = useState(false);
+  const [analysisPreviewing, setAnalysisPreviewing] = useState(false);
+  const [analysisAdmission, setAnalysisAdmission] = useState<RemoteAnalysisAdmission>();
+  const [analysisConsentFor, setAnalysisConsentFor] = useState<string>();
   const [analysisError, setAnalysisError] = useState<string>();
   const [pageTakeoff, setTakeoffAnalysis] = useState<TakeoffAnalysis>();
   const [dossierSource, setDossierSource] = useState<{ page: DossierPage; factId?: string; measurementId?: string }>();
@@ -273,6 +350,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const [visualAnalysis, setVisualAnalysis] = useState<VisualPlanAnalysis>();
   const [visualAnalysisError, setVisualAnalysisError] = useState<string>();
   const [visualAnalyzing, setVisualAnalyzing] = useState(false);
+  const [visualPreviewing, setVisualPreviewing] = useState(false);
+  const [visualAdmission, setVisualAdmission] = useState<RemoteAnalysisAdmission>();
   const [visionConsentFor, setVisionConsentFor] = useState<string>();
   const [recordedVision, setRecordedVision] = useState<(typeof recordedVisionBySha256)[string]>();
   const [visualAnalysisRecorded, setVisualAnalysisRecorded] = useState(false);
@@ -307,6 +386,9 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const visualAnalysisRequestRef = useRef(0);
   const pendingDossierPage = useRef<number | undefined>(undefined);
   const planViewRef = useRef<HTMLDivElement>(null);
+  const readerFullscreenRef = useRef<HTMLDivElement>(null);
+  const readerViewportRef = useRef<HTMLDivElement>(null);
+  const panGestureRef = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined);
 
   const selectedListDocument = documents.find((document) => document.versionId === selectedDocumentId);
   const selectedDocument = selectedListDocument?.status === 'ready' ? selectedListDocument : undefined;
@@ -353,6 +435,19 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   const selectedTakeoff = takeoffAnalysis?.measurements.find((measurement) => measurement.id === activeTakeoffId);
   const activeFactId = selectedTakeoffFactId ?? (!activeTakeoffId && !pageTakeoff ? openedDossier?.factId : undefined);
   const selectedTakeoffFact = takeoffAnalysis?.facts.find((fact) => fact.id === activeFactId);
+  const suggestedRotation = suggestPlanRotation(renderedPageSize, readerViewportSize);
+  const allowZone = capabilityEnabled && localCapabilities.loaded && localCapabilities.autoTakeoff
+    && localCapabilities.localOcr && !!selectedFile?.size && !!renderedPageSize && !loadingPage;
+  const zoneKey = pageKey + ':' + viewTransform.rotation;
+  const activeZone = allowZone && tool === 'zone' && zoneReading?.points === selectedZone && zoneReading.key === zoneKey
+    ? zoneReading : undefined;
+  const zoneHighlight = activeZone?.focus === undefined ? undefined : activeZone.lines[activeZone.focus]?.bounds;
+  const submittedExcerpts = pageText
+    .map((text, index) => ({ text, index }))
+    .filter(({ index }) => selectedExcerptIndices.has(index))
+    .slice(0, 32)
+    .map(({ text }) => text.slice(0, 160));
+  const analysisConsentKey = `${pageKey}:${submittedExcerpts.join('\u001f')}`;
   const measurementsByLot = useMemo(() => {
     const groups = new Map<string, WorkspaceMeasurement[]>();
     for (const measurement of measurements) {
@@ -365,6 +460,22 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
 
   const automaticReadingAllowed = localCapabilities.autoTakeoff
     && (selectedFile?.type === 'application/pdf' || localCapabilities.localOcr);
+
+  useEffect(() => {
+    const viewport = readerViewportRef.current;
+    if (!viewport) return;
+    const update = () => setReaderViewportSize({ width: viewport.clientWidth, height: viewport.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [selectedVersionId]);
+
+  useEffect(() => {
+    const update = () => setReaderFullscreen(document.fullscreenElement === readerFullscreenRef.current);
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
 
   useEffect(() => {
     setCorrectionQuantity(selectedMeasurement ? String(selectedMeasurement.quantity).replace('.', ',') : '');
@@ -612,8 +723,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setPage(pendingDossierPage.current ?? 1);
     pendingDossierPage.current = undefined;
     setDraftPoints([]);
+    setSelectedZone([]);
+    setViewTransform(DEFAULT_PLAN_VIEW);
     setTool('select');
     setAnalysis(undefined);
+    setAnalysisAdmission(undefined);
+    setAnalysisConsentFor(undefined);
     setAnalysisError(undefined);
     setAnalyzing(false);
     setTakeoffAnalysis(undefined);
@@ -624,6 +739,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setSelectedTakeoffFactId(undefined);
     setTakeoffPageSize(undefined);
     setVisualAnalysis(undefined);
+    setVisualAdmission(undefined);
+    setVisionConsentFor(undefined);
     setVisualAnalysisError(undefined);
     setVisualAnalyzing(false);
     setVisualAnalysisRecorded(false);
@@ -633,7 +750,12 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
   }, [selectedDocumentId]);
 
   useEffect(() => {
+    setDraftPoints([]);
+    setSelectedZone([]);
+    setViewTransform(DEFAULT_PLAN_VIEW);
     setAnalysis(undefined);
+    setAnalysisAdmission(undefined);
+    setAnalysisConsentFor(undefined);
     setAnalysisError(undefined);
     setAnalyzing(false);
     setTakeoffAnalysis(undefined);
@@ -644,6 +766,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setSelectedTakeoffFactId(undefined);
     setTakeoffPageSize(undefined);
     setVisualAnalysis(undefined);
+    setVisualAdmission(undefined);
+    setVisionConsentFor(undefined);
     setVisualAnalysisError(undefined);
     setVisualAnalyzing(false);
     setVisualAnalysisRecorded(false);
@@ -673,6 +797,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     const context = canvas.getContext('2d');
     if (context) context.clearRect(0, 0, canvas.width, canvas.height);
     setLoadingPage(true);
+    setRenderedPageSize(undefined);
+    setTextOrigin('pdf');
     setPageText([]);
 
     void clearPreviewResources().then(async () => {
@@ -690,7 +816,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               ? { ...document, pageCount: preview.pageCount }
               : document));
           const excerpts = await preview.renderPage(Math.min(page, preview.pageCount), canvas);
-          if (active) setPageText(excerpts);
+          if (active) {
+            setPageText(excerpts);
+            setRenderedPageSize({ width: canvas.width, height: canvas.height });
+          }
         } else {
           const url = URL.createObjectURL(selectedFile);
           imageUrlRef.current = url;
@@ -705,6 +834,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             canvas.width = image.naturalWidth;
             canvas.height = image.naturalHeight;
             canvas.getContext('2d', { alpha: false })?.drawImage(image, 0, 0);
+            setRenderedPageSize({ width: canvas.width, height: canvas.height });
             setLoadingPage(false);
           };
           image.onerror = () => active && setNotice("Cette image ne peut pas être affichée.");
@@ -727,11 +857,16 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     ? measurements.filter((measurement) =>
         measurement.documentVersionId === selectedDocument.versionId && measurement.pageNumber === page)
     : [], [measurements, page, selectedDocument]);
-  const dimensionRead = useMemo(() => readPlanDimensions(pageText), [pageText]);
+  const dimensionRead = useMemo(() => readPlanDimensions(pageText, textOrigin), [pageText, textOrigin]);
 
   useEffect(() => {
     setSelectedExcerptIndices(new Set(dimensionRead.candidates.map((candidate) => candidate.excerptIndex)));
   }, [dimensionRead]);
+
+  useEffect(() => {
+    setAnalysisAdmission(undefined);
+    setAnalysisConsentFor(undefined);
+  }, [analysisConsentKey]);
 
   async function removeDocument(document: LocalPlanDocument) {
     if (mode === 'project') {
@@ -749,17 +884,62 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setSelectedDocumentId((current) => current === document.versionId ? undefined : current);
   }
 
-  function handleCanvasClick(event: React.MouseEvent<HTMLDivElement>) {
+  function handleCanvasClick(event: React.MouseEvent<SVGSVGElement>) {
     if (tool === 'select' || !selectedDocument) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const cursor = event.currentTarget.createSVGPoint();
+    cursor.x = event.clientX;
+    cursor.y = event.clientY;
+    const source = cursor.matrixTransform(matrix.inverse());
     const point = clampPoint({
-      x: (event.clientX - rect.left) / rect.width,
-      y: (event.clientY - rect.top) / rect.height,
+      x: source.x / 1000,
+      y: source.y / 1000,
     });
+    if (tool === 'zone') {
+      setSelectedZone((current) => current.length >= 2 ? [point] : [...current, point]);
+      return;
+    }
     setDraftPoints((current) => {
       if (tool === 'calibrate') return current.length >= 2 ? [point] : [...current, point];
       return [...current, point];
     });
+  }
+
+  function beginPan(event: React.PointerEvent<HTMLDivElement>) {
+    if (tool !== 'select' || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panGestureRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+
+  function movePan(event: React.PointerEvent<HTMLDivElement>) {
+    const gesture = panGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - gesture.x;
+    const deltaY = event.clientY - gesture.y;
+    panGestureRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    setViewTransform((current) => panPlanView(current, deltaX, deltaY));
+  }
+
+  function endPan(event: React.PointerEvent<HTMLDivElement>) {
+    if (panGestureRef.current?.pointerId !== event.pointerId) return;
+    panGestureRef.current = undefined;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
+  function zoomWithWheel(event: React.WheelEvent<HTMLDivElement>) {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    setViewTransform((current) => zoomPlanView(current, event.deltaY < 0 ? 1.1 : 0.9));
+  }
+
+  async function toggleReaderFullscreen() {
+    try {
+      if (document.fullscreenElement === readerFullscreenRef.current) await document.exitFullscreen();
+      else await readerFullscreenRef.current?.requestFullscreen();
+    } catch {
+      setNotice("Le plein écran n'est pas disponible dans ce navigateur.");
+    }
   }
 
   function saveCalibration() {
@@ -973,7 +1153,25 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function readSelectedZone() {
+    if (!allowZone || selectedZone.length !== 2 || !canvasRef.current || takeoffAnalyzing || zoneBusy) return;
+    setZoneBusy(true);
+    setZoneReading(undefined);
+    const selection = { points: selectedZone, key: zoneKey };
+    try {
+      const lines = await readPlanZone(canvasRef.current, selectedZone, viewTransform.rotation);
+      setZoneReading({ ...selection, lines, message: lines.length
+        ? 'Repères OCR à vérifier. Sélectionnez une ligne pour la situer. Aucun transfert au devis.'
+        : 'Aucun texte lisible. Ajustez la zone ou tournez le plan.' });
+    } catch (error) {
+      setZoneReading({ ...selection, lines: [], message: error instanceof Error ? error.message : 'Lecture locale interrompue.' });
+    } finally {
+      setZoneBusy(false);
+    }
+  }
+
   async function analyzeCurrentPage() {
+    if (zoneBusy) return;
     if (!selectedDocument || !selectedFile || !canvasRef.current || loadingPage) return;
     if (!localCapabilities.autoTakeoff) {
       setTakeoffStatus('Les propositions automatiques ne sont pas ouvertes pour cette entreprise. La mesure manuelle reste disponible.');
@@ -1007,13 +1205,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
             return;
           }
           setTakeoffStatus('Page scannée détectée · OCR local en cours…');
-          const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress);
-          input = {
-            ...input,
-            pageSize: { width: canvasRef.current.width, height: canvasRef.current.height, unit: 'px' as const },
-            textRuns: ocr.textRuns,
-            vectorPaths: undefined,
-          };
+          const ocr = await recognizePlanCanvas(canvasRef.current, setTakeoffProgress, input.vectorPaths?.length);
+          input = mergeOcrTextRuns(input, ocr.textRuns);
+          if (takeoffRequestRef.current !== requestId) return;
+          setTextOrigin('ocr');
           setPageText(ocr.textRuns.map((run) => run.text));
           setTakeoffStatus(`${ocr.textRuns.length} ligne(s) lue(s) localement · analyse des cotes…`);
         } else {
@@ -1028,6 +1223,8 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           pageSize: { width: canvasRef.current.width, height: canvasRef.current.height, unit: 'px' as const },
           textRuns: ocr.textRuns,
         };
+        if (takeoffRequestRef.current !== requestId) return;
+        setTextOrigin('ocr');
         setPageText(ocr.textRuns.map((run) => run.text));
         setTakeoffStatus(`${ocr.textRuns.length} ligne(s) lue(s) localement · analyse des cotes…`);
       }
@@ -1287,8 +1484,27 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function previewPageVisualAnalysis() {
+    if (!selectedDocument || !localCapabilities.documentAi || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    setVisualPreviewing(true);
+    setVisualAdmission(undefined);
+    setVisionConsentFor(undefined);
+    setVisualAnalysisError(undefined);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-plan-visual', {
+        body: { action: 'preview', projectId, versionId: selectedDocument.versionId, page: 1 },
+      });
+      if (error) throw error;
+      setVisualAdmission(parseRemoteAdmission(data));
+    } catch (error) {
+      setVisualAnalysisError(visualAnalysisFailureMessage(error));
+    } finally {
+      setVisualPreviewing(false);
+    }
+  }
+
   async function analyzePageVisually() {
-    if (!selectedDocument || !localCapabilities.documentAi || visionConsentFor !== pageKey || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
+    if (!selectedDocument || !visualAdmission || !localCapabilities.documentAi || visionConsentFor !== pageKey || mode !== 'project' || !PLAN_VISION_ENABLED || selectedDocument.pageCount !== 1 || page !== 1) return;
     setVisionConsentFor(undefined);
     const requestId = visualAnalysisRequestRef.current + 1;
     visualAnalysisRequestRef.current = requestId;
@@ -1298,7 +1514,10 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     setVisualAnalysisError(undefined);
     try {
       const { data, error } = await supabase.functions.invoke('analyze-plan-visual', {
-        body: { projectId, versionId: selectedDocument.versionId, page: 1, consent: true },
+        body: {
+          action: 'analyze', projectId, versionId: selectedDocument.versionId, page: 1,
+          consent: { accepted: true, provider: 'openai', version: visualAdmission.requiresConsentVersion },
+        },
       });
       if (error) throw error;
       if (visualAnalysisRequestRef.current !== requestId) return;
@@ -1317,6 +1536,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           }))
         : [];
       setVisualAnalysis({
+        actualCost: costOfRun(data?.cached, data?.processing?.actualCostUsdMicros),
         observations,
         questions: Array.isArray(data?.questions) ? data.questions.filter((question: unknown) => typeof question === 'string').slice(0, 12) : [],
         cached: data?.cached === true,
@@ -1388,29 +1608,46 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
+  async function previewTextExcerpts() {
+    if (!selectedDocument || !localCapabilities.documentAi || !submittedExcerpts.length || mode === 'demo') return;
+    setAnalysisPreviewing(true);
+    setAnalysisAdmission(undefined);
+    setAnalysisConsentFor(undefined);
+    setAnalysisError(undefined);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-plan-page', {
+        body: { action: 'preview', projectId, versionId: selectedDocument.versionId, page, excerpts: submittedExcerpts },
+      });
+      if (error) throw error;
+      setAnalysisAdmission(parseRemoteAdmission(data));
+    } catch {
+      setAnalysisError("L'estimation de l'analyse distante n'a pas abouti. Aucun extrait ne peut être envoyé.");
+    } finally {
+      setAnalysisPreviewing(false);
+    }
+  }
+
   async function analyzeTextExcerpts() {
-    if (!selectedDocument || !localCapabilities.documentAi || !selectedExcerptIndices.size || mode === 'demo') return;
+    if (!selectedDocument || !analysisAdmission || analysisConsentFor !== analysisConsentKey || !localCapabilities.documentAi || !submittedExcerpts.length || mode === 'demo') return;
     const requestId = analysisRequestRef.current + 1;
     analysisRequestRef.current = requestId;
-    const submittedExcerpts = pageText
-      .map((text, index) => ({ text, index }))
-      .filter(({ index }) => selectedExcerptIndices.has(index))
-      .slice(0, 32)
-      .map(({ text }) => text.slice(0, 160));
+    setAnalysisConsentFor(undefined);
     setAnalyzing(true);
     setAnalysisError(undefined);
     try {
       const { data, error } = await supabase.functions.invoke('analyze-plan-page', {
         body: {
-          projectId,
+          action: 'analyze', projectId,
           versionId: selectedDocument.versionId,
           page,
           excerpts: submittedExcerpts,
+          consent: { accepted: true, provider: 'openai', version: analysisAdmission.requiresConsentVersion },
         },
       });
       if (error) throw error;
       if (analysisRequestRef.current !== requestId) return;
       setAnalysis({
+        actualCost: costOfRun(data?.cached, data?.processing?.actualCostUsdMicros),
         observations: Array.isArray(data?.observations) ? data.observations.map((observation: { excerpt: number; label: string }) => ({
           ...observation,
           sourceText: submittedExcerpts[observation.excerpt] ?? 'Extrait source indisponible',
@@ -1424,8 +1661,11 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
     }
   }
 
-  const hasEnoughPoints = tool !== 'select' && tool !== 'calibrate'
-    && draftPoints.length >= requiredPointCount(tool);
+  const measurementTool = (['length', 'area', 'count', 'volume'] as Tool[]).includes(tool)
+    ? tool as MeasurementKind
+    : undefined;
+  const hasEnoughPoints = measurementTool !== undefined
+    && draftPoints.length >= requiredPointCount(measurementTool);
 
   return (
     <div className="min-w-0 max-w-full space-y-4" data-testid="plans-workspace">
@@ -1442,19 +1682,23 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         </div>
       )}
 
-      <Card className="border-slate-800 bg-brand-darkCard">
+      <Card id="atelier-documents" tabIndex={-1} className="scroll-mt-24 border-slate-800 bg-brand-darkCard">
         <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle className="text-xl text-white">Plans & métrés</CardTitle>
-              <p className="mt-1 text-sm text-slate-400">Mesurez sur le plan, contrôlez la source, puis validez avant le devis.</p>
-            </div>
-            <div className="flex max-w-full flex-wrap items-center justify-end gap-2 text-xs text-slate-400">
-              <span className="rounded-full border border-slate-700 px-3 py-1">1 · Documents</span>
-              <span className="rounded-full border border-slate-700 px-3 py-1">2 · Mesures</span>
-              <span className="rounded-full border border-slate-700 px-3 py-1">3 · Validation</span>
-            </div>
+          <div>
+            <CardTitle className="text-xl text-white">Plans & métrés</CardTitle>
+            <p className="mt-1 text-sm text-slate-400">Du document source au devis, chaque quantité reste contrôlable.</p>
           </div>
+          <nav className="-mx-1 overflow-x-auto px-1 pb-1" aria-label="Parcours Plans et métrés">
+            <ol className="flex min-w-max gap-2 text-xs">
+              {PLAN_WORKFLOW_STEPS.map(([label, target], index) => (
+                <li key={target}>
+                  <a href={`#${target}`} className="inline-flex min-h-9 items-center rounded-full border border-slate-700 px-3 py-1.5 text-slate-300 transition hover:border-cyan-500/60 hover:text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+                    <span className="mr-1.5 text-cyan-300">{index + 1}</span>{label}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
         </CardHeader>
         <CardContent className="space-y-4">
           <div
@@ -1525,26 +1769,31 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
         Ouvrir le dossier témoin V1.3.3
       </Button>}
       {capabilityEnabled && localCapabilities.autoTakeoff && (
-        <PlanDossier key={projectId} documents={documents.filter(({ status }) => status === 'ready')}
-          onOpen={openDossierPage}
-          persistence={verifiedFixture ? {
-            scope: projectId, consent: 'synthetic-fixture', allowedVersionIds: [SYNTHETIC_KNOWLEDGE_VERSION],
-          } : undefined}
-          onUseHeightSuggestion={(suggestion) => void applyHeightSuggestion(suggestion)}
-          onReview={(pages, blocked, reconciliation) => {
-            setDossierPages(pages);
-            setDossierBlockedMeasurements(reconciliation.blockedMeasurementIds);
-            setDossierSource(undefined);
-            setDossierBlocked((current) => {
-              const next = new Set(current);
-              pages.forEach(({ key }) => next.delete(key));
-              blocked.forEach((key) => next.add(key));
-              return next;
-            });
-          }} />
+        <div id="atelier-analysis" tabIndex={-1} className="scroll-mt-24">
+          <PlanDossier key={projectId} documents={documents.filter(({ status }) => status === 'ready')}
+            localOcr={localCapabilities.localOcr === true}
+            onOpen={openDossierPage}
+            persistence={verifiedFixture ? {
+              scope: projectId, consent: 'synthetic-fixture', allowedVersionIds: [SYNTHETIC_KNOWLEDGE_VERSION],
+            } : undefined}
+            onUseHeightSuggestion={(suggestion) => void applyHeightSuggestion(suggestion)}
+            onReview={(pages, blocked, reconciliation) => {
+              setDossierPages(pages);
+              setDossierBlockedMeasurements(reconciliation.blockedMeasurementIds);
+              setDossierSource(undefined);
+              setDossierBlocked((current) => {
+                const next = new Set(current);
+                pages.forEach(({ key }) => next.delete(key));
+                blocked.forEach((key) => next.add(key));
+                return next;
+              });
+            }} />
+        </div>
       )}
-      {capabilityEnabled && <ProjectKnowledgePanel facts={knowledgeFacts} disabled={knowledgeWorking || saving}
-        onSave={async (draft, previousId) => !!await writeKnowledge(draft, previousId)} onSource={openKnowledgeSource} />}
+      {capabilityEnabled && <div id="atelier-refinement" tabIndex={-1} className="scroll-mt-24">
+        <ProjectKnowledgePanel facts={knowledgeFacts} disabled={knowledgeWorking || saving}
+          onSave={async (draft, previousId) => !!await writeKnowledge(draft, previousId)} onSource={openKnowledgeSource} />
+      </div>}
       {mode === 'demo' && verifiedFixture && <ProjectKnowledgeDemoRefinement facts={knowledgeFacts} projectId={projectId} />}
       {mode === 'demo' && verifiedFixture && <PlanVolumeView scene={volumeScene} selectedMeasurementId={selectedMeasurementId}
         onSelectMeasurement={(id) => {
@@ -1561,7 +1810,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
           onSelect={(id) => { setSelectedMeasurementId(id); goToPlan(selectedDocument.versionId, page); }} /></div>}
       {selectedDocument && (
         <div ref={planViewRef} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,.75fr)]">
-          <Card className="min-w-0 overflow-hidden border-slate-800 bg-brand-darkCard">
+          <Card ref={readerFullscreenRef} id="atelier-verifications" tabIndex={-1} className={cn('min-w-0 scroll-mt-24 overflow-hidden border-slate-800 bg-brand-darkCard', readerFullscreen && 'h-screen rounded-none bg-slate-950')}>
             <CardHeader className="min-w-0 border-b border-slate-800 pb-3">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -1592,23 +1841,49 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               </div>
             </CardHeader>
             <CardContent className="min-w-0 p-0">
+              <PlanReaderToolbar
+                view={viewTransform}
+                overlaysVisible={overlaysVisible}
+                fullscreen={readerFullscreen}
+                suggestedRotation={suggestedRotation}
+                onRotate={(direction) => setViewTransform((current) => rotatePlanView(current, direction))}
+                onZoom={(factor) => setViewTransform((current) => zoomPlanView(current, factor))}
+                onReset={() => setViewTransform(DEFAULT_PLAN_VIEW)}
+                onToggleOverlays={() => setOverlaysVisible((current) => !current)}
+                onToggleFullscreen={() => void toggleReaderFullscreen()}
+                onApplySuggestion={() => setViewTransform((current) => ({ ...current, rotation: suggestedRotation ?? current.rotation, panX: 0, panY: 0 }))}
+              />
               <div className="flex min-w-0 max-w-full flex-wrap gap-2 border-b border-slate-800 p-3" aria-label="Outils de mesure">
-                <ToolButton active={tool === 'select'} onClick={() => { setTool('select'); setDraftPoints([]); }} icon={MousePointer2}>Consulter</ToolButton>
+                <ToolButton active={tool === 'select'} onClick={() => { setTool('select'); setDraftPoints([]); }} icon={MousePointer2}>Déplacer</ToolButton>
+                <ToolButton active={tool === 'zone'} onClick={() => { setTool('zone'); setDraftPoints([]); setSelectedZone([]); }} icon={Focus}>Sélectionner une zone</ToolButton>
                 <ToolButton active={tool === 'calibrate'} onClick={() => { setTool('calibrate'); setDraftPoints([]); }} icon={Ruler}>Calibrer</ToolButton>
                 <ToolButton active={tool === 'length'} onClick={() => { setTool('length'); setDraftPoints([]); }} icon={ScanLine}>Longueur</ToolButton>
                 <ToolButton active={tool === 'area'} onClick={() => { setTool('area'); setDraftPoints([]); }} icon={Shapes}>Surface</ToolButton>
                 <ToolButton active={tool === 'count'} onClick={() => { setTool('count'); setDraftPoints([]); }} icon={Plus}>Compter</ToolButton>
               </div>
 
-              <div className="relative min-w-0 max-w-full min-h-[260px] overflow-auto bg-slate-950 p-3 sm:min-h-[420px] sm:p-5">
+              <div ref={readerViewportRef}
+                className={cn('relative min-w-0 max-w-full overflow-hidden bg-slate-950 p-3 sm:p-5', readerFullscreen ? 'h-[calc(100vh-13rem)] min-h-0' : 'min-h-[300px] sm:min-h-[520px]')}
+                style={{ touchAction: 'none' }}
+                onPointerDown={beginPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onWheel={zoomWithWheel}
+                aria-label="Lecteur du plan. Faites glisser pour déplacer. Contrôle et molette pour zoomer.">
                 {loadingPage && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70"><Loader2 className="h-7 w-7 animate-spin text-cyan-300" /></div>}
-                <div className={cn('relative mx-auto min-w-0 w-fit max-w-full select-none bg-white shadow-2xl', tool !== 'select' && 'cursor-crosshair')}
-                  onClick={handleCanvasClick} data-testid="plan-canvas">
+                <div className={cn('relative mx-auto min-w-0 w-fit max-w-full select-none bg-white shadow-2xl will-change-transform', tool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair')}
+                  style={{ transform: `translate(${viewTransform.panX}px, ${viewTransform.panY}px) scale(${viewTransform.zoom}) rotate(${viewTransform.rotation}deg)`, transformOrigin: 'center center' }}
+                  data-testid="plan-canvas">
                   <canvas ref={canvasRef} className="block h-auto min-w-0 max-h-[72vh] max-w-full" />
-                  <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-label="Annotations du plan">
+                  <svg viewBox="0 0 1000 1000" preserveAspectRatio="none"
+                    className={cn('absolute inset-0 h-full w-full', tool === 'select' ? 'pointer-events-none' : 'pointer-events-auto')}
+                    onClick={handleCanvasClick} aria-label="Annotations du plan">
                     {overlayMeasurements.map((measurement) => (
                       <MeasurementShape key={measurement.id} measurement={measurement} selected={measurement.id === selectedMeasurementId} />
                     ))}
+                     {overlaysVisible && takeoffAnalysis?.measurements.filter(({ id }) => id !== selectedTakeoff?.id).map((measurement) => (
+                       <TakeoffShape key={measurement.id} measurement={measurement} muted />
+                     ))}
+                     {overlaysVisible && takeoffAnalysis?.facts.filter(({ id }) => id !== selectedTakeoffFact?.id).map((fact) => (
+                       <TakeoffFactShape key={fact.id} fact={fact} muted />
+                     ))}
                     {selectedTakeoff && <TakeoffShape measurement={selectedTakeoff} />}
                     {selectedTakeoffFact && <TakeoffFactShape fact={selectedTakeoffFact} />}
                     {knowledgeSource?.source_version_id === selectedVersionId && knowledgeSource?.source_page === page
@@ -1620,16 +1895,52 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       return <rect key={`${observation.kind}-${index}`} x={x0 * 1000} y={y0 * 1000} width={Math.max(4, (x1 - x0) * 1000)} height={Math.max(4, (y1 - y0) * 1000)} fill="rgba(168,85,247,.12)" stroke="#c084fc" strokeWidth="5" strokeDasharray="12 8" />;
                     })}
                     {calibration && <polyline points={calibration.points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill="none" stroke="#22d3ee" strokeWidth="6" strokeDasharray="14 10" />}
+                     {zoneHighlight && <rect data-testid="ocr-zone-highlight" x={zoneHighlight.x * 1000} y={zoneHighlight.y * 1000}
+                       width={zoneHighlight.width * 1000} height={zoneHighlight.height * 1000}
+                       fill="rgba(251,191,36,.25)" stroke="#d97706" strokeWidth="2" />}
+                     {selectedZone.length === 2 && <rect
+                       x={Math.min(selectedZone[0].x, selectedZone[1].x) * 1000}
+                       y={Math.min(selectedZone[0].y, selectedZone[1].y) * 1000}
+                       width={Math.abs(selectedZone[1].x - selectedZone[0].x) * 1000}
+                       height={Math.abs(selectedZone[1].y - selectedZone[0].y) * 1000}
+                       fill="rgba(14,165,233,.12)" stroke="#38bdf8" strokeWidth="7" strokeDasharray="14 8" />}
+                     {tool === 'zone' && selectedZone.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="11" fill="#38bdf8" stroke="white" strokeWidth="4" />)}
                     {draftPoints.length > 1 && <polyline points={draftPoints.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill={tool === 'area' ? 'rgba(34,211,238,.18)' : 'none'} stroke="#f59e0b" strokeWidth="7" />}
                     {draftPoints.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="11" fill="#f59e0b" stroke="white" strokeWidth="4" />)}
                   </svg>
                 </div>
               </div>
 
+              {tool === 'zone' && (
+                <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 p-4 text-xs text-slate-300">
+                  <p className="min-w-48 flex-1">Cliquez deux coins opposés. La zone reste liée aux coordonnées source, même après rotation ou zoom.</p>
+                  {allowZone && <Button type="button" size="sm" disabled={selectedZone.length !== 2 || zoneBusy || takeoffAnalyzing}
+                    onClick={() => void readSelectedZone()}>{zoneBusy ? 'Lecture locale…' : 'Lire la zone en local'}</Button>}
+                  <Button type="button" variant="ghost" size="sm" disabled={!selectedZone.length} onClick={() => setSelectedZone([])}>Effacer la zone</Button>
+                  {selectedZone.length === 2 && !loadingPage && <RectangleReview
+                    key={pageKey + JSON.stringify(selectedZone)} page={page} calibration={calibration} points={selectedZone}
+                    onPrepare={(outline) => {
+                      setDraftPoints(outline);
+                      setTool('area');
+                      setSelectedZone([]);
+                      setNotice('Contrôlez le tracé, le libellé et le lot avant d’ajouter le métré.');
+                    }} />}
+                  {activeZone && <div className="w-full min-w-0">
+                    <p role="status">{activeZone.message}</p>
+                    <div className="mt-2 flex max-h-44 flex-wrap gap-2 overflow-auto">
+                      {activeZone.lines.map((line, index) => <button key={index} type="button"
+                        aria-pressed={activeZone.focus === index}
+                        className="max-w-full break-words rounded border border-slate-600 px-3 py-2 text-left aria-pressed:border-amber-400"
+                        onClick={() => setZoneReading({ ...activeZone, focus: index })}>{line.text}</button>)}
+                    </div>
+                  </div>}
+                </div>
+              )}
+
               {tool === 'calibrate' && (
                 <div className="flex flex-wrap items-end gap-3 border-t border-slate-800 p-4">
                   <div><Label htmlFor="known-distance" className="text-xs text-slate-300">Cote réelle connue (m)</Label><Input id="known-distance" value={knownDistance} onChange={(event) => setKnownDistance(event.target.value)} className="mt-1 w-32 bg-slate-950" inputMode="decimal" /></div>
-                  <p className="min-w-48 flex-1 text-xs text-slate-400">Cliquez les deux extrémités d’une cote écrite sur le plan. Une page sans référence reste non calibrée.</p>
+                  <p className="min-w-48 flex-1 text-xs text-slate-400"><strong className="text-slate-200">{draftPoints.length}/2 points.</strong> Cliquez les extrémités d’une cote écrite, saisissez sa longueur réelle, puis validez. Une page sans référence reste non calibrée.</p>
                   <Button type="button" size="sm" disabled={draftPoints.length !== 2} onClick={saveCalibration}>Valider l’échelle</Button>
                 </div>
               )}
@@ -1656,7 +1967,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                       <p className="mt-1 text-xs text-slate-400">Lecture locale des textes, cotes et contours. Un scan utilise un OCR français borné à 6 millions de pixels et 30 secondes.</p>
                     </div>
                   </div>
-                  <Button type="button" className="mt-3 w-full" disabled={loadingPage || takeoffAnalyzing || !localCapabilities.loaded || !automaticReadingAllowed} onClick={() => void analyzeCurrentPage()}>
+                  <Button type="button" className="mt-3 w-full" disabled={loadingPage || zoneBusy || takeoffAnalyzing || !localCapabilities.loaded || !automaticReadingAllowed} onClick={() => void analyzeCurrentPage()}>
                     {takeoffAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
                     {takeoffAnalyzing ? 'Lecture en cours…' : 'Analyser automatiquement'}
                   </Button>
@@ -1761,17 +2072,27 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                 {mode === 'project' && localCapabilities.documentAi && PLAN_VISION_ENABLED && selectedDocument.pageCount === 1 && page === 1 && (
                   <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-3">
                     <p className="text-sm font-medium text-white">Relecture visuelle facultative</p>
-                    <label className="mt-2 flex items-start gap-2 text-xs text-slate-300">
-                      <input type="checkbox" className="mt-0.5 accent-violet-400" checked={visionConsentFor === pageKey}
-                        onChange={(event) => setVisionConsentFor(event.currentTarget.checked ? pageKey : undefined)} />
-                      J’autorise l’envoi de cette page à OpenAI pour la relecture.
-                    </label>
-                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" disabled={visualAnalyzing || visionConsentFor !== pageKey} onClick={() => void analyzePageVisually()}>
+                    <Button type="button" variant="outline" className="mt-3 w-full border-violet-500/30" disabled={visualPreviewing || visualAnalyzing} onClick={() => void previewPageVisualAnalysis()}>
+                      {visualPreviewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                      Estimer avant envoi
+                    </Button>
+                    {visualAdmission && <div className="mt-2 rounded border border-violet-500/20 p-2 text-xs text-slate-300">
+                      <p><strong className="text-violet-100">Estimation calculée, non facturée :</strong> {usdMicrosLabel(visualAdmission.estimatedCostUsdMicros)}</p>
+                      <p><strong>Plafond maximal :</strong> {usdMicrosLabel(visualAdmission.costCeilingUsdMicros)}</p>
+                      <p className="mt-1 text-slate-400">Une page validée sera transmise à OpenAI. Historique API désactivé. Les contrôles anti-abus peuvent conserver le contenu jusqu’à {visualAdmission.maxAbuseMonitoringDays} jours, davantage en cas d’obligation légale ou de risque pour la sécurité.</p>
+                      <label className="mt-2 flex items-start gap-2 text-slate-200">
+                        <input type="checkbox" className="mt-0.5 accent-violet-400" checked={visionConsentFor === pageKey}
+                          onChange={(event) => setVisionConsentFor(event.currentTarget.checked ? pageKey : undefined)} />
+                        J’autorise cet envoi à OpenAI après lecture de l’estimation.
+                      </label>
+                    </div>}
+                    <Button type="button" variant="outline" className="mt-2 w-full border-violet-500/30" disabled={visualAnalyzing || !visualAdmission || visionConsentFor !== pageKey} onClick={() => void analyzePageVisually()}>
                       {visualAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                       Lire cette page avec OpenAI
                     </Button>
                     {visualAnalysisError && <p className="mt-2 text-xs text-red-300" role="alert">{visualAnalysisError}</p>}
                     {visualAnalysis && <div className="mt-3 space-y-2 text-xs">
+                      <p>{visualAnalysis.actualCost}</p>
                       <p className="text-violet-200">{visualAnalysis.cached ? 'Résultat déjà contrôlé en cache.' : 'Nouvelle relecture reçue.'}</p>
                       {visualAnalysis.observations.map((observation, index) => <div key={`${observation.kind}-${index}`} className="rounded border border-violet-500/20 p-2 text-slate-300"><strong className="text-violet-200">{observation.evidence === 'written' ? 'Texte relevé · à vérifier sur la page' : observation.evidence === 'visual' ? 'Hypothèse visuelle' : 'Point à vérifier'}</strong><p className="mt-1">{observation.text}</p></div>)}
                       {visualAnalysis.questions.map((question, index) => <p key={`visual-question-${index}`} className="text-amber-200">À confirmer : {question}</p>)}
@@ -1799,14 +2120,31 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
                   if (event.target.checked) next.add(index); else next.delete(index);
                   return next;
                 })} /><span>{text}</span></label>)}</fieldset> : <p className="text-sm text-slate-400">Aucun texte vectoriel lu sur cette page. Les scans restent mesurables manuellement.</p>}
-                {localCapabilities.documentAi && <><Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !selectedExcerptIndices.size || analyzing} onClick={() => void analyzeTextExcerpts()}>
-                  {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                  Analyser le texte sélectionné
-                </Button>
-                <p className="text-xs text-slate-500">Envoi explicite des extraits affichés. L’IA décrit des indices et ne crée aucune quantité.</p></>}
+                {localCapabilities.documentAi && <>
+                  <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || !submittedExcerpts.length || analyzing || analysisPreviewing} onClick={() => void previewTextExcerpts()}>
+                    {analysisPreviewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                    Estimer l’analyse des extraits
+                  </Button>
+                  {analysisAdmission && <div className="rounded border border-cyan-500/20 p-2 text-xs text-slate-300">
+                    <p><strong className="text-cyan-100">Estimation calculée, non facturée :</strong> {usdMicrosLabel(analysisAdmission.estimatedCostUsdMicros)}</p>
+                    <p><strong>Plafond maximal :</strong> {usdMicrosLabel(analysisAdmission.costCeilingUsdMicros)}</p>
+                    <p className="mt-1 text-slate-400">Seuls les extraits cochés seront transmis à OpenAI. Historique API désactivé. Les contrôles anti-abus peuvent conserver le contenu jusqu’à {analysisAdmission.maxAbuseMonitoringDays} jours, davantage en cas d’obligation légale ou de risque pour la sécurité.</p>
+                    <label className="mt-2 flex items-start gap-2 text-slate-200">
+                      <input type="checkbox" className="mt-0.5 accent-cyan-400" checked={analysisConsentFor === analysisConsentKey}
+                        onChange={(event) => setAnalysisConsentFor(event.currentTarget.checked ? analysisConsentKey : undefined)} />
+                      J’autorise cet envoi à OpenAI après lecture de l’estimation.
+                    </label>
+                  </div>}
+                  <Button type="button" variant="outline" className="w-full" disabled={mode === 'demo' || analyzing || !analysisAdmission || analysisConsentFor !== analysisConsentKey} onClick={() => void analyzeTextExcerpts()}>
+                    {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                    Analyser le texte sélectionné
+                  </Button>
+                  <p className="text-xs text-slate-500">L’IA décrit des indices et ne crée aucune quantité.</p>
+                </>}
                 {analysisError && <p className="text-xs text-red-300">{analysisError}</p>}
                 {analysis && <div className="space-y-2 rounded-md border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
                   {analysis.observations.map((observation, index) => <div key={index} className="rounded border border-cyan-500/20 p-2"><p>• {observation.label}</p><p className="mt-1 text-slate-500">Source : {observation.sourceText}</p></div>)}
+                  <p>{analysis.actualCost}</p>
                   {analysis.questions.map((question, index) => <p className="text-amber-200" key={`q-${index}`}>À confirmer : {question}</p>)}
                 </div>}
                 {mode === 'project' && localCapabilities.documentAi && <PlanAnalysisHistory projectId={projectId} versionId={selectedDocument.versionId} revision={analysis} />}
@@ -1826,15 +2164,14 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               <CardContent className="space-y-2">
                 {!measurements.length && <p className="text-sm text-slate-400">Aucun métré. Choisissez un outil sur le plan.</p>}
                 {measurements.map((measurement) => (
-                  <button type="button" key={measurement.id} onClick={() => {
+                  <button type="button" key={measurement.id} title={`Retrouver la source de ${measurement.label}`} onClick={() => {
                     setSelectedMeasurementId(measurement.id);
-                    const sourceDocument = documents.find((document) => document.versionId === measurement.documentVersionId);
-                    if (sourceDocument) setSelectedDocumentId(sourceDocument.versionId);
-                    setPage(measurement.pageNumber);
+                    goToPlan(measurement.documentVersionId, measurement.pageNumber);
                   }}
                     className={cn('w-full rounded-lg border p-3 text-left', selectedMeasurementId === measurement.id ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/30')}>
                     <span className="flex items-start justify-between gap-2"><span><span className="block text-sm font-medium text-white">{measurement.label}</span><span className="block text-xs text-slate-400">{measurement.lot} · page {measurement.pageNumber} · {TOOL_LABELS[measurement.kind]}</span></span><strong className="text-sm text-cyan-200">{quantityLabel(measurement.quantity, measurement.unit)}</strong></span>
                     <span className={cn('mt-2 inline-flex rounded-full px-2 py-0.5 text-[11px]', measurement.status === 'validated' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')}>{measurement.status === 'validated' ? 'Validé' : measurement.status === 'rejected' ? 'Obsolète' : 'À vérifier'}</span>
+                    <span className="sr-only">Retrouver la source sur le plan</span>
                   </button>
                 ))}
                 {measurementsByLot.map(([lotName, lotMeasurements]) => {
@@ -1850,7 +2187,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
               </CardContent>
             </Card>
 
-            <Card className="border-slate-800 bg-brand-darkCard">
+            <Card id="atelier-quote" tabIndex={-1} className="scroll-mt-24 border-slate-800 bg-brand-darkCard">
               <CardHeader className="pb-3"><CardTitle className="text-base text-white">Proposition de devis</CardTitle></CardHeader>
               <CardContent>
                 <p className="text-sm text-slate-400">{validatedMeasurements.length} métré(s) validé(s). Le devis existant ne sera pas modifié.</p>
@@ -1892,21 +2229,21 @@ function MeasurementShape({ measurement, selected }: { measurement: WorkspaceMea
   return <polyline points={rendered} fill={measurement.kind === 'area' ? `${color}33` : 'none'} stroke={color} strokeWidth={selected ? 10 : 7} />;
 }
 
-function TakeoffShape({ measurement }: { measurement: TakeoffMeasurement }) {
+function TakeoffShape({ measurement, muted = false }: { measurement: TakeoffMeasurement; muted?: boolean }) {
   const points = measurement.source.normalizedPoints;
   if (!points.length) return null;
   const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
   if (measurement.kind === 'count') {
-    return <>{points.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r="18" fill="rgba(34,211,238,.35)" stroke="#22d3ee" strokeWidth="6" />)}</>;
+    return <>{points.map((point, index) => <circle key={index} cx={point.x * 1000} cy={point.y * 1000} r={muted ? 12 : 18} fill={muted ? 'rgba(34,211,238,.12)' : 'rgba(34,211,238,.35)'} stroke="#22d3ee" strokeWidth={muted ? 3 : 6} />)}</>;
   }
-  return <polygon points={rendered} fill="rgba(34,211,238,.14)" stroke="#22d3ee" strokeWidth="7" strokeDasharray="15 9" />;
+  return <polygon points={rendered} fill={muted ? 'rgba(34,211,238,.05)' : 'rgba(34,211,238,.14)'} stroke="#22d3ee" strokeOpacity={muted ? .55 : 1} strokeWidth={muted ? 3 : 7} strokeDasharray="15 9" />;
 }
 
-function TakeoffFactShape({ fact }: { fact: TakeoffFact }) {
+function TakeoffFactShape({ fact, muted = false }: { fact: TakeoffFact; muted?: boolean }) {
   const points = fact.source.normalizedPoints;
   if (!points.length) return null;
   const rendered = points.map((point) => `${point.x * 1000},${point.y * 1000}`).join(' ');
-  return <polygon data-testid="takeoff-fact-source" points={rendered} fill="rgba(167,139,250,.2)" stroke="#a78bfa" strokeWidth="8" strokeDasharray="12 8" />;
+  return <polygon data-testid={muted ? undefined : 'takeoff-fact-source'} points={rendered} fill={muted ? 'rgba(167,139,250,.05)' : 'rgba(167,139,250,.2)'} stroke="#a78bfa" strokeOpacity={muted ? .5 : 1} strokeWidth={muted ? 3 : 8} strokeDasharray="12 8" />;
 }
 
 function takeoffFactValueLabel(fact: TakeoffFact) {

@@ -9,6 +9,16 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     SUPABASE_ANON_KEY: 'test-public',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service',
     OPENAI_API_KEY: 'test-provider',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED: 'true',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ORGANIZATION_ID:
+      '00000000-0000-4000-8000-000000000001',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_EXPIRES_AT: '2099-01-01T00:00:00Z',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_USAGES: 'plan_page_review,plan_analysis',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MODELS: 'gpt-6.1-terra,gpt-6.2-sol',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ROUTING_MODES: 'automatic',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_REASONING_EFFORTS: 'low',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_OUTPUT_TOKENS: '2400',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_PAGES_PER_MONTH: '12',
   };
   const previous = new Map(
     Object.keys(settings).map((key) => [key, Deno.env.get(key)]),
@@ -20,6 +30,12 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     versionId: id,
     page: 1,
     excerpts: ['Mur A : 6,00 m'],
+    action: 'analyze',
+    consent: {
+      accepted: true,
+      provider: 'openai',
+      version: 'plan-document-remote-openai-v1',
+    },
   };
   const trace: string[] = [];
   let cached: unknown = null;
@@ -117,7 +133,11 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       }],
       feature_entitlements: [{
         id,
-        limits: { max_pages_per_project_month: 12 },
+        limits: {
+          max_pages_per_project_month: 12,
+          max_cost_usd_micros: 800000,
+          max_output_tokens: 800,
+        },
       }],
       plan_ai_policies: [{
         id,
@@ -140,7 +160,9 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
         input_cost_usd_per_million: 2,
         output_cost_usd_per_million: 10,
         pricing_verified_at: '2026-12-03',
-        metadata_source: 'official',
+        metadata_source: 'https://developers.openai.com/models/gpt-6.2-sol',
+        context_window_tokens: 400000,
+        max_output_tokens: 32000,
       }],
     };
     if (!(key in rows)) throw Error('unknown fixture operation ' + key);
@@ -165,6 +187,13 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       throw Error('A Plans grant alone must not enable document AI');
     }
     documentAi = true;
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'false');
+    const closedAt = trace.length;
+    if ((await run()).status !== 403 ||
+      trace.slice(closedAt).includes('claim_plan_page_review')) {
+      throw Error('pilot revocation');
+    }
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'true');
     accessible = false;
     if ((await run()).status !== 404) throw Error('page visibility');
     accessible = true;
@@ -174,6 +203,22 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     if ((await run({ ...page, image: 'forbidden' })).status !== 400) {
       throw Error('modality');
     }
+    if ((await run({ ...page, consent: undefined })).status !== 400) {
+      throw Error('explicit consent');
+    }
+    const previewStart = trace.length;
+    const preview = await run({ ...page, action: 'preview', consent: undefined });
+    if (preview.status !== 200) throw Error('preview unavailable');
+    const admission = (await preview.json()).admission;
+    if (
+      admission?.costCeilingUsdMicros !== 800000 ||
+      admission?.requiresConsentVersion !== 'plan-document-remote-openai-v1'
+    ) throw Error('preview contract');
+    if (
+      trace.slice(previewStart).some((entry) =>
+        ['claim_plan_page_review', 'reserve_ai_budget', 'responses'].includes(entry)
+      )
+    ) throw Error('preview must not reserve or call provider');
     const res = await run();
     if (res.status !== 200) {
       throw Error(
@@ -181,7 +226,11 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       );
     }
     const output = await res.json();
-    if (output.cached !== false || output.observations[0].excerpt !== 0) {
+    if (
+      output.cached !== false || output.observations[0].excerpt !== 0 ||
+      output.processing?.actualCostUsdMicros !== 320 ||
+      output.source?.modelId !== 'gpt-6.2-sol'
+    ) {
       throw Error('classification');
     }
     const again = await run();

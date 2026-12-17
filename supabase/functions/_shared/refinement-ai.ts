@@ -5,7 +5,7 @@ import {
   type RefinementQuestion,
   type RefinementState,
 } from './btp-refinement.ts';
-import { selectAiRoute, type AiRouteRequest, type Complexity } from './ai-router.ts';
+import { selectAiRoute, type AiRoute, type AiRouteRequest, type Complexity } from './ai-router.ts';
 import { QUOTE_CLASSIFICATION_SCHEMA, validateQuoteClassification } from './quote-classification.ts';
 
 export interface RefinementAiPreferences {
@@ -30,6 +30,37 @@ interface RefinementAiDependencies {
     request: any,
     validate?: (content: string) => void,
   ) => Promise<any>;
+}
+
+const REASONING_OUTPUT_ALLOWANCE: Record<string, number> = {
+  none: 0,
+  minimal: 250,
+  low: 800,
+  medium: 1_400,
+  high: 2_400,
+  xhigh: 3_400,
+  max: 4_400,
+};
+
+/**
+ * The Responses API counts reasoning tokens inside the output allowance.
+ * Keep the task-specific answer budget small, add only the reasoning/context
+ * headroom the admitted route needs, then retain the route/model/FinOps cap as
+ * the final authority.
+ */
+export function resolveRefinementOutputTokens(
+  route: Pick<AiRoute, 'maxOutputTokens' | 'reasoningEffort'>,
+  complexity: Complexity,
+  state: RefinementState,
+): number {
+  const taskContentAllowance = 1_000 + complexity * 250;
+  const reasoningAllowance = REASONING_OUTPUT_ALLOWANCE[route.reasoningEffort] ?? 800;
+  const contextAllowance = Math.min(600, (state.facts.length + state.questions.length) * 40);
+  const desired = taskContentAllowance + reasoningAllowance + contextAllowance;
+  const admittedCap = Number.isFinite(route.maxOutputTokens) && route.maxOutputTokens > 0
+    ? Math.floor(route.maxOutputTokens)
+    : desired;
+  return Math.max(1, Math.min(admittedCap, desired));
 }
 
 export async function generateRefinementQuestions(
@@ -74,7 +105,7 @@ export async function generateRefinementQuestions(
       })),
     }),
     temperature: 0.2,
-    maxOutputTokens: Math.min(route.maxOutputTokens, 1600),
+    maxOutputTokens: resolveRefinementOutputTokens(route, complexity, state),
     reasoningEffort: route.reasoningEffort,
   }, (content) => {
     const payload = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''));

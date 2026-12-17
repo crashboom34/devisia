@@ -3,6 +3,14 @@ import {
   type TakeoffAnalysis, type TakeoffFact, type TakeoffMeasurement, type TakeoffPageSize,
 } from './takeoff';
 
+import { classifySheet, extractSpecifications, spatialKey, type SheetIdentity } from './sheet-review';
+import {
+  reconcileHybridReview,
+  recordedHybridReview,
+  type HybridFactProposal,
+  type HybridRecordedReview,
+} from './hybrid-review';
+
 export interface DossierDocument {
   id: string;
   versionId: string;
@@ -21,6 +29,10 @@ export interface DossierPage {
   pageSize: TakeoffPageSize;
   analysis: TakeoffAnalysis;
   needsOcr: boolean;
+  fingerprint?: string;
+  identity?: SheetIdentity;
+  specifications?: ReturnType<typeof extractSpecifications>;
+  hybridReview?: HybridRecordedReview;
 }
 
 export interface DossierIssue {
@@ -46,6 +58,7 @@ export interface DossierReconciliation {
   blockedPages: Set<string>;
   blockedMeasurementIds: Set<string>;
   heightSuggestions: DossierHeightSuggestion[];
+  hybridProposals: HybridFactProposal[];
 }
 
 export const MAX_DOSSIER_PAGES = 80;
@@ -64,7 +77,10 @@ export function currentDossierVersions<T extends DossierDocument>(documents: T[]
 
 async function documentBytes(document: DossierDocument, signal: AbortSignal) {
   if (!document.sizeBytes || document.sizeBytes > MAX_FILE_BYTES) throw new Error('Taille de PDF non admise.');
-  if (document.file.size) return new Uint8Array(await document.file.arrayBuffer());
+  if (document.file.size) {
+    if (document.file.size !== document.sizeBytes) throw new Error('Taille de version incohérente.');
+    return new Uint8Array(await document.file.arrayBuffer());
+  }
   if (!document.previewUrl) throw new Error('Aperçu indisponible. Rechargez le chantier.');
   const response = await fetch(document.previewUrl, { credentials: 'omit', cache: 'no-store', signal });
   if (!response.ok || !response.body) throw new Error('Aperçu indisponible. Rechargez le chantier.');
@@ -93,9 +109,30 @@ export async function readPlanDossier(
   signal: AbortSignal,
   onProgress: (progress: { done: number; total: number; name: string }) => void,
   onSkip: (message: string) => void,
-) {
+  options: {localOcr?: boolean; onFailure?: (versionId: string) => void} = {},
+): Promise<DossierPage[]> {
+  const deadline = AbortSignal.timeout(180_000);
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  signal.throwIfAborted();
+  signal.addEventListener('abort', cancel, {once: true});
+  deadline.addEventListener('abort', cancel, {once: true});
+  try {
+    return await readSelected(documents, cache, task.signal, onProgress, onSkip, options);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    deadline.removeEventListener('abort', cancel);
+  }
+}
+
+async function readSelected(
+  documents: DossierDocument[], cache: Map<string, DossierPage>, signal: AbortSignal,
+  onProgress: (progress: { done: number; total: number; name: string }) => void, onSkip: (message: string) => void,
+  options: {localOcr?: boolean; onFailure?: (versionId: string) => void},
+): Promise<DossierPage[]> {
   let total = documents.reduce((sum, document) => sum + document.pageCount, 0);
-  if (total > MAX_DOSSIER_PAGES || documents.reduce((sum, document) => sum + document.sizeBytes, 0) > MAX_DOSSIER_BYTES) {
+  if (documents.some(d => !Number.isSafeInteger(d.pageCount) || d.pageCount < 1 || !Number.isSafeInteger(d.sizeBytes) || d.sizeBytes < 1)
+    || total > MAX_DOSSIER_PAGES || documents.reduce((sum, document) => sum + document.sizeBytes, 0) > MAX_DOSSIER_BYTES) {
     throw new Error('Sélectionnez au plus 80 pages et 100 Mio de PDF par analyse.');
   }
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -124,27 +161,53 @@ export async function readPlanDossier(
         for (let page = 1; page <= pdf.pageCount; page += 1) {
           signal.throwIfAborted();
           const key = dossierPageKey(document.versionId, page);
-          let result = cache.get(key);
-          if (!result) {
-            const input = await pdf.read({ documentId: document.id, versionId: document.versionId, page });
-            result = {
-              key, document, page, pageSize: input.pageSize,
-              needsOcr: input.textRuns.length < 2,
-              analysis: await analyzePlanTakeoff(input),
-            };
+          try {
+            let result = cache.get(key);
+            if (!result || result.fingerprint !== hash || (result.needsOcr && options.localOcr)) {
+              const input = await pdf.read({ documentId: document.id, versionId: document.versionId, page });
+              if (input.textRuns.length < 2 && options.localOcr) {
+                const canvas = window.document.createElement('canvas');
+                try {
+                  await pdf.render(page, canvas);
+                  signal.throwIfAborted();
+                  const { recognizePlanCanvas, mergeOcrTextRuns } = await import('./ocr');
+                  const ocr = await recognizePlanCanvas(canvas, undefined, input.vectorPaths?.length);
+                  signal.throwIfAborted();
+                  input.textRuns = mergeOcrTextRuns(input, ocr.textRuns).textRuns;
+                } catch {
+                  signal.throwIfAborted();
+                  options.onFailure?.(document.versionId);
+                  onSkip(document.name + ' · page ' + page + ' · OCR incomplet, tracés conservés.');
+                } finally {
+                  canvas.width = canvas.height = 0;
+                }
+              }
+              result = {
+                key, document, page, fingerprint: hash, specifications: extractSpecifications(input.textRuns), pageSize: input.pageSize,
+                needsOcr: input.textRuns.length < 2,
+                analysis: await analyzePlanTakeoff(input),
+              };
+              signal.throwIfAborted();
+              if (cache.size >= MAX_DOSSIER_PAGES) cache.delete(cache.keys().next().value!);
+              cache.set(key, result);
+            }
+            pages.push({ ...result, document, hybridReview: result.hybridReview ?? recordedHybridReview(hash) });
+          } catch (error) {
             signal.throwIfAborted();
-            if (cache.size >= MAX_DOSSIER_PAGES) cache.delete(cache.keys().next().value!);
-            cache.set(key, result);
+            options.onFailure?.(document.versionId);
+            onSkip(`${document.name} · page ${page} · ${error instanceof Error ? error.message : 'Lecture interrompue.'}`);
           }
-          pages.push(result);
           done += 1;
           onProgress({ done, total, name: document.name });
+          // Give PDF.js and the OCR worker a collection point before the next page.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
       } finally {
         await pdf.close();
       }
     } catch (error) {
       signal.throwIfAborted();
+      options.onFailure?.(document.versionId);
       onSkip(`${document.name} · ${error instanceof Error ? error.message : 'Lecture interrompue.'}`);
     }
   }
@@ -185,22 +248,36 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
   const blockedPages = new Set<string>();
   const blockedMeasurementIds = new Set<string>();
   const heightSuggestions: DossierHeightSuggestion[] = [];
+  const hybridProposals: HybridFactProposal[] = [];
+  const repeatedWorks = new Map<string, Array<{page: DossierPage; measurement: TakeoffMeasurement}>>();
   const sheets = new Map<string, DossierPage[]>();
   const dimensions = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact }>>();
 
+  const identifiedSpatialKey = (page: DossierPage) => {
+    const identity = classifySheet(page);
+    return identity.building && identity.level ? spatialKey(page) : undefined;
+  };
+
   for (const page of pages) {
-    const level = uniquePageFact(page, 'level');
+    const level = uniquePageFact(page, 'level') ?? classifySheet(page).level;
     const type = uniquePageFact(page, 'document_type');
     const sheet = uniquePageFact(page, 'plan_number');
     if (sheet && type) {
-      const key = JSON.stringify([sheet, type, level]);
+      const key = JSON.stringify([sheet, type, ...spatialKey(page)]);
       sheets.set(key, [...(sheets.get(key) ?? []), page]);
+    }
+    for (const measurement of page.analysis.measurements) {
+      if (measurement.status !== 'proposed') continue;
+      const key = JSON.stringify([...spatialKey(page), normalize(measurement.lot), normalize(measurement.label), measurement.unit]);
+      const rows = repeatedWorks.get(key) ?? [];
+      rows.push({page, measurement});
+      repeatedWorks.set(key, rows);
     }
     if (!level) continue;
     for (const fact of page.analysis.facts) {
       if (fact.type !== 'dimension' || fact.unit !== 'm' || typeof fact.value !== 'number'
         || fact.label.includes(' · ') || roomFromHeightFact(fact)) continue;
-      const key = JSON.stringify([level, normalize(fact.label)]);
+      const key = JSON.stringify([...spatialKey(page), normalize(fact.label)]);
       dimensions.set(key, [...(dimensions.get(key) ?? []), { page, fact }]);
     }
   }
@@ -209,6 +286,24 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
     issues.push(issue);
     issue.pages.forEach(({ key }) => blockedPages.add(key));
   };
+  for (const page of pages) {
+    if (page.hybridReview) hybridProposals.push(...reconcileHybridReview(page, page.hybridReview));
+    for (const contradiction of page.analysis.contradictions) {
+      const facts = contradiction.factIds.map((id) => page.analysis.facts.find((fact) => fact.id === id))
+        .filter((fact): fact is TakeoffFact => fact !== undefined);
+      const issue = {
+        message: contradiction.message,
+        pages: [page],
+        facts: facts.length ? facts : undefined,
+        affectedMeasurementIds: contradiction.affectedMeasurementIds,
+      };
+      if (contradiction.affectedMeasurementIds === undefined) block(issue);
+      else {
+        issues.push(issue);
+        contradiction.affectedMeasurementIds.forEach((id) => blockedMeasurementIds.add(id));
+      }
+    }
+  }
   for (const rows of Array.from(sheets.values())) {
     if (new Set(rows.map(({ document }) => document.versionId)).size < 2) continue;
     const revisions = new Set(rows.map((page) => uniquePageFact(page, 'revision')));
@@ -231,22 +326,35 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
     });
   }
 
+  for (const rows of Array.from(repeatedWorks.values())) {
+    if (new Set(rows.map(({ page }) => page.key)).size < 2) continue;
+    const ids = rows.map(({ measurement }) => measurement.id);
+    ids.forEach(id => blockedMeasurementIds.add(id));
+    const different = new Set(rows.map(({ measurement }) => rounded(measurement.quantity))).size > 1;
+    issues.push({
+      message: rows[0].measurement.label + (different ? ' · quantités incompatibles. Contrôlez les sources.' : ' · doublon possible. Ne retenez qu’une source pour le même ouvrage.'),
+      pages: Array.from(new Set(rows.map(({ page }) => page))),
+      affectedMeasurementIds: ids,
+    });
+  }
+
   const areas = new Map<string, Array<{ page: DossierPage; measurement: TakeoffMeasurement; room: string; level: string }>>();
   const heights = new Map<string, Array<{ page: DossierPage; fact: TakeoffFact; room: string; level: string }>>();
   for (const page of pages) {
     if (blockedPages.has(page.key)) continue;
-    const level = uniquePageFact(page, 'level');
-    if (!level) continue;
+    const level = uniquePageFact(page, 'level') ?? classifySheet(page).level;
+    const scope = identifiedSpatialKey(page);
+    if (!level || !scope) continue;
     for (const measurement of page.analysis.measurements) {
       const room = roomFromAreaMeasurement(measurement);
-      if (!room) continue;
-      const key = JSON.stringify([level, normalize(room)]);
+      if (!room || blockedMeasurementIds.has(measurement.id)) continue;
+      const key = JSON.stringify([...scope, normalize(room)]);
       areas.set(key, [...(areas.get(key) ?? []), { page, measurement, room, level }]);
     }
     for (const fact of page.analysis.facts) {
       const room = roomFromHeightFact(fact);
       if (!room) continue;
-      const key = JSON.stringify([level, normalize(room)]);
+      const key = JSON.stringify([...scope, normalize(room)]);
       heights.set(key, [...(heights.get(key) ?? []), { page, fact, room, level }]);
     }
   }
@@ -287,5 +395,5 @@ export function reconcilePlanDossier(pages: DossierPage[]): DossierReconciliatio
       affectedMeasurementIds: [area.measurement.id],
     });
   }
-  return { issues, blockedPages, blockedMeasurementIds, heightSuggestions };
+  return { issues, blockedPages, blockedMeasurementIds, heightSuggestions, hybridProposals };
 }

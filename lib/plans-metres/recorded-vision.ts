@@ -1,9 +1,7 @@
+import type { HybridRecordedReview } from './hybrid-review';
+
 // Captured on 2026-12-04 from these two synthetic fixtures. Match the bytes before display.
-export const recordedVisionBySha256: Record<string, {
-  model: string;
-  observations: { kind: string; text: string; zone: number[] }[];
-  questions: string[];
-}> = {
+export const recordedVisionBySha256: Record<string, HybridRecordedReview & { questions: string[] }> = {
   "7058d037a3565a7f6ea8a94e8d971675137c698401cbd2099dc232d87f26b590": {
     "model": "gpt-6.2-sol",
     "observations": [

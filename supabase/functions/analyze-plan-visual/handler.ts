@@ -2,17 +2,27 @@ import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 import { plansTargetAllowed } from '../_shared/plans-target.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import { selectAiRoute } from '../_shared/ai-router.ts';
-import { planReviewRoute } from '../_shared/plan-page-review.ts';
 import { AiProviderError } from '../_shared/ai-provider.ts';
 import {
+  PLAN_REMOTE_CONSENT_VERSION,
+  planDocumentAdmission,
+  readPlanRemoteConsent,
+} from '../_shared/plan-document-ai.ts';
+import {
+  admitPlanDocumentPilot,
+  assertPlanDocumentPilotScope,
+} from '../_shared/plan-document-pilot.ts';
+import {
   FILE_LIMIT,
+  INPUT_LIMIT,
   inspectVisual,
+  planVisualRoute,
+  prepareVisualRequest,
   readVisualReview,
   VISUAL_REVISION,
   visualEstimate,
   type VisualFormat,
   visualFormats,
-  visualRequest,
 } from '../_shared/plan-visual-review.ts';
 
 const headers = {
@@ -74,11 +84,23 @@ export async function analyzePlanVisual(req: Request) {
     }
     if (
       !uuid.test(body?.projectId) || !uuid.test(body?.versionId) ||
-      body?.page !== 1 || body?.consent !== true || Object.keys(body).some((k) =>
-        !['projectId', 'versionId', 'page', 'consent'].includes(k)
+      body?.page !== 1 || !['preview', 'analyze'].includes(body?.action) ||
+      Object.keys(body).some((k) =>
+        !['projectId', 'versionId', 'page', 'action', 'consent'].includes(k)
       )
     ) {
       return reply({ error: 'Sélection invalide.' }, 400);
+    }
+    let consent;
+    try {
+      consent = body.action === 'analyze'
+        ? readPlanRemoteConsent(body.consent)
+        : undefined;
+      if (body.action === 'preview' && body.consent !== undefined) {
+        throw new Error('Consentement prématuré');
+      }
+    } catch {
+      return reply({ error: 'Consentement distant absent ou périmé.' }, 400);
     }
     const { data: cap, error: capError } = await scoped.rpc(
       'get_plan_measurement_capability',
@@ -110,10 +132,18 @@ export async function analyzePlanVisual(req: Request) {
         error: 'Choisissez un document validé d’une page de 2 Mo maximum.',
       }, 422);
     }
+    try {
+      assertPlanDocumentPilotScope(
+        v.organization_id,
+        (key) => Deno.env.get(key),
+      );
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     let route;
     try {
-      route = planReviewRoute(
+      route = planVisualRoute(
         await selectAiRoute(admin, user.id, {
           taskType: 'plan_analysis',
           complexity: 1,
@@ -144,9 +174,55 @@ export async function analyzePlanVisual(req: Request) {
     if (!Number.isSafeInteger(maxCost) || maxCost <= 0) {
       return reply({ error: 'Plafond documentaire indisponible.' }, 403);
     }
+    const constrainedRoute = {
+      ...route,
+      maxCostUsdMicros: Math.min(route.maxCostUsdMicros!, maxCost),
+    };
+    let prepared;
+    let pilot;
+    try {
+      prepared = prepareVisualRequest(constrainedRoute);
+      const limits = right.limits;
+      if (!Number.isSafeInteger(limits.max_input_tokens) || limits.max_input_tokens < INPUT_LIMIT ||
+          !Number.isSafeInteger(limits.max_output_tokens) || limits.max_output_tokens < prepared.request.maxOutputTokens ||
+          !Number.isSafeInteger(limits.max_file_bytes) || v.file_size_bytes > limits.max_file_bytes ||
+          !Number.isSafeInteger(limits.max_pages_per_request) || limits.max_pages_per_request < 1) {
+        return reply({ error: 'Le droit de lecture visuelle ne couvre pas ce format ou ce budget de jetons.' }, 403);
+      }
+      pilot = admitPlanDocumentPilot({
+        organizationId: v.organization_id,
+        usage: 'plan_analysis',
+        route: prepared.route,
+        pageLimit: right.limits?.max_pages_per_project_month,
+      }, (key) => Deno.env.get(key));
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
+    const maxOutputTokens = prepared.request.maxOutputTokens;
+    let admission;
+    try {
+      admission = planDocumentAdmission({
+        costCeilingUsdMicros: constrainedRoute.maxCostUsdMicros,
+        estimatedCostUsdMicros: visualEstimate(
+          model,
+          '',
+          maxOutputTokens,
+        ).estimatedCostUsdMicros,
+        transmission: 'validated_single_page',
+      });
+    } catch {
+      return reply({ error: 'Coût visuel non qualifié.' }, 403);
+    }
+    if (body.action === 'preview') return reply({ admission });
     const fingerprint = await digest(
       new TextEncoder().encode(
-        [VISUAL_REVISION, model.model_id, v.sha256_hex, mime].join('|'),
+        [
+          VISUAL_REVISION,
+          model.model_id,
+          v.sha256_hex,
+          mime,
+          PLAN_REMOTE_CONSENT_VERSION,
+        ].join('|'),
       ),
     );
     const { data: claim, error: claimError } = await admin.rpc(
@@ -157,7 +233,7 @@ export async function analyzePlanVisual(req: Request) {
         p_actor: user.id,
         p_page: 1,
         p_fingerprint: fingerprint,
-        p_limit: right.limits?.max_pages_per_project_month,
+        p_limit: pilot.pageLimit,
       },
     );
     if (claimError || !claim?.id) {
@@ -167,7 +243,7 @@ export async function analyzePlanVisual(req: Request) {
       );
     }
     if (claim.result) {
-      return reply({ ...claim.result, cached: true });
+      return reply({ ...claim.result, cached: true, admission });
     }
     const { data: file, error: fileError } = await admin.storage.from(
       'project-plans',
@@ -179,13 +255,38 @@ export async function analyzePlanVisual(req: Request) {
     if (await digest(content) !== v.sha256_hex) {
       return reply({ error: 'Version du fichier incorrecte.' }, 422);
     }
-    let review: ReturnType<typeof readVisualReview> | null = null;
+    let review: (ReturnType<typeof readVisualReview> & {
+      source: {
+        organizationId: string;
+        projectId: string;
+        versionId: string;
+        page: number;
+        documentSha256: string;
+        modelId: string;
+        promptVersion: string;
+        reviewVersion: string;
+      };
+      processing: typeof admission & {
+        consentVersion: string;
+        actualCostUsdMicros?: number;
+      };
+    }) | null = null;
     let attached = false;
     const ledger = {
       async rpc(name: string, params: Record<string, unknown>) {
         if (name !== 'finalize_ai_usage' || params.p_status !== 'success') {
           return await admin.rpc(name, params);
         }
+        const actualCost = Number(params.p_actual_cost_usd_micros);
+        if (
+          !review || !Number.isSafeInteger(actualCost) || actualCost < 0
+        ) {
+          return {
+            data: null,
+            error: new Error('Coût visuel réel non qualifié.'),
+          };
+        }
+        review.processing.actualCostUsdMicros = actualCost;
         const payload = {
           p_claim: claim.id,
           p_review: review,
@@ -207,20 +308,27 @@ export async function analyzePlanVisual(req: Request) {
         organizationId: v.organization_id,
         userId: user.id,
         featureKey: 'plan_analysis',
-        route: {
-          ...route,
-          maxCostUsdMicros: Math.min(route.maxCostUsdMicros!, maxCost),
-        },
+        route: prepared.route,
       },
-      {
-        ...visualRequest,
-        maxOutputTokens: Math.min(
-          visualRequest.maxOutputTokens,
-          route.maxOutputTokens,
-        ),
-      },
+      prepared.request,
       (text) => {
-        review = readVisualReview(text);
+        review = {
+          ...readVisualReview(text),
+          source: {
+            organizationId: v.organization_id,
+            projectId: body.projectId,
+            versionId: v.id,
+            page: 1,
+            documentSha256: v.sha256_hex,
+            modelId: model.model_id,
+            promptVersion: VISUAL_REVISION,
+            reviewVersion: VISUAL_REVISION,
+          },
+          processing: {
+            ...admission,
+            consentVersion: consent!.version,
+          },
+        };
       },
       (m, r) =>
         inspectVisual(m, r, content, mime),
@@ -231,7 +339,7 @@ export async function analyzePlanVisual(req: Request) {
         error: 'Le résultat n’a pas pu être rattaché à cette version.',
       }, 409);
     }
-    return reply(Object.assign({ cached: false }, review));
+    return reply(Object.assign({ cached: false, admission }, review));
   } catch (e) {
     if (e instanceof AiProviderError) {
       return reply(

@@ -35,6 +35,21 @@ describe('project refinement contract', () => {
     expect(() => applyAnswers(updated, [{ id: first.id, value: 'Autre réponse' }])).toThrow();
   });
 
+  it.each(['Je ne sais pas encore', 'Inconnu', 'Je ne dispose pas du document', 'Document non disponible'])(
+    'conserve la réponse "%s" comme information manquante sans bloquer le chiffrage',
+    (value) => {
+      const initial = state();
+      const updated = applyAnswers(initial, [{ id: initial.questions[0].id, value }]);
+      expect(updated.facts.at(-1)).toMatchObject({ value, status: 'MISSING', source: 'user' });
+    },
+  );
+
+  it('conserve une réponse négative explicite comme un fait connu', () => {
+    const initial = state();
+    const updated = applyAnswers(initial, [{ id: initial.questions[0].id, value: 'Non' }]);
+    expect(updated.facts.at(-1)).toMatchObject({ value: 'Non', status: 'KNOWN', source: 'user' });
+  });
+
   it('continues without resurfacing fallback questions already asked', () => {
     const initial = state();
     const next = fallbackQuestions('Toiture terrasse avec poteaux et façade', initial.questions);

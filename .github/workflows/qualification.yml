@@ -1,7 +1,7 @@
 name: Qualification Devizia
 on:
   pull_request:
-    branches: [main, codex/v13-plans-metres, codex/v137-commercial-control-center, codex/v138-atelier]
+    branches: [main, codex/v13-plans-metres, codex/v137-commercial-control-center, codex/v138-atelier, codex/v138-simulation-lecture]
   push:
     branches: [main]
   workflow_dispatch:
@@ -48,6 +48,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: node --test scripts/plans/vision-benchmark.test.mjs
+      - run: node scripts/plans/vision-benchmark.mjs prepare "$RUNNER_TEMP/vision-synthetic"
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
       - run: node scripts/plans/qualify_takeoff_corpus.mjs "$RUNNER_TEMP/takeoff.json"
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
@@ -89,7 +91,15 @@ jobs:
           export PGPASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$PGPASSWORD"
           export POSTGRES_PASSWORD="$PGPASSWORD"
-          pg_id="$(docker run --rm -d --network host -e POSTGRES_PASSWORD postgres:17 -c listen_addresses=127.0.0.1 -p 55457)"
+          # Same Docker Official Image on both registries. Update the digest
+          # from docker-library/repo-info, repos/postgres/remote/17.md.
+          pg_digest='sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49'
+          pg_image="public.ecr.aws/docker/library/postgres@$pg_digest"
+          if ! docker pull "$pg_image"; then
+            pg_image="docker.io/library/postgres@$pg_digest"
+            docker pull "$pg_image"
+          fi
+          pg_id="$(docker run --pull=never --rm -d --network host -e POSTGRES_PASSWORD "$pg_image" -c listen_addresses=127.0.0.1 -p 55457)"
           trap 'docker stop "$pg_id" >/dev/null || true' EXIT
           for attempt in {1..30}; do
             pg_isready -h 127.0.0.1 -p 55457 -U postgres && break
@@ -112,10 +122,10 @@ jobs:
           PLAN_SCAN_BROWSER_EVIDENCE="$RUNNER_TEMP/plans-scan-browser" node tests/plans-scan-browser.e2e.mjs http://127.0.0.1:3114
       - run: npm audit --audit-level=high
       - run: deno audit --lock=deno.lock
-      - name: Récupérer le frontend V1.3.7 servi le 13 décembre
+      - name: Récupérer le frontend V1.3.8 servi le 16 décembre
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 085bbd74a85c986c6ee833dc80c4c8614694d46d
+          ref: 1c6dabe331a5eb13d109e9dba5adbe7263d7a778
           path: .rollback-baseline
           persist-credentials: false
       - name: Compiler le prédécesseur avec son lockfile

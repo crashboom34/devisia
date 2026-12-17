@@ -1,5 +1,29 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+Privilégier un contour cohérent avec la cote native et son unité. Refuser les valeurs ambiguës, les altitudes signées et les rapprochements hors périmètre. Aucun transfert automatique au devis.
+
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Tester si une observation recoupée avec la géométrie locale aide le métreur. Conserver la distinction entre la réponse brute, une proposition et une quantité validée.
+
+## 17 décembre 2026 · Lot B · Qualification réelle
+
+Permettre au propriétaire de tester A en privé sans transmission documentaire. Mesurer B uniquement en local avec le corpus synthétique. Un appareil physique et un relevé indépendant restent nécessaires pour conclure sur l’usage métier réel.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Établir des métrés contrôlables, réduire le pic mémoire sur les gros PDF, qualifier le lecteur sur téléphone physique et séparer le pilote multimodal de la livraison locale. Exiger une référence indépendante avant toute conclusion de précision métier.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Corriger la perte de réponses et les sorties tronquées. Lire les dossiers complexes sans confondre altitude et longueur. Rapprocher bâtiments, variantes, niveaux et lots, retrouver les sources, préserver les devis acceptés et privilégier le traitement local. Un échantillon métier de référence est nécessaire pour qualifier la précision. Ne pas convertir des observations visuelles en mesures.
+
 ## Suite du 14 décembre 2026
 
 Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.

@@ -14,7 +14,8 @@ const measure = new RegExp(
   'giu',
 );
 
-export function readPlanDimensions(excerpts: string[]) {
+export function readPlanDimensions(excerpts: string[], origin: 'pdf' | 'ocr' = 'pdf') {
+  let ambiguous = 0;
   const candidates: DimensionCandidate[] = [];
   const groups = new Map<string, DimensionCandidate[]>();
   excerpts.forEach((text, excerptIndex) => {
@@ -24,6 +25,11 @@ export function readPlanDimensions(excerpts: string[]) {
     ) return;
     const labelMatch = text.match(/^\s*([^:;=]{2,64}?)\s*[:=]/);
     const matches = Array.from(text.matchAll(measure));
+    if (!matches.length) return;
+    if (/\b(?:ngf|tn|tf|altitude|altim[eé]trie|nivellement|terrain naturel|niveau fini|pente|angle)\b|[±°%]/iu.test(text)) {
+      ambiguous++;
+      return;
+    }
     for (const match of matches) {
       if (/[-−]\s*$/.test(text.slice(0, match.index))) continue;
       const n = Number(match[1].replace(/[\s\u202f]/g, '').replace(',', '.'));
@@ -33,6 +39,10 @@ export function readPlanDimensions(excerpts: string[]) {
       if (
         !(n > 0) || !Number.isFinite(n) || (counted && !Number.isSafeInteger(n))
       ) continue;
+      if (origin === 'ocr' && !counted && !area && !/(?:longueur|largeur|hauteur|épaisseur|profondeur|mur|cloison|baie|fenêtre|porte|poutre|dalle|hsp|linéaire)/iu.test(text)) {
+        ambiguous++;
+        continue;
+      }
       const factor = original.startsWith('mm')
         ? .001
         : original.startsWith('cm')
@@ -60,6 +70,7 @@ export function readPlanDimensions(excerpts: string[]) {
     }
   });
   const warnings: string[] = [];
+  if (ambiguous) warnings.push(`${ambiguous} indication(s) ambiguë(s) ou altimétrique(s) écartée(s). Contrôlez la zone du plan avant de mesurer.`);
   groups.forEach((items) => {
     if (new Set(items.map((item) => item.value)).size < 2) return;
     items.forEach((item) => {

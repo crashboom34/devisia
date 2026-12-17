@@ -141,7 +141,31 @@ try {
       assert.deepEqual(businessRequests, []);
       await page.screenshot({ path: join(output, 'takeoff-ocr-1440.png'), fullPage: true });
     }
-    checks.push({ width, proposals: proposalCount, ocrAssets: ocrAssetRequests.length, businessRequests: 0, providerCalls: 0 });
+    // Start from the same PDF on both devices, after testing whole-page OCR independently.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'atelier-cote.pdf' }).waitFor();
+    await page.getByRole('button', { name: 'Sélectionner une zone', exact: true }).click();
+    await page.getByRole('button', { name: 'Lire la zone en local' }).waitFor();
+    const overlay = page.locator('svg[aria-label="Annotations du plan"]');
+    await overlay.scrollIntoViewIfNeeded();
+    const box = await overlay.boundingBox();
+    assert(box && box.width > 0 && box.height > 0);
+    for (const fraction of [.02, .98]) {
+      await overlay.click({ position: { x: box.width * fraction, y: box.height * fraction } });
+    }
+    await page.getByRole('button', { name: 'Lire la zone en local' }).click();
+    const hints = page.getByText(/Repères OCR à vérifier/);
+    await hints.waitFor({ timeout: 45_000 });
+    const firstLine = hints.locator('..').getByRole('button').first();
+    await firstLine.click();
+    assert.equal(await firstLine.getAttribute('aria-pressed'), 'true');
+    assert.equal(await overlay.locator('rect[data-testid="ocr-zone-highlight"]').count(), 1);
+    await page.getByRole('button', { name: 'Effacer la zone' }).click();
+    await hints.waitFor({ state: 'detached' });
+    assert.equal(await overlay.locator('rect[data-testid="ocr-zone-highlight"]').count(), 0);
+    assert.deepEqual(businessRequests, []);
+    assert.deepEqual(pageErrors, []);
+    checks.push({ width, zoneOcr: true, proposals: proposalCount, ocrAssets: ocrAssetRequests.length, businessRequests: 0, providerCalls: 0 });
     await page.close();
   }
   await writeFile(join(output, 'takeoff-browser.json'), JSON.stringify({ checks }, null, 2));

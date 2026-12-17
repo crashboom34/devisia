@@ -4,6 +4,11 @@ import {
   planReviewRoute,
   readPlanReview,
 } from '../_shared/plan-page-review.ts';
+import {
+  PLAN_REMOTE_CONSENT_VERSION,
+  planDocumentAdmission,
+  readPlanRemoteConsent,
+} from '../_shared/plan-document-ai.ts';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
 import type { AiRoute } from '../_shared/ai-router.ts';
 
@@ -26,7 +31,9 @@ const model = {
   input_cost_usd_per_million: 2,
   output_cost_usd_per_million: 10,
   pricing_verified_at: '2026-12-03',
-  metadata_source: 'official',
+  metadata_source: 'https://developers.openai.com/models/gpt-6.2-sol',
+  context_window_tokens: 400_000,
+  max_output_tokens: 32_000,
 };
 const route: AiRoute = {
   tier: 'pro',
@@ -65,24 +72,61 @@ Deno.test('only selected text and known labels are allowed, with no tool or file
     )
   );
   rejects(() => readPlanReview('{"observations":[],"questions":["buy"]}', 1));
+  const review = readPlanReview(
+    '{"observations":[{"excerpt":0,"label":"dimension"},{"excerpt":0,"label":"contradiction"}],"questions":[]}',
+    1,
+  );
   check(
-    readPlanReview(
-      '{"observations":[{"excerpt":0,"label":"dimension"}],"questions":[]}',
-      1,
-    ).observations[0].excerpt === 0,
+    review.observations[0].excerpt === 0 &&
+      review.observations[0].classification === 'to_verify' &&
+      review.observations[1].classification === 'contradictory',
   );
 });
 
-Deno.test('incompatible tiers, unqualified price caps, vision-only routes and fallback are refused', () => {
+Deno.test('remote document consent is versioned and the admission preview names its strict ceiling', () => {
+  const consent = readPlanRemoteConsent({
+    accepted: true,
+    provider: 'openai',
+    version: PLAN_REMOTE_CONSENT_VERSION,
+  });
+  check(consent.version === PLAN_REMOTE_CONSENT_VERSION);
+  rejects(() => readPlanRemoteConsent(true));
+  rejects(() =>
+    readPlanRemoteConsent({
+      accepted: true,
+      provider: 'openai',
+      version: 'obsolete',
+    })
+  );
+  const preview = planDocumentAdmission({
+    costCeilingUsdMicros: 40_000,
+    estimatedCostUsdMicros: 32_000,
+    transmission: 'selected_excerpts',
+  });
+  check(
+    preview.remoteProcessing === true && preview.store === false &&
+      preview.maxAbuseMonitoringDays === 30 &&
+      preview.requiresConsentVersion === PLAN_REMOTE_CONSENT_VERSION &&
+      preview.costCeilingUsdMicros === 40_000 &&
+      preview.estimatedCostUsdMicros === 32_000,
+  );
+});
+
+Deno.test('incompatible tiers, unverified prices, unknown capacity and fallback are refused', () => {
   check(planReviewRoute(route) === route);
+  const starterRoute = { ...route, tier: 'starter' };
+  check(planReviewRoute(starterRoute) === starterRoute);
   for (
     const candidate of [
-      { ...route, tier: 'starter' },
       { ...route, policyId: undefined },
       { ...route, maxCostUsdMicros: null },
       { ...route, models: [model, model] },
       { ...route, models: [{ ...model, supports_structured_outputs: false }] },
       { ...route, models: [{ ...model, model_id: 'gpt-6.2-astra' }] },
+      { ...route, models: [{ ...model, pricing_verified_at: null }] },
+      { ...route, models: [{ ...model, metadata_source: null }] },
+      { ...route, models: [{ ...model, max_output_tokens: null }] },
+      { ...route, models: [{ ...model, context_window_tokens: 100 }] },
     ]
   ) rejects(() => planReviewRoute(candidate));
 });

@@ -55,6 +55,17 @@ try {
 
     await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 90_000 });
     await openFixture();
+    // The sample has no building reference in its filename. Do not combine
+    // different pages until the operator explicitly identifies their scope.
+    assert.equal(await dossier.getByRole('button', { name: 'Utiliser après contrôle' }).count(), 0);
+    for (const number of [1, 2, 3]) {
+      const row = dossier.locator('form').filter({ hasText: fixture + ' · v1 · p. ' + number + ' ·' });
+      await row.locator('input[name="building"]').fill('Villa A');
+      await row.locator('input[name="level"]').fill('RDC');
+      await row.locator('select[name="kind"]').selectOption({ label: number === 1 ? 'Plan de niveau' : 'Coupe' });
+      await row.getByRole('button', { name: 'Confirmer la planche' }).click();
+      await row.getByRole('button', { name: 'Actualiser', exact: true }).waitFor();
+    }
     await dossier.getByText(/Hauteurs incompatibles/).waitFor();
     assert.equal(await dossier.getByRole('button', { name: 'Utiliser après contrôle' }).count(), 0);
     await dossier.getByText('4 pages lues · voir par niveau').click();

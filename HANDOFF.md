@@ -1,5 +1,31 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · B · Qualification 71 et toiture
+
+PR #47 uniquement, à la suite de b41dfee. Les liens cote / bord restent soumis à revue humaine. Le moteur local ne consomme aucun corrigé. Voir docs/v139-routage-documentaire-propose.md pour le projet de routage, sans activation. Aucun hébergement B.
+
+## 17 décembre 2026 · B · Clôture de la campagne synthétique
+
+Quatre appels Astra synthétiques terminés. Campagnes closes. Aucune nouvelle inférence, transmission de dossier réel, publication ou activation. Les mesures sur 18 faits donnent Terra 8, Sol 12 et Astra 14. Seuls 3 faits Astra sont localisés. Coût calculé cumulé 0,136217 USD, provisions de comptage 0,550000 USD, solde prudent 0,313783 USD. Aucun changement de routage.
+
+## 17 décembre 2026 · Lot B · Qualification réelle
+
+Les PR #48 et #47 restent indépendantes, issues de 1c6dabe. L’isolat possède 72 entrées, dont le même script preserve_duplicate_quote_documents sous un autre horodatage et la migration scanner. Ne pas supprimer cette migration. Aucun déploiement en production ni évolution de la branche scanner. Conserver les preuves d’artefacts, les reçus de publication et les résultats CI dans les fiches des PR et le dossier privé de qualification du 17 décembre.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Le point de reprise est la PR #47 au SHA fe1387daf61b6fc52a6a21a149722e48d4b468e5, CI 49905448635 réussie. La branche A codex/v139-local-securise isole l’affinage, les métrés et le lecteur hors réseau documentaire à partir du prédécesseur déployé. La branche B codex/v139-metre-hybride conserve les correctifs locaux avec les fonctions documentaires fermées par défaut. Ne pas fusionner les deux branches mécaniquement. Les deux candidats sont comparés séparément à la V1.3.8, sans migration, sans scanner #46 et sans modification de production. Le lot B impose un pilote nominatif et temporaire. Effort visuel low, 10 000 jetons en entrée et 1 500 en sortie seulement si toutes les limites le permettent. Préparer les tests hors ligne, sans habilitation ou appel payant implicite.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+La branche codex/v139-metre-hybride part du SHA de production 1c6dabe331a5eb13d109e9dba5adbe7263d7a778, PR #45. Le 16 décembre, le Worker e16cf0e4-0033-4ab7-96ae-a84a675b340e servait ce SHA à 100 %, au registre 71 avec sept droits permanents. Les travaux ci-dessous antérieurs à cette livraison sont historiques. Le scanner #46 et le changement 72 sont hors périmètre.
+
+La V1.3.9 reste en préparation. Le correctif d’affinage 0aaba6e enregistre les réponses avant l’inférence. Le moteur 398f92b limite les tracés, conserve les résultats partiels et refuse une cote OCR isolée. L’atelier rapproche les sources et affiche les conflits sans validation automatique. La sélection de deux coins donne accès à « Lire la zone en local » si l’OCR et l’analyse automatique sont autorisés. Les lignes restent des repères temporaires, sans entrée dans les extraits IA ni dans les quantités. Les analyses réseau restent fermées par défaut. Ne pas fusionner, déployer, changer les droits ou faire un essai facturé. Prochain contrôle requis avant toute ouverture, comparer la recette métier à des relevés indépendants puis revoir les limites, la confidentialité et les preuves du SHA final.
+
 <!-- cloture-16 -->
 ## 16 décembre 2026 · Contrôle final local des offres
 

@@ -110,3 +110,43 @@ Deno.test('OpenAI adapter rejects a known model whose minimum reasoning exceeds 
   assert(error?.code === 'reasoning_effort_unsupported', 'known incompatible reasoning metadata must fail closed');
   assert(bodies.length === 0, 'incompatible reasoning must be rejected before provider dispatch');
 });
+
+for (const [reason, expectedCode, retryable] of [
+  ['max_output_tokens', 'incomplete_response', true],
+  ['content_filter', 'provider_refusal', false],
+] as const) {
+  Deno.test(`OpenAI adapter classifies incomplete reason ${reason}`, async () => {
+    const originalFetch = globalThis.fetch;
+    Deno.env.set('OPENAI_API_KEY', 'unit-test-secret');
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      id: `resp_${reason}`,
+      object: 'response',
+      created_at: 1,
+      status: 'incomplete',
+      model: 'gpt-test',
+      output: [],
+      output_text: '',
+      incomplete_details: { reason },
+      usage: {
+        input_tokens: 1_609,
+        output_tokens: 1_600,
+        total_tokens: 3_209,
+        input_tokens_details: { cached_tokens: 0 },
+        output_tokens_details: { reasoning_tokens: 1_217 },
+      },
+      error: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    let error: any;
+    try {
+      await callAiProvider(model, { instructions: 'i', input: 'x', maxOutputTokens: 1_600 });
+    } catch (caught) {
+      error = caught;
+    } finally {
+      globalThis.fetch = originalFetch;
+      Deno.env.delete('OPENAI_API_KEY');
+    }
+    assert(error?.code === expectedCode, `expected ${expectedCode}`);
+    assert(error?.retryable === retryable, 'unexpected retry classification');
+    assert(error?.usage?.tokensReasoning === 1_217, 'billed reasoning usage must remain attached');
+  });
+}
