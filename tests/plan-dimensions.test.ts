@@ -43,3 +43,10 @@ it('flags conflicting explicit dimensions for the same label without selecting a
   ]);
   expect(result.warnings).toHaveLength(1);
 });
+
+it('ne transforme pas un repère de nivellement ou une cote OCR isolée en longueur', () => {
+  const reading = readPlanDimensions(['72m', '45,00 m', 'NGF 187,50 m', 'Niveau TN : 84 m', 'Mur : 520 cm', 'Pente 12°'], 'ocr');
+  expect(reading.candidates.map(c => c.value)).toEqual([5.2]);
+  expect(reading.warnings.length).toBeGreaterThan(0);
+  expect(readPlanDimensions(['Altitude : 100 m', 'TN 110 m', '6 m']).candidates.map(c => c.value)).toEqual([6]);
+});

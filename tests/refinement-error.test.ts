@@ -21,4 +21,15 @@ describe('refine-project public errors', () => {
     expect(result).toMatchObject({ status: 503, publicCode: 'persistence_failed' });
     expect(JSON.stringify(result)).not.toContain('private');
   });
+
+  it.each([
+    ['INCOMPLETE_RESPONSE', 502, 'ai_incomplete_response'],
+    ['INVALID_OUTPUT', 502, 'ai_incomplete_response'],
+    ['PROVIDER_REFUSAL', 422, 'ai_refused'],
+    ['PROVIDER_NOT_CONFIGURED', 503, 'ai_configuration_error'],
+    ['MODEL_INVALID', 503, 'ai_configuration_error'],
+  ] as const)('distingue la panne affinage %s', (code, status, publicCode) => {
+    expect(toSafeRefinementError(Object.assign(new Error('detail fournisseur'), { code })))
+      .toMatchObject({ status, publicCode });
+  });
 });

@@ -1,5 +1,34 @@
 # Plan de travail
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Vérifier la CI du nouveau SHA et son artefact privé, la mémoire OCR et les temps CPU. Terminer le rejeu synthétique à 71. Maintenir les blocages de recette identifiés dans le rapport externe du 17 décembre.
+
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Vérifier sur le Worker privé l’identité du HTML précompilé, les redirections, les refus et les cinq liens, puis mesurer les cinq mêmes sessions. Conserver e6f154f en référence de repli privé.
+
+Comparer des connexions et lectures identiques sur les deux Worker privés. Contrôler les liens, l’isolation, la compatibilité au registre 71 et le téléphone physique. Avant tout nouvel essai distinctement autorisé, vérifier les objets, versions, réservations, places occupées par entreprise et file. Ne présenter que la toiture absente.
+
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Contrôler le SHA final de chaque PR. Seul A peut être publié sur l’isolat. Retour vers le Worker QA 3298974e et refine-project v7 si nécessaire. Vérifier la connexion, les parcours métier, l’intégrité des données historiques, les quotas et le téléphone physique avant toute décision distincte de publication.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
+
+Vérifier la CI du SHA exact et rejouer le repli local. Prévoir une restauration privée et une recette smartphone avant ouverture. Conserver les sept droits et le registre 71. Revenir au Worker et aux fonctions Edge du prédécesseur vérifié si nécessaire, sans restauration de données automatique. Pour B en plus, vérifier la politique réelle du pilote, sa révocation, la qualité de lecture et les consentements séparés avant toute ouverture.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+1. Poursuivre la qualification synthétique et la recette locale hors réseau. Conserver les échecs et les rejeux avec leur contexte.
+2. Comparer les cotes, surfaces, volumes et comptages à un relevé indépendant par planche et ouvrage. Documenter les sources absentes et les confusions.
+3. Avant ouverture éventuelle, contrôler le SHA et sa CI, vérifier les droits et sauvegarder le registre 71, les rôles et Storage avec restauration indépendante. Vérifier les versions des fonctions Edge partageant la passerelle, les contrats et la cohérence du repli.
+4. Sur autorisation distincte seulement, tester d’abord en environnement isolé puis sur la seule entreprise pilote. La réouverture distante et toute dépense exigent un accord. En cas d’incident, suspendre l’option distante, rétablir les artefacts Edge et Worker V1.3.8, vérifier les accès et le scanner, rapprocher les réservations. Ne pas restaurer des données en production de façon automatique.
+
 ## Séquence du 14 décembre 2026
 
 1. Rapprocher les versions servies et les registres. Examiner directement la liaison Vercel et simuler les intégrations #34 puis #36, sans fusion.

@@ -5,6 +5,8 @@ const id = '11111111-2222-4333-8444-555555555555';
 const origin = 'https://app.test';
 const projectUrl = origin + '/project/' + id;
 const commercial = {
+  '/auth/login': '<html>Connexion</html>',
+  '/health': '<html>OK</html>',
   '/dashboard': '<html>Mon activité</html>',
   '/dashboard/quotes': '<html>Mes devis</html>',
   '/project/new': '<html>Nouveau chantier</html>',

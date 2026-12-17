@@ -33,6 +33,9 @@ export type AiPublicErrorCode =
   | 'ai_limit_reached'
   | 'ai_unavailable'
   | 'ai_control_unavailable'
+  | 'ai_incomplete_response'
+  | 'ai_refused'
+  | 'ai_configuration_error'
   | 'ai_connection_failed'
   | 'ai_auth_required'
   | 'duplicate_request'
@@ -79,6 +82,18 @@ const AI_ERROR_COPY: Record<AiPublicErrorCode, { message: string; retryable: boo
   ai_control_unavailable: {
     message: 'Le contrôle de consommation IA est momentanément indisponible. Réessayez plus tard.',
     retryable: true,
+  },
+  ai_incomplete_response: {
+    message: 'La réponse IA est incomplète. Vos réponses sont conservées. Reprenez l’analyse ou chiffrez avec les informations disponibles.',
+    retryable: true,
+  },
+  ai_refused: {
+    message: 'Le fournisseur IA a refusé cette demande. Vos réponses sont conservées et le chiffrage reste disponible.',
+    retryable: false,
+  },
+  ai_configuration_error: {
+    message: 'La configuration IA ne permet pas cette analyse. Vos réponses sont conservées. Contactez votre administrateur.',
+    retryable: false,
   },
   ai_connection_failed: {
     message: 'Impossible de joindre le service IA. Vérifiez votre connexion puis réessayez.',
@@ -157,7 +172,7 @@ export function connectionAiError(): AiClientError {
 }
 
 export function shouldRetainAiRequestId(error: unknown): boolean {
-  return error instanceof AiClientError && error.retryable;
+  return error instanceof AiClientError && error.retryable && error.code !== 'ai_incomplete_response';
 }
 
 export function parseAiRegenerationResult(payload: unknown): {
@@ -206,8 +221,10 @@ export function isValidAiOperationResult(
     if (!result.refinement || typeof result.refinement !== 'object') return false;
     const refinement = result.refinement as Record<string, unknown>;
     const expectedVersion = request.expectedVersion;
+    const versionDelta = Number(refinement.version) - Number(expectedVersion);
+    const submittedAnswers = Array.isArray(request.answers) && request.answers.length > 0;
     return Number.isSafeInteger(expectedVersion) && refinement.project_id === expectedProjectId
-      && refinement.version === (expectedVersion as number) + 1
+      && (versionDelta === 1 || (submittedAnswers && versionDelta === 2))
       && Array.isArray(refinement.facts) && Array.isArray(refinement.questions);
   }
 

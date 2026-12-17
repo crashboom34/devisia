@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { SheetReview } from './SheetReview';
 import { Button } from '@/components/ui/button';
 import {
   currentDossierVersions, readPlanDossier, reconcilePlanDossier, uniquePageFact,
@@ -16,13 +17,16 @@ const quantityFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3
 
 interface Props {
   documents: DossierDocument[];
+  localOcr?: boolean;
   onOpen: (page: DossierPage, factId?: string, measurementId?: string) => void;
   onReview: (pages: DossierPage[], blockedPages: Set<string>, reconciliation: DossierReconciliation) => void;
   onUseHeightSuggestion?: (suggestion: DossierHeightSuggestion) => void;
   persistence?: DossierPersistence;
 }
 
-export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion, persistence }: Props) {
+export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion, persistence, localOcr = false }: Props) {
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [failed, setFailed] = useState<Set<string>>(new Set());
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [excludedPages, setExcludedPages] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<DossierPage[]>([]);
@@ -33,7 +37,8 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  const versions = currentDossierVersions(documents);
+  const versions = currentDossierVersions(documents).map(latest =>
+    documents.find(d => d.id === latest.id && d.versionId === choices[latest.id]) ?? latest);
   const pdfs = versions.filter(({ file }) => file.type === 'application/pdf');
   const selected = pdfs.filter(({ versionId }) => !excluded.has(versionId));
   const selectedIds = new Set(selected.map(({ versionId }) => versionId));
@@ -54,13 +59,14 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
     }
   }
 
-  async function run() {
+  async function run(retry = false) {
     if (request.current || !selected.length) return;
     const controller = new AbortController();
     request.current = controller;
     setState('reading');
     setMessages([]);
-    setPages([]);
+    const errors = new Set<string>();
+    if (!retry) setPages([]);
     try {
       if (dossierPersistenceScope(persistence)) {
         try {
@@ -72,7 +78,9 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
         }
       }
       const results = await readPlanDossier(selected, cache.current, controller.signal, setProgress,
-        (message) => setMessages((current) => [...current, message]));
+        (message) => setMessages((current) => [...current, message]),
+        { localOcr, onFailure: (id) => errors.add(id) });
+      setFailed(errors);
       controller.signal.throwIfAborted();
       if (dossierPersistenceScope(persistence)) {
         try {
@@ -157,7 +165,8 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
         <summary className="cursor-pointer">Choisir les PDF</summary>
         <fieldset className="mt-2 grid gap-2 sm:grid-cols-2" disabled={state === 'reading'}>
           {pdfs.map((document) => (
-            <label key={document.versionId} className="flex items-start gap-2 break-all">
+            <div key={document.versionId} className="min-w-0">
+            <label className="flex items-start gap-2 break-all">
               <input type="checkbox" className="mt-1 accent-cyan-400" checked={selectedIds.has(document.versionId)}
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
@@ -172,6 +181,18 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
                 }} />
               <span>{document.name} · v{document.version}</span>
             </label>
+            {documents.filter(d => d.id === document.id && d.file.type === 'application/pdf').length > 1 &&
+              <select aria-label={'Version de ' + document.name} value={document.versionId}
+                className="my-1 min-h-10 max-w-full rounded border border-slate-600 bg-slate-950 px-2"
+                onChange={event => {
+                  setChoices({...choices, [document.id]: event.target.value});
+                  setPages([]);
+                  setState('idle');
+                }}>
+                {documents.filter(d => d.id === document.id && d.file.type === 'application/pdf').map(d =>
+                  <option key={d.versionId} value={d.versionId}>Version {d.version}</option>)}
+              </select>}
+            </div>
           ))}
         </fieldset>
       </details>
@@ -187,9 +208,19 @@ export function PlanDossier({ documents, onOpen, onReview, onUseHeightSuggestion
       {state === 'paused' && <p role="status" className="text-xs text-slate-300">
         Lecture interrompue. Les pages terminées seront réutilisées {dossierPersistenceScope(persistence) ? 'sur ce navigateur privé' : 'dans cette session'}.
       </p>}
+      {state === 'done' && failed.size > 0 && <Button type="button" size="sm" variant="outline" onClick={() => void run(true)}>
+        Reprendre les pages en erreur · {failed.size} document(s)
+      </Button>}
       {messages.map((message, index) => <p role="status" key={index} className="break-words text-xs text-amber-200">{message}</p>)}
       {visiblePages.length > 0 && (
         <div className="space-y-3 text-sm text-slate-300">
+          <SheetReview pages={visiblePages.filter(p => !excludedPages.has(p.key))} review={reconciliation}
+            onOpen={onOpen} onIdentity={(source, identity) => {
+              const updated = pages.map(p => p.key === source.key ? { ...p, identity } : p);
+              cache.current.set(source.key, { ...source, identity });
+              setPages(updated);
+              reportReview(updated, excludedPages);
+            }} />
           {issues.map((issue, index) => (
             <div key={index} className="space-y-1 rounded border border-amber-500/30 p-2 text-xs text-amber-100">
               <p>{issue.message}</p>

@@ -53,6 +53,7 @@ function page(versionId: string, facts: TakeoffFact[], measurements: TakeoffMeas
     pageSize: { width: 100, height: 100, unit: 'pt' },
     analysis,
     needsOcr: false,
+    identity: { building: 'Villa 1', level: 'RDC', variant: '', kind: versionId.startsWith('coupe') ? 'Coupe' : 'Plan de niveau' },
   };
 }
 
@@ -127,7 +128,7 @@ describe('dossier V1.3.3', () => {
     const plan = page('plan', [level('plan')], [floor()]);
     const persistence = { scope: 'demo:fixture-v133', consent: 'synthetic-fixture' as const, allowedVersionIds: ['plan'] };
     const scope = dossierPersistenceScope(persistence);
-    expect(scope).toBe('v133-1:synthetic-fixture:demo:fixture-v133');
+    expect(scope).toBe('v139-1:synthetic-fixture:demo:fixture-v133');
     expect(dossierPersistenceScope({ scope: 'court', consent: 'owner-private-opt-in' })).toBeUndefined();
     expect(dossierPersistenceScope({
       scope: 'demo:fixture-v133', consent: 'synthetic-fixture', allowedVersionIds: [],

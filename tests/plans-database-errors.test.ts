@@ -3,6 +3,14 @@ import { classifyPlansDatabaseError } from '@/lib/plans-metres/database-errors';
 
 // Messages raised by the candidate SQL (20261206100000, 20261206110000, 20261207100000).
 describe('classifyPlansDatabaseError', () => {
+  it('explains a full quarantine without implying the file has been admitted', () => {
+    const message = 'PLAN_STORAGE_QUARANTINE_LIMIT';
+    expect(classifyPlansDatabaseError({ code: '23514', message })).toMatchObject({
+      status: 409, cause: 'capacity_reached', message: expect.stringContaining('quarantaine'),
+    });
+    expect(classifyPlansDatabaseError({ code: '23514', message: message + '_OTHER' }).status).toBe(422);
+  });
+
   it.each([
     'Plans and measurements are disabled',
     'Plans purchasing is disabled',

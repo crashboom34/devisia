@@ -1,5 +1,31 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Contrôler la même surface après rotation, pincement et recentrage. Distinguer émulation tactile, téléphone physique, contrat local à 71 et application hébergée à 72.
+
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Réduire les pointes résiduelles sur les documents de connexion et de santé, sans assouplir la porte de qualification.
+
+Réduire le CPU à la connexion, libérer le canevas de zone et faciliter la relecture mobile des seules versions déjà autorisées. Le quatrième import reste un critère ouvert.
+
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Permettre au propriétaire de tester A en privé sans transmission documentaire. Mesurer B uniquement en local avec le corpus synthétique. Un appareil physique et un relevé indépendant restent nécessaires pour conclure sur l’usage métier réel.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
+
+Établir des métrés contrôlables, réduire le pic mémoire sur les gros PDF, qualifier le lecteur sur téléphone physique et séparer le pilote multimodal de la livraison locale. Exiger une référence indépendante avant toute conclusion de précision métier.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Corriger la perte de réponses et les sorties tronquées. Lire les dossiers complexes sans confondre altitude et longueur. Rapprocher bâtiments, variantes, niveaux et lots, retrouver les sources, préserver les devis acceptés et privilégier le traitement local. Un échantillon métier de référence est nécessaire pour qualifier la précision. Ne pas convertir des observations visuelles en mesures.
+
 ## Suite du 14 décembre 2026
 
 Conserver le tableau de bord qualifié. Séparer la création manuelle d’un chantier du quota de devis IA. Démontrer les décisions du lecteur IA et de la console d’administration sur l’isolat. Préparer les trois droits du seul pilote, l’archivage réversible de six références et le démarrage Windows sans les activer en production. Protéger les quatre droits déjà permanents, les tarifs, les clés historiques et les réservations en attente. Préparer une restauration de la production à 64 versions avant toute décision de livraison. Vision reste un chantier distinct sur #38, exclusivement synthétique.

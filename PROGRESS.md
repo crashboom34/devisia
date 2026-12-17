@@ -1,5 +1,31 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Échec reproduit à 360 px sur ec7c4eb. Le second doigt déplaçait le plan sans zoom. Deux tests de géométrie ajoutés, 18 tests ciblés réussis. Quarantaine historique conservée, aucune nouvelle version. ClamAV privé arrêté avant disponibilité, repli confirmé.
+
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Sur cinq sessions privées comparables, 70 puis 40 invocations, CPU cumulé 245 puis 156 ms. Quatre requêtes au-dessus de 10 ms sur chaque essai. Après suppression du préchargement, les quatre pointes restantes concernent la connexion et la santé. Tests Cloudflare ciblés, premier échec puis 42 succès.
+
+Ancien relevé hébergé, 11 dépassements associés aux préchargements de navigation sur 15 relevés. Désactivation limitée aux quatre liens de connexion. Test initial en échec, puis 27 tests ciblés verts. Import privé partiel, trois reçus valides et un refus PLAN_STORAGE_QUARANTINE_LIMIT. Aucune réémission.
+
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Rejeu des quatre PDF synthétiques inchangés. Une alerte sur les pentes de 30 % et 40 % du même pan bloque la toiture. Six quantités restent proposées sur le niveau, dont les sols de 20 et 12 m². Le dossier rapproche la hauteur de 2,50 m de la coupe et propose 50 m³ pour le salon. Quatre premiers tests rouges puis 31 tests ciblés réussis.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
+
+Correctif semver séparé, trois copies transitives, audit npm passé d’une alerte modérée à zéro. Relecture des trois pages privées, sans transmission. Un essai en charge a laissé une page partielle. Rejeu complet en 61,86 s, pic mesuré de 985 Mio privés pour Chrome contre 1 469 Mio au relevé initial. Trois recoupements entre cotes et contours sur un même dessin restent à confirmer par un relevé indépendant. Les preuves réelles restent hors dépôt. Les résultats des nouvelles CI sont à lire sur les SHA des PR.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Production et droits contrôlés en lecture seule. Développement dans un worktree dédié. Les tests de non-régression couvrent la troncature, la facture unique, la reprise, la distinction des bâtiments, les erreurs par page, la rotation et les longueurs OCR ambiguës. Deux incidents reproduits localement sur documents validés. La première mesure sous charge a montré des dépassements des délais de rendu et d’OCR. Aucune conclusion de précision globale. Les traces client et les fichiers de recette réels restent locaux. Le rejeu local est vert sur 591 tests. La CI 49898124749 du SHA 679a751 a révélé un changement de libellé accessible du calque. Le libellé initial est rétabli. Les parcours locaux de reprise, rotation, zoom et plein écran ont été vérifiés à 1 440, 820 et 390 px. Le rendu peut progresser jusqu’à 45 s, avec interruption après 15 s sans progression. Les trois pages réelles ont été lues hors réseau. Les échelles sont proposées, les ouvrages restent à mesurer et confirmer. La CI 49901122743 du SHA 0655916 a ensuite révélé que le libellé de retour à la source occultait la valeur et le statut du métré. Après correction, le parcours Chromium local complet à 1 440 et 390 px valide le passage de 50 à 52 m³, le statut obsolète, les achats, le brouillon et le cache. Les contrôles existants restent inchangés. La provision visuelle inclut désormais le cas de l’écriture de cache pour les deux modèles visuels. Les 98 tests Deno passent avec fournisseurs simulés. Sur 8905b23, la CI 49902144793 passe les tests navigateur synthétiques, puis Docker Hub refuse le téléchargement de PostgreSQL 17 avant tout test commercial du job. Le lecteur sait désormais relire une zone et situer les lignes sur la source après rotation. Les contrôles locaux couvrent quatre orientations, les sélections invalides et le surlignage puis l’effacement sur trois tailles d’écran. L’essai réel a retrouvé des libellés supplémentaires, sans produire de métré automatique fiable. Le SHA 3790b23 passe les parcours Chromium incluant cette relecture dans la CI 49903707639. Deuxième échec de récupération de postgres:17 sur Docker Hub avant la recette commerciale. Le job utilise désormais le manifeste immuable de l’image officielle, contrôlé aussi sur ECR Public pour Linux amd64. La même empreinte est exigée des deux sources. Les assertions métier et les conditions d’isolation sont inchangées. Voir la PR #47 pour les contrôles du dernier SHA.
+
 ## 14 décembre 2026 · séparation des quotas et centre IA
 
 - Sur PostgreSQL 17 synthétique, les étapes 64 → 70 et 70 → 71 préservent les quatre droits du pilote de test, les offres, les budgets, le routage et les historiques. La création déléguée reste comptée après suppression. Une entreprise étrangère est refusée. Deux créations concurrentes passent sans consommer de génération IA. Les prérequis incluent le câblage et les empreintes des trois déclencheurs. Conserver à part les reçus de la répétition sur données restaurées.

@@ -29,10 +29,12 @@ async function readStaticDocument(route) {
 }
 
 const routes = ['/dashboard', '/dashboard/quotes', '/project/new', '/admin', '/admin/ai', '/admin/beta', '/pricing', '/pricing/new'];
+// Plain GET/HEAD only. Router requests and authentication stay with their existing handlers.
+const documents = [...routes, '/auth/login', '/health'];
 const [html, ...commercialDocuments] = await Promise.all(
-  ['/project/shell', ...routes].map(readStaticDocument),
+  ['/project/shell', ...documents].map(readStaticDocument),
 );
-const commercialHtml = Object.fromEntries(routes.map((route, index) => [route, commercialDocuments[index]]));
+const commercialHtml = Object.fromEntries(documents.map((route, index) => [route, commercialDocuments[index]]));
 // A change of prerender protocol must be qualified again. Never choose a file
 // from a request header or interpolate a query, cookie or router-state value.
 async function navigationFor(route) {

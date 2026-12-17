@@ -1,5 +1,33 @@
 # Décisions d’architecture
 
+## 17 décembre 2026 · A · Qualification 71 et toiture
+
+Le pincement s’applique uniquement à Déplacer et respecte les limites de zoom. Aucun assouplissement de l’antivirus. Une session de scanner terminée ne peut pas être réutilisée. Aucun changement de production.
+
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Réserver la lecture directe des deux documents au HTML statique complet vérifié par le manifeste. La porte privée reste en amont et le cache privé est désactivé. Les requêtes de navigation serveur et les mutations ne changent pas.
+
+Un état de file vide ne prouve pas qu’une place de quarantaine est disponible. La limite SQL reste inchangée. Le lien plan ne sélectionne que dans la liste autorisée déjà reçue. Le canevas de travail est libéré après copie et le canevas de lecture reste intact. Aucun cache de session public.
+
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Une indication de même pan renvoie à la pente précédente dans l’ordre du texte, avec traçabilité des deux sources. Les pans distincts ne sont pas confondus. En cas de conflit, bloquer la page avant tout calcul. Une hauteur provenant d’une autre page exige un bâtiment et un niveau identifiés. Ne jamais valider de quantité sur la seule interprétation du modèle.
+
+
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
+
+Limiter les lectures à une page à la fois et libérer les ressources PDF et OCR entre les étapes. La comparaison d’un rectangle calibré avec deux cotes ne valide pas une surface. Conserver les quantités contradictoires ou sans source hors devis. La simulation ne vaut pas accord pour un transfert. Aucun abonnement ni droit réel à modifier.
+
+
+<!-- v139-point -->
+## 16 décembre 2026 · V1.3.9 en qualification privée
+
+Utiliser le routeur, les droits, la réservation, le cache et le journal existants. Un résultat déjà facturé ne déclenche pas de second essai automatique. Une demande ambiguë reste à rapprocher. Le contrôle de coût précède le consentement versionné. Aucune nouvelle migration. La lecture distante du document complet reste limitée à une page validée, derrière les gardes existantes. L’analyse de plusieurs PDF reste locale. Le consentement ne dispense pas de vérifier les conditions applicables de conservation fournisseur.
+
+Les transformations du lecteur sont visuelles. Les contours, la calibration et les zones restent dans le repère du PDF. L’identité de planche suggérée s’affine en session. Une correspondance de texte ne constitue pas un métré validé. Le cache d’extraction est versionné et vérifié par empreinte avant réutilisation.
+
 ## 14 décembre 2026 · séparer usage IA et activité de chantier
 
 La colonne historique `max_projects_per_month` concerne les générations de devis IA. Aucun plafond supplémentaire de création de chantiers n’a été autorisé. Conserver le verrou transactionnel et le décompte des insertions effectives par auteur sur le mois UTC, toutes ses entreprises réunies. Une correction additive suit le registre immuable de l’isolat à 70. Ne pas exposer l’état intermédiaire pendant une future bascule.

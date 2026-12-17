@@ -132,7 +132,19 @@ async function callOpenAi(
         tokensReasoning: Number(response.usage?.output_tokens_details?.reasoning_tokens || 0),
         usageReported: true,
       } : undefined;
-      throw new AiProviderError("Réponse IA incomplète", "incomplete_response", undefined, true, true, usage);
+      const incompleteReason = String((response as any).incomplete_details?.reason || '').toLowerCase();
+      const refused = incompleteReason === 'content_filter'
+        || (Array.isArray((response as any).output) && (response as any).output.some((item: any) =>
+          Array.isArray(item?.content) && item.content.some((content: any) => content?.type === 'refusal')
+        ));
+      throw new AiProviderError(
+        refused ? "Demande refusée par le fournisseur IA" : "Réponse IA incomplète",
+        refused ? "provider_refusal" : "incomplete_response",
+        undefined,
+        !refused,
+        true,
+        usage,
+      );
     }
     return {
       content: response.output_text,

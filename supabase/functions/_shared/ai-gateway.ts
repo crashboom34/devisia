@@ -119,7 +119,9 @@ export async function executeAiRequest(
           routingMode: context.route.routingMode,
         });
         lastError = new AiProviderError("Sortie IA invalide", "invalid_output", undefined, true, true, result);
-        continue;
+        // A provider result with usage is already a paid attempt. A second model
+        // must require a new, explicit user action rather than an automatic bill.
+        break;
       }
       const latencyMs = Date.now() - startedAt;
       const costUsdMicros = calculateAiCostMicros(model, result);
@@ -178,7 +180,9 @@ export async function executeAiRequest(
         throw new AiProviderError("Réconciliation du budget IA impossible", "usage_settlement_failed", undefined, false, true, providerError.usage);
       }
       lastError = providerError;
-      if (!providerError.retryable) break;
+      // Usage proves inference occurred and was settled. Do not silently add a
+      // second paid attempt; only definite zero-usage rejections may fallback.
+      if (providerError.usage || !providerError.retryable) break;
     }
   }
 

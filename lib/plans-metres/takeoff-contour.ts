@@ -57,3 +57,96 @@ export function contourKey(contour: NormalizedPoint[]) {
   const reverse = [ordered[0], ...ordered.slice(1).reverse()].join('|');
   return forward < reverse ? forward : reverse;
 }
+
+export interface ContourCandidate {
+  bounds: { x: number; y: number; width: number; height: number };
+  closed: boolean;
+  vertices: NormalizedPoint[];
+}
+
+export interface ContourSelection<T extends ContourCandidate> {
+  paths: T[];
+  candidatePaths: number;
+  duplicatePaths: number;
+  filteredPaths: number;
+  truncatedPaths: number;
+  partialPaths: number;
+}
+
+/**
+ * Keeps useful geometry in a bounded, order-independent-enough working set.
+ * Labelled contours have priority; unlabelled symbols and hatches are limited
+ * by shape and page zone instead of making the whole page fail.
+ */
+export function createProgressiveContourSelector<T extends ContourCandidate>(
+  focusPoints: NormalizedPoint[],
+  maxPaths = 4_096,
+) {
+  const entries: Array<{ path: T; focused: boolean; key: string }> = [];
+  const retainedKeys = new Set<string>();
+  const shapeCounts = new Map<string, number>();
+  const zoneCounts = new Map<string, number>();
+  const zoneQuota = Math.max(8, Math.floor(maxPaths / 64));
+  let candidatePaths = 0;
+  let duplicatePaths = 0;
+  let filteredPaths = 0;
+  let truncatedPaths = 0;
+
+  function add(path: T) {
+    candidatePaths += 1;
+    if (!path.closed || !isSimpleContour(path.vertices)) {
+      filteredPaths += 1;
+      return;
+    }
+    const key = contourKey(path.vertices);
+    if (retainedKeys.has(key)) {
+      duplicatePaths += 1;
+      return;
+    }
+    const focused = focusPoints.some((point) => pointInContour(point, path.vertices));
+    const area = path.bounds.width * path.bounds.height;
+    if (!focused && (path.bounds.width <= .0015 || path.bounds.height <= .0015 || area <= 2.25e-6)) {
+      filteredPaths += 1;
+      return;
+    }
+    const shape = `${path.vertices.length}:${path.bounds.width.toFixed(3)}:${path.bounds.height.toFixed(3)}`;
+    const centerX = path.bounds.x + path.bounds.width / 2;
+    const centerY = path.bounds.y + path.bounds.height / 2;
+    const zone = `${Math.min(7, Math.max(0, Math.floor(centerX * 8)))}:${Math.min(7, Math.max(0, Math.floor(centerY * 8)))}`;
+    if (!focused && ((shapeCounts.get(shape) ?? 0) >= 48 || (zoneCounts.get(zone) ?? 0) >= zoneQuota)) {
+      filteredPaths += 1;
+      return;
+    }
+    if (entries.length >= maxPaths) {
+      if (!focused) {
+        truncatedPaths += 1;
+        return;
+      }
+      const replaceIndex = entries.findIndex((entry) => !entry.focused);
+      if (replaceIndex < 0) {
+        truncatedPaths += 1;
+        return;
+      }
+      const [removed] = entries.splice(replaceIndex, 1);
+      retainedKeys.delete(removed.key);
+      truncatedPaths += 1;
+    }
+    entries.push({ path, focused, key });
+    retainedKeys.add(key);
+    shapeCounts.set(shape, (shapeCounts.get(shape) ?? 0) + 1);
+    zoneCounts.set(zone, (zoneCounts.get(zone) ?? 0) + 1);
+  }
+
+  function finish(): ContourSelection<T> {
+    return {
+      paths: entries.map((entry) => entry.path),
+      candidatePaths,
+      duplicatePaths,
+      filteredPaths,
+      truncatedPaths,
+      partialPaths: filteredPaths + truncatedPaths,
+    };
+  }
+
+  return { add, finish };
+}

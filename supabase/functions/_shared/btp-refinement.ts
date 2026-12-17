@@ -75,6 +75,11 @@ export interface RefinementState {
 
 export interface AnswerInput { id: string; value: string }
 
+function isUnknownAnswer(value: string): boolean {
+  return /^(?:je ne sais pas(?: encore)?|inconnu|à vérifier|a verifier|je ne dispose pas du document|document non disponible)[.!]?$/i
+    .test(value.trim());
+}
+
 export const COMMERCIAL_PREFERENCES =
   'Ne crée pas de lignes commerciales autonomes « installation de chantier » ou « nettoyage » : répartir ces coûts dans les ouvrages concernés. Les plans d’architecte et le dépôt des autorisations restent hors mission, sauf demande explicite. Distinguer la mission éventuelle du bureau d’études structure.';
 
@@ -126,7 +131,7 @@ export function applyAnswers(state: RefinementState, answers: AnswerInput[]): Re
     question.answer = value;
     question.answerSource = 'user';
     question.status = 'ANSWERED';
-    const unknown = /^(je ne sais pas|inconnu|à vérifier|a verifier)$/i.test(value);
+    const unknown = isUnknownAnswer(value);
     facts.push({
       key: answer.id, value, status: unknown ? 'MISSING' : 'KNOWN',
       scope: 'UNDECIDED', source: 'user', revision: state.version + 1,
@@ -159,7 +164,7 @@ export function reviseAnswers(state: RefinementState, corrections: AnswerInput[]
   const facts = state.facts.filter((fact) => !correctedIds.has(fact.key));
   for (const correction of corrections) {
     const value = correction.value.trim();
-    const unknown = /^(je ne sais pas|je ne sais pas encore|inconnu|à vérifier|a verifier)$/i.test(value);
+    const unknown = isUnknownAnswer(value);
     facts.push({
       key: correction.id,
       value,

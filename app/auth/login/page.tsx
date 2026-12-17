@@ -48,13 +48,13 @@ export default function LoginPage() {
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#1FBF7310_1px,transparent_1px),linear-gradient(to_bottom,#1FBF7310_1px,transparent_1px)] bg-[size:4rem_4rem]" />
 
       <div className="w-full max-w-md relative z-10">
-        <Link href="/" className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+        <Link prefetch={false} href="/" className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
           <ArrowLeft className="h-4 w-4" />
           Retour à l&apos;accueil
         </Link>
 
         <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center justify-center gap-2 mb-4">
+          <Link prefetch={false} href="/" className="inline-flex items-center justify-center gap-2 mb-4">
             <div className="p-2 rounded-lg bg-brand-green">
               <FileText className="h-8 w-8 text-white" />
             </div>
@@ -88,7 +88,7 @@ export default function LoginPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password" className="text-gray-300">Mot de passe</Label>
-                  <Link href="/auth/forgot-password" className="text-xs text-brand-green hover:text-green-400 transition-colors">
+                  <Link prefetch={false} href="/auth/forgot-password" className="text-xs text-brand-green hover:text-green-400 transition-colors">
                     Mot de passe oublié ?
                   </Link>
                 </div>
@@ -121,7 +121,7 @@ export default function LoginPage() {
             <div className="mt-6 text-center">
               <p className="text-sm text-gray-400">
                 Pas encore de compte ?{' '}
-                <Link href="/auth/register" className="text-brand-green hover:text-green-400 font-medium transition-colors">
+                <Link prefetch={false} href="/auth/register" className="text-brand-green hover:text-green-400 font-medium transition-colors">
                   Créer un compte
                 </Link>
               </p>
