@@ -1,5 +1,10 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Les PR #48 et #47 restent indépendantes, issues de 1c6dabe. L’isolat possède 72 entrées, dont le même script preserve_duplicate_quote_documents sous un autre horodatage et la migration scanner. Ne pas supprimer cette migration. Aucun déploiement en production ni évolution de la branche scanner. Conserver les preuves d’artefacts, les reçus de publication et les résultats CI dans les fiches des PR et le dossier privé de qualification du 17 décembre.
+
+
 <!-- lot17 -->
 ## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
 

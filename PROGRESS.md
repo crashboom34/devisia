@@ -1,5 +1,10 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · Lot A · Qualification réelle
+
+Rejeu des quatre PDF synthétiques inchangés. Une alerte sur les pentes de 30 % et 40 % du même pan bloque la toiture. Six quantités restent proposées sur le niveau, dont les sols de 20 et 12 m². Le dossier rapproche la hauteur de 2,50 m de la coupe et propose 50 m³ pour le salon. Quatre premiers tests rouges puis 31 tests ciblés réussis.
+
+
 <!-- lot17 -->
 ## 17 décembre 2026 · V1.3.9 · Lot A · Préparation privée
 
