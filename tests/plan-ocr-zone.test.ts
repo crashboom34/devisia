@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { planZone, zoneLineToSource } from '@/lib/plans-metres/ocr-zone';
+import { describe, expect, it, vi } from 'vitest';
+import { planZone, readPlanZone, zoneLineToSource } from '@/lib/plans-metres/ocr-zone';
+
+const recognizePlanCanvas = vi.hoisted(() => vi.fn(async (canvas: HTMLCanvasElement) => {
+  canvas.width = canvas.height = 0;
+  return { textRuns: [], elapsedMs: 1, averageConfidence: 0 };
+}));
+vi.mock('@/lib/plans-metres/ocr', () => ({ recognizePlanCanvas }));
 
 describe('lecture locale d’une zone sans modifier la calibration', () => {
   const box = planZone(1000, 800, [{ x: .8, y: .75 }, { x: .2, y: .25 }]);
@@ -17,5 +23,20 @@ describe('lecture locale d’une zone sans modifier la calibration', () => {
     });
   it('rejette une ligne hors image au lieu de créer une source fictive', () => {
     expect(() => zoneLineToSource({ x: .9, y: .1, width: .2, height: .1 }, box, 1000, 800, 0)).toThrow();
+  });
+  it('transfère la propriété du canevas temporaire au moteur OCR', async () => {
+    const crop = {
+      width: 0, height: 0,
+      getContext: vi.fn(() => ({ translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() })),
+    };
+    vi.stubGlobal('document', { createElement: vi.fn(() => crop) });
+    const source = { width: 1000, height: 800 } as HTMLCanvasElement;
+
+    await readPlanZone(source, [{ x: .1, y: .1 }, { x: .9, y: .9 }], 0);
+
+    expect(recognizePlanCanvas).toHaveBeenCalledWith(
+      crop, undefined, 0, { releaseSourceAfterCopy: true },
+    );
+    expect(crop).toMatchObject({ width: 0, height: 0 });
   });
 });

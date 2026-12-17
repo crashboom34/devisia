@@ -1,5 +1,7 @@
 'use client';
 
+import { initialPlan } from '@/lib/plans-metres/initial-plan';
+
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -511,7 +513,7 @@ export default function PlansMetresWorkspace({ projectId, mode = 'project', init
       }).catch(() => { if (active) setNotice('Les informations du chantier ne peuvent pas être chargées.'); });
       setDocuments(snapshot.documents.map(listDocument));
       setMeasurements(snapshot.measurements.map((measurement) => ({ ...measurement, lot: measurement.source.lot || 'Autre' })));
-      const first = snapshot.documents.find((version) => version.validationStatus === 'validated') ?? snapshot.documents[0];
+      const first = initialPlan(snapshot.documents, new URLSearchParams(window.location.search).get('plan'));
       if (first) setSelectedDocumentId(first.id);
       setLocalCapabilities({
         autoTakeoff: snapshot.capability.autoTakeoff === true,

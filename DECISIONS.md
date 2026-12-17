@@ -1,5 +1,9 @@
 # Décisions d’architecture
 
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Un état de file vide ne prouve pas qu’une place de quarantaine est disponible. La limite SQL reste inchangée. Le lien plan ne sélectionne que dans la liste autorisée déjà reçue. Le canevas de travail est libéré après copie et le canevas de lecture reste intact. Aucun cache de session public.
+
 ## 17 décembre 2026 · Lot A · Qualification réelle
 
 Une indication de même pan renvoie à la pente précédente dans l’ordre du texte, avec traçabilité des deux sources. Les pans distincts ne sont pas confondus. En cas de conflit, bloquer la page avant tout calcul. Une hauteur provenant d’une autre page exige un bâtiment et un niveau identifiés. Ne jamais valider de quantité sur la seule interprétation du modèle.

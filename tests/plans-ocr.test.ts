@@ -71,6 +71,7 @@ describe('plan OCR preparation', () => {
       bounds: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }),
     })]));
     expect(terminate).toHaveBeenCalledOnce();
+    expect(source).toMatchObject({ width: 400, height: 600 });
     expect(canvases).not.toHaveLength(0);
     expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
 
@@ -85,5 +86,29 @@ describe('plan OCR preparation', () => {
     expect(merged.pageSize).toEqual({ width: 1000, height: 1000, unit: 'pt' });
     expect(merged.vectorPaths).toBe(vectorPaths);
     expect(merged.textRuns).toEqual(result.textRuns);
+  });
+
+  it('releases an owned crop before recognition and also on preparation failure', async () => {
+    const source = { width: 320, height: 240 } as HTMLCanvasElement;
+    const canvas = {
+      width: 0, height: 0,
+      getContext: vi.fn(() => ({
+        fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
+      })),
+    };
+    vi.stubGlobal('document', { createElement: vi.fn(() => canvas) });
+    recognize.mockReset().mockImplementationOnce(async () => {
+      expect(source).toMatchObject({ width: 0, height: 0 });
+      return { data: { blocks: [] } };
+    });
+    const { recognizePlanCanvas } = await import('../lib/plans-metres/ocr');
+
+    await recognizePlanCanvas(source, undefined, 0, { releaseSourceAfterCopy: true });
+    expect(source).toMatchObject({ width: 0, height: 0 });
+
+    const failing = { width: 200, height: 100 } as HTMLCanvasElement;
+    vi.stubGlobal('document', { createElement: vi.fn(() => ({ width: 0, height: 0, getContext: () => null })) });
+    await expect(recognizePlanCanvas(failing, undefined, 0, { releaseSourceAfterCopy: true })).rejects.toThrow(/navigateur/);
+    expect(failing).toMatchObject({ width: 0, height: 0 });
   });
 });

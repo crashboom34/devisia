@@ -8,6 +8,12 @@ const wrangler = JSON.parse(read('wrangler.jsonc').split('\n').filter(line => !l
 const PAID_OR_STATEFUL = ['r2_buckets', 'd1_databases', 'kv_namespaces', 'durable_objects', 'queues', 'images', 'browser', 'ai', 'vectorize', 'hyperdrive', 'containers', 'limits'];
 
 describe('hébergement Cloudflare Workers Free', () => {
+  it('attend une navigation explicite pour les liens de connexion', () => {
+    const links = read('app/auth/login/page.tsx').match(/<Link\s[^>]*>/g) ?? [];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(link).toContain('prefetch={false}');
+  });
+
   it('autorise le refus des redirections fetch sur les lectures Plans avec JWT', () => {
     expect(read('lib/plans-metres/server-auth.ts')).toContain("redirect: 'error'");
     expect(wrangler.compatibility_flags).toContain('fetch_redirect_error');

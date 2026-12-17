@@ -38,6 +38,9 @@ export function classifyPlansDatabaseError(error: { code?: string; message?: str
   if (code === '55000' && CAPACITY_REACHED.test(message)) {
     return { status: 409, cause: 'capacity_reached', message: 'Le dossier de connaissances du chantier est complet.' };
   }
+  if (code === '23514' && message === 'PLAN_STORAGE_QUARANTINE_LIMIT') {
+    return { status: 409, cause: 'capacity_reached', message: 'Quarantaine complète. Attendez la fin des analyses puis vérifiez les documents déjà reçus avant de sélectionner uniquement le fichier absent de la quarantaine.' };
+  }
   if (code === '23514' || code === '22023' || code === '55000') {
     return { status: 422, cause: 'validation', message: 'La donnée ne respecte pas les règles de validation.' };
   }

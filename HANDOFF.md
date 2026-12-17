@@ -1,5 +1,9 @@
 # Devisia — handoff opérationnel
 
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Le pilote privé a soumis quatre PDF synthétiques en une sélection sur f1e98de. Trois versions 1 ont été admises et validées par ClamAV. Une ancienne quarantaine non active occupait une place sur quatre. PostgreSQL a refusé la toiture avant création. Relais privé restauré en v13 avec les trois sources identiques à la v11 et garde 401 vérifiée. Aucune reprise implicite. Conserver la toiture en attente, sans modifier l’ancienne quarantaine. Le Worker public reste sur 1c6dabe.
+
 ## 17 décembre 2026 · Lot A · Qualification réelle
 
 Les PR #48 et #47 restent indépendantes, issues de 1c6dabe. L’isolat possède 72 entrées, dont le même script preserve_duplicate_quote_documents sous un autre horodatage et la migration scanner. Ne pas supprimer cette migration. Aucun déploiement en production ni évolution de la branche scanner. Conserver les preuves d’artefacts, les reçus de publication et les résultats CI dans les fiches des PR et le dossier privé de qualification du 17 décembre.

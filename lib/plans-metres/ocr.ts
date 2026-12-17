@@ -53,6 +53,11 @@ export interface OcrResult {
   averageConfidence: number;
 }
 
+export interface OcrCanvasOptions {
+  /** The caller created this canvas only for OCR and will not render it again. */
+  releaseSourceAfterCopy?: boolean;
+}
+
 type OcrRotation = 0 | 90 | -90;
 interface RecognizedLine {
   text: string;
@@ -156,6 +161,7 @@ export async function recognizePlanCanvas(
   source: HTMLCanvasElement,
   onProgress?: (progress: number) => void,
   contourCount = 0,
+  options: OcrCanvasOptions = {},
 ): Promise<OcrResult> {
   if (!source.width || !source.height) throw new Error('La page doit être affichée avant la lecture OCR.');
   const sourcePixels = source.width * source.height;
@@ -167,11 +173,24 @@ export async function recognizePlanCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(source.width * scale));
   canvas.height = Math.max(1, Math.round(source.height * scale));
+  const release = (temporary: HTMLCanvasElement) => {
+    temporary.width = 0;
+    temporary.height = 0;
+  };
+  let sourceReleased = false;
+  const releaseOwnedSource = () => {
+    if (!sourceReleased && options.releaseSourceAfterCopy) {
+      sourceReleased = true;
+      release(source);
+    }
+  };
+  try {
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error("Le navigateur ne permet pas de préparer l'image pour l'OCR.");
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  releaseOwnedSource();
 
   const { createWorker, OEM, PSM } = await import('tesseract.js');
   const started = performance.now();
@@ -185,11 +204,6 @@ export async function recognizePlanCanvas(
           if (event.status === 'recognizing text' && Number.isFinite(event.progress)) onProgress?.(event.progress);
         },
       });
-  const release = (temporary: HTMLCanvasElement) => {
-    temporary.width = 0;
-    temporary.height = 0;
-  };
-  try {
     return await runWithOcrDeadline(workerPromise, async (worker) => {
     await worker.setParameters({
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
@@ -242,6 +256,7 @@ export async function recognizePlanCanvas(
     };
     });
   } finally {
+    releaseOwnedSource();
     release(canvas);
   }
 }

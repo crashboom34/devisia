@@ -1,5 +1,9 @@
 # Avancement et preuves
 
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Ancien relevé hébergé, 11 dépassements associés aux préchargements de navigation sur 15 relevés. Désactivation limitée aux quatre liens de connexion. Test initial en échec, puis 27 tests ciblés verts. Import privé partiel, trois reçus valides et un refus PLAN_STORAGE_QUARANTINE_LIMIT. Aucune réémission.
+
 ## 17 décembre 2026 · Lot A · Qualification réelle
 
 Rejeu des quatre PDF synthétiques inchangés. Une alerte sur les pentes de 30 % et 40 % du même pan bloque la toiture. Six quantités restent proposées sur le niveau, dont les sols de 20 et 12 m². Le dossier rapproche la hauteur de 2,50 m de la coupe et propose 50 m³ pour le salon. Quatre premiers tests rouges puis 31 tests ciblés réussis.

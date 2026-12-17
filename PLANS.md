@@ -1,5 +1,9 @@
 # Plan de travail
 
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Comparer des connexions et lectures identiques sur les deux Worker privés. Contrôler les liens, l’isolation, la compatibilité au registre 71 et le téléphone physique. Avant tout nouvel essai distinctement autorisé, vérifier les objets, versions, réservations, places occupées par entreprise et file. Ne présenter que la toiture absente.
+
 ## 17 décembre 2026 · Lot A · Qualification réelle
 
 Contrôler le SHA final de chaque PR. Seul A peut être publié sur l’isolat. Retour vers le Worker QA 3298974e et refine-project v7 si nécessaire. Vérifier la connexion, les parcours métier, l’intégrité des données historiques, les quotas et le téléphone physique avant toute décision distincte de publication.

@@ -1,5 +1,9 @@
 # Première mission persistante · V1.3.8
 
+## 17 décembre 2026 · A · Clôture de la campagne synthétique
+
+Réduire le CPU à la connexion, libérer le canevas de zone et faciliter la relecture mobile des seules versions déjà autorisées. Le quatrième import reste un critère ouvert.
+
 ## 17 décembre 2026 · Lot A · Qualification réelle
 
 Permettre au propriétaire de tester A en privé sans transmission documentaire. Mesurer B uniquement en local avec le corpus synthétique. Un appareil physique et un relevé indépendant restent nécessaires pour conclure sur l’usage métier réel.

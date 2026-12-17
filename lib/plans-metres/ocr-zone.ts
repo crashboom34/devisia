@@ -52,7 +52,9 @@ export async function readPlanZone(source: HTMLCanvasElement, points: Normalized
     context.translate(crop.width / 2, crop.height / 2);
     context.rotate(rotation * Math.PI / 180);
     context.drawImage(source, box.x, box.y, box.width, box.height, -w / 2, -h / 2, w, h);
-    const result = await recognizePlanCanvas(crop);
+    const result = await recognizePlanCanvas(
+      crop, undefined, 0, { releaseSourceAfterCopy: true },
+    );
     return result.textRuns.filter(run => run.confidence >= .5 && run.bounds.width > 0 && run.bounds.height > 0)
       .slice(0, 24).map(run => ({ ...run, bounds: zoneLineToSource(run.bounds, box, width, height, rotation) }));
   } finally {
