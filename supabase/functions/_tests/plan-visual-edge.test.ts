@@ -10,6 +10,15 @@ Deno.test('a visual selection binds the session, project, version, format right 
     DEVIZIA_PLAN_VISION_ENABLED: 'true',
     PLAN_MEASUREMENTS_BACKEND_ENABLED: 'true',
     PLAN_MEASUREMENTS_ALLOWED_SUPABASE_REF: 'fixture.invalid',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED: 'true',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ORGANIZATION_ID: id,
+    DEVIZIA_PLAN_DOCUMENT_PILOT_EXPIRES_AT: '2099-01-01T00:00:00Z',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_USAGES: 'plan_page_review,plan_analysis',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MODELS: 'gpt-6.1-terra,gpt-6.2-sol',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ROUTING_MODES: 'automatic',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_REASONING_EFFORTS: 'low',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_OUTPUT_TOKENS: '2400',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_PAGES_PER_MONTH: '12',
   };
   const settings = Object.entries(env).map(([k, v]) => {
     const old = Deno.env.get(k);
@@ -18,6 +27,7 @@ Deno.test('a visual selection binds the session, project, version, format right 
   });
   const oldFetch = globalThis.fetch;
   let visible = false, entitled = false, cached = false;
+  let outputCap = 800, inputCap = 12000;
   const calls: string[] = [];
   globalThis.fetch = async (input, init) => {
     const u = new URL(input instanceof Request ? input.url : String(input));
@@ -103,6 +113,10 @@ Deno.test('a visual selection binds the session, project, version, format right 
             id,
             limits: {
               max_cost_usd_micros: 40000,
+              max_input_tokens: inputCap,
+              max_pages_per_request: 1,
+              max_file_bytes: 2000000,
+              max_output_tokens: outputCap,
               max_pages_per_project_month: 12,
             },
           }]
@@ -110,11 +124,13 @@ Deno.test('a visual selection binds the session, project, version, format right 
         break;
       }
       case 'plan_ai_policies':
+        assert.equal(u.searchParams.get('order'), 'priority.asc');
+        assert.equal(u.searchParams.get('limit'), '1');
         rows = [{
           id,
           primary_model_id: id,
           reasoning_effort: 'low',
-          max_output_tokens: 800,
+          max_output_tokens: 1500,
           max_cost_usd_micros: 800000,
           routing_mode: 'automatic',
         }];
@@ -169,13 +185,26 @@ Deno.test('a visual selection binds the session, project, version, format right 
     assert.equal((await run()).status, 403);
     assert.ok(!calls.includes('claim_plan_page_review'));
     entitled = true;
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'false');
+    const revokedAt = calls.length;
+    assert.equal((await run()).status, 403);
+    assert.ok(!calls.slice(revokedAt).includes('claim_plan_page_review'));
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'true');
     assert.equal((await run({ consent: undefined })).status, 400);
+    const blockedStart = calls.length;
+    assert.equal((await run({ action: 'preview', consent: undefined })).status, 403);
+    outputCap = 1500;
+    inputCap = 9999;
+    assert.equal((await run()).status, 403);
+    assert.ok(!calls.slice(blockedStart).some(entry =>
+      ['claim_plan_page_review', 'fixture.png', 'reserve_ai_budget'].includes(entry)));
+    inputCap = 10000;
     const previewStart = calls.length;
     const preview = await run({ action: 'preview', consent: undefined });
     assert.equal(preview.status, 200);
     const previewBody = await preview.json();
     assert.equal(previewBody.admission.costCeilingUsdMicros, 40000);
-    assert.equal(previewBody.admission.estimatedCostUsdMicros, 38000);
+    assert.equal(previewBody.admission.estimatedCostUsdMicros, 40000);
     assert.ok(
       !calls.slice(previewStart).some((entry) =>
         ['claim_plan_page_review', 'fixture.png', 'reserve_ai_budget'].includes(entry)

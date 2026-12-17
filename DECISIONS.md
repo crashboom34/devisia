@@ -1,5 +1,11 @@
 # Décisions d’architecture
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Limiter les lectures à une page à la fois et libérer les ressources PDF et OCR entre les étapes. La comparaison d’un rectangle calibré avec deux cotes ne valide pas une surface. Conserver les quantités contradictoires ou sans source hors devis. La simulation ne vaut pas accord pour un transfert. Aucun abonnement ni droit réel à modifier.
+
+
 <!-- v139-point -->
 ## 16 décembre 2026 · V1.3.9 en qualification privée
 

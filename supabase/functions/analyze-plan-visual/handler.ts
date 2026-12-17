@@ -9,15 +9,20 @@ import {
   readPlanRemoteConsent,
 } from '../_shared/plan-document-ai.ts';
 import {
+  admitPlanDocumentPilot,
+  assertPlanDocumentPilotScope,
+} from '../_shared/plan-document-pilot.ts';
+import {
   FILE_LIMIT,
+  INPUT_LIMIT,
   inspectVisual,
   planVisualRoute,
+  prepareVisualRequest,
   readVisualReview,
   VISUAL_REVISION,
   visualEstimate,
   type VisualFormat,
   visualFormats,
-  visualRequest,
 } from '../_shared/plan-visual-review.ts';
 
 const headers = {
@@ -127,6 +132,14 @@ export async function analyzePlanVisual(req: Request) {
         error: 'Choisissez un document validé d’une page de 2 Mo maximum.',
       }, 422);
     }
+    try {
+      assertPlanDocumentPilotScope(
+        v.organization_id,
+        (key) => Deno.env.get(key),
+      );
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     let route;
     try {
@@ -165,10 +178,27 @@ export async function analyzePlanVisual(req: Request) {
       ...route,
       maxCostUsdMicros: Math.min(route.maxCostUsdMicros!, maxCost),
     };
-    const maxOutputTokens = Math.min(
-      visualRequest.maxOutputTokens,
-      constrainedRoute.maxOutputTokens,
-    );
+    let prepared;
+    let pilot;
+    try {
+      prepared = prepareVisualRequest(constrainedRoute);
+      const limits = right.limits;
+      if (!Number.isSafeInteger(limits.max_input_tokens) || limits.max_input_tokens < INPUT_LIMIT ||
+          !Number.isSafeInteger(limits.max_output_tokens) || limits.max_output_tokens < prepared.request.maxOutputTokens ||
+          !Number.isSafeInteger(limits.max_file_bytes) || v.file_size_bytes > limits.max_file_bytes ||
+          !Number.isSafeInteger(limits.max_pages_per_request) || limits.max_pages_per_request < 1) {
+        return reply({ error: 'Le droit de lecture visuelle ne couvre pas ce format ou ce budget de jetons.' }, 403);
+      }
+      pilot = admitPlanDocumentPilot({
+        organizationId: v.organization_id,
+        usage: 'plan_analysis',
+        route: prepared.route,
+        pageLimit: right.limits?.max_pages_per_project_month,
+      }, (key) => Deno.env.get(key));
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
+    const maxOutputTokens = prepared.request.maxOutputTokens;
     let admission;
     try {
       admission = planDocumentAdmission({
@@ -203,7 +233,7 @@ export async function analyzePlanVisual(req: Request) {
         p_actor: user.id,
         p_page: 1,
         p_fingerprint: fingerprint,
-        p_limit: right.limits?.max_pages_per_project_month,
+        p_limit: pilot.pageLimit,
       },
     );
     if (claimError || !claim?.id) {
@@ -278,12 +308,9 @@ export async function analyzePlanVisual(req: Request) {
         organizationId: v.organization_id,
         userId: user.id,
         featureKey: 'plan_analysis',
-        route: constrainedRoute,
+        route: prepared.route,
       },
-      {
-        ...visualRequest,
-        maxOutputTokens,
-      },
+      prepared.request,
       (text) => {
         review = {
           ...readVisualReview(text),

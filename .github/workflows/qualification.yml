@@ -48,6 +48,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: node --test scripts/plans/vision-benchmark.test.mjs
+      - run: node scripts/plans/vision-benchmark.mjs prepare "$RUNNER_TEMP/vision-synthetic"
       - run: npm test -- --maxWorkers=2 --testTimeout=30000 --hookTimeout=60000
       - run: node scripts/plans/qualify_takeoff_corpus.mjs "$RUNNER_TEMP/takeoff.json"
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py

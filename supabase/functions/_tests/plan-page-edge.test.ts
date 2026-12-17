@@ -9,6 +9,16 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
     SUPABASE_ANON_KEY: 'test-public',
     SUPABASE_SERVICE_ROLE_KEY: 'test-service',
     OPENAI_API_KEY: 'test-provider',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED: 'true',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ORGANIZATION_ID:
+      '00000000-0000-4000-8000-000000000001',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_EXPIRES_AT: '2099-01-01T00:00:00Z',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_USAGES: 'plan_page_review,plan_analysis',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MODELS: 'gpt-6.1-terra,gpt-6.2-sol',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_ROUTING_MODES: 'automatic',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_REASONING_EFFORTS: 'low',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_OUTPUT_TOKENS: '2400',
+    DEVIZIA_PLAN_DOCUMENT_PILOT_MAX_PAGES_PER_MONTH: '12',
   };
   const previous = new Map(
     Object.keys(settings).map((key) => [key, Deno.env.get(key)]),
@@ -126,6 +136,7 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
         limits: {
           max_pages_per_project_month: 12,
           max_cost_usd_micros: 800000,
+          max_output_tokens: 800,
         },
       }],
       plan_ai_policies: [{
@@ -176,6 +187,13 @@ Deno.test('HTTP plan review authenticates and scopes the page, then reserves, cl
       throw Error('A Plans grant alone must not enable document AI');
     }
     documentAi = true;
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'false');
+    const closedAt = trace.length;
+    if ((await run()).status !== 403 ||
+      trace.slice(closedAt).includes('claim_plan_page_review')) {
+      throw Error('pilot revocation');
+    }
+    Deno.env.set('DEVIZIA_PLAN_DOCUMENT_PILOT_ENABLED', 'true');
     accessible = false;
     if ((await run()).status !== 404) throw Error('page visibility');
     accessible = true;

@@ -1,5 +1,11 @@
 # Plan de travail
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Vérifier la CI du SHA exact et rejouer le repli local. Prévoir une restauration privée et une recette smartphone avant ouverture. Conserver les sept droits et le registre 71. Revenir au Worker et aux fonctions Edge du prédécesseur vérifié si nécessaire, sans restauration de données automatique. Pour B en plus, vérifier la politique réelle du pilote, sa révocation, la qualité de lecture et les consentements séparés avant toute ouverture.
+
+
 <!-- v139-point -->
 ## 16 décembre 2026 · V1.3.9 en qualification privée
 

@@ -1,5 +1,11 @@
 # Première mission persistante · V1.3.8
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Établir des métrés contrôlables, réduire le pic mémoire sur les gros PDF, qualifier le lecteur sur téléphone physique et séparer le pilote multimodal de la livraison locale. Exiger une référence indépendante avant toute conclusion de précision métier.
+
+
 <!-- v139-point -->
 ## 16 décembre 2026 · V1.3.9 en qualification privée
 

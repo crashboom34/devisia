@@ -1,5 +1,11 @@
 # Avancement et preuves
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Correctif semver séparé, trois copies transitives, audit npm passé d’une alerte modérée à zéro. Relecture des trois pages privées, sans transmission. Un essai en charge a laissé une page partielle. Rejeu complet en 61,86 s, pic mesuré de 985 Mio privés pour Chrome contre 1 469 Mio au relevé initial. Trois recoupements entre cotes et contours sur un même dessin restent à confirmer par un relevé indépendant. À conditions comparables entre la PR initiale et le lot A, le pic privé passe de 1 451 à 1 051 Mio et la lecture de 43,619 à 46,712 s. Le corpus synthétique retrouve les surfaces de 20 et 12 m². Le rapprochement automatique de la hauteur et le conflit de pentes restent à qualifier. Les preuves réelles restent hors dépôt. Les résultats des nouvelles CI sont à lire sur les SHA des PR.
+
+
 <!-- v139-point -->
 ## 16 décembre 2026 · V1.3.9 en qualification privée
 

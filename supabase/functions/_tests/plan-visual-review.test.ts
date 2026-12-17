@@ -3,6 +3,7 @@ import {
   INPUT_LIMIT,
   inspectVisual,
   planVisualRoute,
+  prepareVisualRequest,
   readVisualReview,
   visualEstimate,
   visualRequest,
@@ -25,11 +26,11 @@ const model = {
 };
 Deno.test('visual admission prices the maximum counted input and bounded output', () => {
   // Standard 30-minute cache writes can cost more than uncached input.
-  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 38000);
+  assert.equal(visualEstimate(model, '', 800).estimatedCostUsdMicros, 33000);
   assert.equal(visualEstimate({
     ...model, input_cost_usd_per_million: 1, output_cost_usd_per_million: 5,
-  }, '', 800).estimatedCostUsdMicros, 19000);
-  assert.throws(() => visualEstimate(model, '', 801));
+  }, '', 800).estimatedCostUsdMicros, 16500);
+  assert.throws(() => visualEstimate(model, '', 2401));
   const route = {
     tier: 'pro', tierId: 'tier', taskType: 'plan_analysis', complexity: 1,
     reasoningEffort: 'low', maxOutputTokens: 800, models: [model],
@@ -49,6 +50,47 @@ Deno.test('visual admission prices the maximum counted input and bounded output'
       '{"document":{"type":"roof_plan","evidence":"visual"},"observations":[{"kind":"dimension","text":"6 m","zone":[0.8,0.2,0.1,0.3],"evidence":"visual"}],"questions":[]}',
     )
   );
+  assert.throws(() => readVisualReview(JSON.stringify({
+    document: { type: 'roof_plan', evidence: 'visual' },
+    observations: Array.from({ length: 7 }, () => ({
+      kind: 'annotation', text: 'Repère', zone: [0.1, 0.1, 0.2, 0.2], evidence: 'written',
+    })),
+    questions: [],
+  })));
+  assert.throws(() => readVisualReview(JSON.stringify({
+    document: { type: 'roof_plan', evidence: 'visual' }, observations: [],
+    questions: ['Question 1', 'Question 2', 'Question 3'],
+  })));
+});
+
+Deno.test('visual output adapts to reasoning, route and the admitted financial ceiling', () => {
+  const route = {
+    tier: 'pro', tierId: 'tier', taskType: 'plan_analysis', complexity: 1,
+    reasoningEffort: 'low', maxOutputTokens: 2_400, models: [model],
+    routingMode: 'automatic', policyId: 'policy', maxCostUsdMicros: 40_000,
+    requiredCapabilities: ['structured_outputs', 'vision'],
+  } satisfies AiRoute;
+  const sol = prepareVisualRequest(route);
+  assert.equal(sol.request.maxOutputTokens, 1_500);
+  assert.equal(sol.request.reasoningEffort, 'low');
+  assert.equal(sol.route.maxOutputTokens, 1_500);
+  assert.equal(visualEstimate(model, '', sol.request.maxOutputTokens).estimatedCostUsdMicros, 40_000);
+
+  const terraModel = {
+    ...model,
+    display_name: 'Terra', model_id: 'gpt-6.1-terra',
+    input_cost_usd_per_million: 1, output_cost_usd_per_million: 5,
+  };
+  const terra = prepareVisualRequest({ ...route, tier: 'business', models: [terraModel] });
+  assert.equal(terra.request.maxOutputTokens, 1_500);
+  assert.equal(terra.request.reasoningEffort, 'low');
+  assert.equal(visualEstimate(terraModel, '', terra.request.maxOutputTokens).estimatedCostUsdMicros, 20_000);
+
+  assert.throws(() => prepareVisualRequest({ ...route, maxOutputTokens: 800 }));
+  const limited = { ...model, max_output_tokens: undefined, max_tokens: 800 };
+  assert.throws(() => prepareVisualRequest({ ...route, models: [limited] }));
+  assert.throws(() => prepareVisualRequest({ ...route, maxCostUsdMicros: 39_999 }));
+  assert.throws(() => prepareVisualRequest({ ...route, reasoningEffort: 'minimal' }));
 });
 Deno.test('a visual preflight covers the exact same file and schema; an oversized count prevents inference', async () => {
   const previous = globalThis.fetch;
@@ -82,6 +124,7 @@ Deno.test('a visual preflight covers the exact same file and schema; an oversize
       'data:application/pdf;base64,AQI=',
     );
     assert.equal(body.text.format.strict, true);
+    assert.equal(body.reasoning.effort, visualRequest.reasoningEffort);
     if (path.endsWith('/input_tokens')) {
       counted = JSON.stringify([
         body.instructions,

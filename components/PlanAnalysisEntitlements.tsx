@@ -58,6 +58,16 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
   async function save(form: FormData, right: Right) {
     const pages = Number(form.get('pages'));
     const remote = supplierFeatures.includes(right.feature_key);
+    const visual = ['plan_visual_image', 'plan_visual_pdf'].includes(right.feature_key);
+    const outputCap = Number(form.get('outputCap'));
+    if (visual && (!Number.isSafeInteger(outputCap) || outputCap < 1 || outputCap > 1500)) {
+      setMessage('Vérifiez le plafond de sortie visuelle.');
+      return;
+    }
+    if (visual && form.get('enabled') === 'on' && outputCap < 1500) {
+      setMessage('Le pilote nécessite 1 500 jetons de sortie. Aucune valeur n’a été modifiée.');
+      return;
+    }
     const cap = usdInputToMicros(String(form.get('maxCost') ?? ''));
     if (!configurable.includes(right.feature_key)) return;
     if (
@@ -71,6 +81,7 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
         enabled: form.get('enabled') === 'on',
         limits: {
           ...right.limits,
+          ...(visual ? { max_output_tokens: outputCap } : {}),
           ...(remote
             ? {
               max_pages_per_project_month: pages,
@@ -151,6 +162,13 @@ export function PlanAnalysisEntitlements({ tiers }: { tiers: Tier[] }) {
                 max={100}
                 defaultValue={Number(right.limits.max_pages_per_project_month)}
               />
+            </label>}
+            {['plan_visual_pdf', 'plan_visual_image'].includes(right.feature_key) && <label className='grid min-w-0 gap-1 text-sm'>
+              Plafond de sortie visuelle (jetons)
+              <input name='outputCap' type='number' inputMode='numeric' required min={1} max={1500}
+                defaultValue={Number(right.limits.max_output_tokens) || ''}
+                className='min-h-11 w-full rounded border bg-background px-2 py-1' />
+              <span className='max-w-xs text-xs text-muted-foreground'>Pilote limité à l’entreprise autorisée côté serveur. Effort low, 10 000 jetons d’entrée et 1 500 en sortie, raisonnement compris. Toute limite inférieure bloque la lecture.</span>
             </label>}
             {supplierFeatures.includes(right.feature_key) && <label className='grid gap-1 text-sm'>
               Plafond par analyse (USD)

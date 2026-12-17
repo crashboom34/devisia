@@ -1,5 +1,11 @@
 # Devisia — handoff opérationnel
 
+<!-- lot17 -->
+## 17 décembre 2026 · V1.3.9 · Lot B · Préparation privée
+
+Le point de reprise est la PR #47 au SHA fe1387daf61b6fc52a6a21a149722e48d4b468e5, CI 49905448635 réussie. La branche A codex/v139-local-securise isole l’affinage, les métrés et le lecteur hors réseau documentaire à partir du prédécesseur déployé. La branche B codex/v139-metre-hybride conserve les correctifs locaux avec les fonctions documentaires fermées par défaut. Ne pas fusionner les deux branches mécaniquement. Les deux candidats sont comparés séparément à la V1.3.8, sans migration, sans scanner #46 et sans modification de production. Le lot B impose un pilote nominatif et temporaire. Effort visuel low, 10 000 jetons en entrée et 1 500 en sortie seulement si toutes les limites le permettent. Préparer les tests hors ligne, sans habilitation ou appel payant implicite.
+
+
 <!-- v139-point -->
 ## 16 décembre 2026 · V1.3.9 en qualification privée
 

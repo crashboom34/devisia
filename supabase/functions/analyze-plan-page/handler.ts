@@ -10,6 +10,10 @@ import {
   readPlanRemoteConsent,
 } from '../_shared/plan-document-ai.ts';
 import {
+  admitPlanDocumentPilot,
+  assertPlanDocumentPilotScope,
+} from '../_shared/plan-document-pilot.ts';
+import {
   PLAN_FEATURE,
   PLAN_REVIEW_VERSION,
   planExcerpts,
@@ -142,6 +146,14 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
     if (readError || !version || page > version.page_count) {
       return reply({ error: 'Page indisponible.' }, 404);
     }
+    try {
+      assertPlanDocumentPilotScope(
+        version.organization_id,
+        (key) => Deno.env.get(key),
+      );
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
 
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     let route;
@@ -175,11 +187,26 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
     if (!Number.isSafeInteger(entitlementCost) || entitlementCost < 1) {
       return reply({ error: 'Plafond documentaire indisponible.' }, 403);
     }
+    let pilot;
+    try {
+      pilot = admitPlanDocumentPilot({
+        organizationId: version.organization_id,
+        usage: PLAN_FEATURE,
+        route,
+        pageLimit: entitlement.limits?.max_pages_per_project_month,
+      }, (key) => Deno.env.get(key));
+    } catch {
+      return reply({ error: 'Pilote documentaire fermé pour cette entreprise.' }, 403);
+    }
     const constrainedRoute = {
       ...route,
       maxCostUsdMicros: Math.min(route.maxCostUsdMicros!, entitlementCost),
     };
     const providerRequest = planReviewRequest(excerpts, constrainedRoute);
+    const outputCap = entitlement.limits?.max_output_tokens;
+    if (!Number.isSafeInteger(outputCap) || providerRequest.maxOutputTokens > outputCap) {
+      return reply({ error: 'Plafond de sortie documentaire insuffisant.' }, 403);
+    }
     let admission;
     try {
       const estimate = estimateAiRequest(
@@ -220,7 +247,7 @@ export async function analyzePlanPage(req: Request): Promise<Response> {
         p_actor: user.id,
         p_page: page,
         p_fingerprint: fingerprint,
-        p_limit: entitlement.limits?.max_pages_per_project_month,
+        p_limit: pilot.pageLimit,
       },
     );
     if (claimError?.message.includes('PLAN_PAGE_LIMIT')) {
