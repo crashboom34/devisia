@@ -1,6 +1,13 @@
 # Radar anti-oubli — V2.5, contrôles déterministes
 
-Priorité 5 de la feuille de route (AGENTS.md). Référence : cahier maître, partie I § 5. Cette version livre la **partie déterministe** : sans IA, sans migration, sans écriture dans le devis.
+Priorité 5 de la feuille de route (AGENTS.md). Référence : cahier maître, partie I § 5. Cette version livre la **partie déterministe** : sans IA et sans écriture dans le devis.
+
+## Accès commercial
+
+Le catalogue contient déjà l'entrée `quote_gap_review` (« Radar anti-oubli »), fermée. Le panneau n'est affiché qu'aux entreprises qui ont ce droit.
+- **Migration** `20261221140000_quote_gap_review_catalog.sql` : elle rend l'entrée disponible et modifiable, mais **la laisse fermée**. Elle ne touche pas une entrée déjà ouverte et peut être rejouée.
+- **Profil de migration** `candidate_quote_gap_review_v2_5` : 73 versions, soit les 71 de production, la bibliothèque V2.3 et cette migration.
+- **Sans la migration** : le droit est absent et le radar reste caché.
 
 ## Existant
 
@@ -52,12 +59,15 @@ Les règles métier comparent des mots, sans tenir compte des accents ni de la c
   - doublons, selon le prix et l'unité ;
   - tri par gravité et identifiants uniques ;
   - empreinte stable, modifiée par le contenu lu, insensible au reste.
+- **Base PGlite** (`tests/quote-gap-review-catalog-db.test.ts`), 2 cas : ouverture du catalogue sans ouvrir l'accès, et rejeu sans effet sur une entrée ouverte.
+- **Garde des migrations** : profil à 73 versions.
 - **Navigateur** (`tests/quote-assemblies.e2e.mjs`, téléphone 390 px) :
   - lancement et 4 points attendus ;
   - « Non applicable » ;
   - persistance après rechargement ;
   - contrôle signalé périmé après un changement de quantité ;
-  - aucun enregistrement du devis.
+  - aucun enregistrement du devis ;
+  - radar caché sans le droit `quote_gap_review`.
 
 ## Hors périmètre V2.5
 

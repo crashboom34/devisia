@@ -28,6 +28,7 @@ const RAGREAGE = '00000000-0000-4000-8000-000000000062';
 
 let entitled = true;
 let costsVisible = true;
+let radarEnabled = true;
 const calls = { save: [], archive: [], list: 0, estimatePatch: [] };
 
 function makeJwt(payload) {
@@ -145,6 +146,7 @@ const mockApi = http.createServer(async (request, response) => {
     return json(response, 200, [
       { tier: 'business', feature_key: 'cost_engine_basic', enabled: costsVisible, limits: null },
       { tier: 'business', feature_key: 'library_assemblies', enabled: entitled, limits: null },
+      { tier: 'business', feature_key: 'quote_gap_review', enabled: radarEnabled, limits: null },
     ]);
   }
   if (url.pathname === '/rest/v1/rpc/get_ai_client_settings') return json(response, 200, { show_model_names: false });
@@ -318,17 +320,20 @@ try {
   // Without the entitlement: no picker in the quote, and the page explains why.
   entitled = false;
   costsVisible = false;
+  radarEnabled = false;
   const closed = await openPage({ width: 1280, height: 900 }, `/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`);
   await startEditing(closed.page);
   await closed.page.getByRole('button', { name: 'Ajouter une ligne dans Carrelage' }).waitFor();
   assert(await closed.page.getByRole('button', { name: 'Ajouter un ouvrage dans Carrelage' }).count() === 0, 'Picker must be hidden without the entitlement.');
   assert(await closed.page.getByRole('region', { name: 'Marge prévisionnelle' }).count() === 0, 'Margins require cost_engine_basic.');
+  assert(await closed.page.getByRole('region', { name: 'Radar anti-oubli' }).count() === 0, 'The radar requires quote_gap_review.');
   await closed.page.goto(`${appOrigin}/dashboard/bibliotheque?org=${ORG_ID}`, { waitUntil: 'domcontentloaded' });
   await closed.page.getByText('Bibliothèque non disponible').waitFor({ timeout: 120_000 });
   assert(closed.pageErrors.length === 0, `Page errors: ${closed.pageErrors.join(' | ')}`);
   await closed.context.close();
 
   // Radar anti-oubli on a phone: on demand, decisions kept for this revision.
+  radarEnabled = true;
   const radar = await openPage({ width: 390, height: 844 }, `/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`);
   await startEditing(radar.page);
   const panel = radar.page.getByRole('region', { name: 'Radar anti-oubli' });

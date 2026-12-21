@@ -99,6 +99,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const [canDuplicateQuote, setCanDuplicateQuote] = useState(false);
   const [canUseLibrary, setCanUseLibrary] = useState(false);
   const [canSeeMargins, setCanSeeMargins] = useState(false);
+  const [canUseRadar, setCanUseRadar] = useState(false);
   const [showAiModelNames, setShowAiModelNames] = useState(false);
 
   useEffect(() => {
@@ -169,6 +170,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
       setCanDuplicateQuote(isAdmin);
       setCanUseLibrary(isAdmin && hasEntitlement(access.entitlements, 'library_assemblies'));
       setCanSeeMargins(hasEntitlement(access.entitlements, 'cost_engine_basic'));
+      setCanUseRadar(hasEntitlement(access.entitlements, 'quote_gap_review'));
       setShowAiModelNames(!aiSettings.error && aiSettings.data?.show_model_names === true);
       const { data: refinement } = await supabase.from('project_refinements').select('version')
         .eq('project_id', projectId).maybeSingle();
@@ -587,6 +589,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                             organizationId={project.organization_id}
                             canUseLibrary={canUseLibrary}
                             canSeeMargins={canSeeMargins}
+                            canUseRadar={canUseRadar}
                             projectDescription={project.description}
                             onRegenerate={() => user && loadProject()}
                             canCreateJob={canCreateJob}
