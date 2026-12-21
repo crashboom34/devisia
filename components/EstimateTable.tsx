@@ -14,6 +14,8 @@ import { Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, BriefcaseBusi
 import { supabase } from '@/lib/supabase';
 import EditableEstimateRow from './EditableEstimateRow';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
+import AssemblyPickerDialog from './library/AssemblyPickerDialog';
+import SaveLineAsAssemblyDialog from './library/SaveLineAsAssemblyDialog';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
 import { estimateTtcAfterDiscount, isValidManualEstimate, recalculateManualEstimate, withStableCostLineKeys } from '@/lib/manual-estimate';
@@ -68,6 +70,10 @@ interface EstimateTableProps {
   canCreateJob?: boolean;
   showAiModelName?: boolean;
   initialView?: ViewMode;
+  /** Organization of the quote, needed for the assembly library. */
+  organizationId?: string;
+  /** Library entitlement and admin role, both checked again by the database. */
+  canUseLibrary?: boolean;
 }
 
 interface QuoteDocumentSettings {
@@ -85,7 +91,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed' }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -344,6 +350,12 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
       } : category);
       return withTotals(current, categories);
     });
+    setExpandedCategories((current) => new Set(current).add(categoryIndex));
+  };
+
+  const insertLine = (categoryIndex: number, line: EstimateItem) => {
+    setEditedEstimate((current) => withTotals(current, current.categories.map((category, index) => index === categoryIndex
+      ? { ...category, items: [...category.items, line] } : category)));
     setExpandedCategories((current) => new Set(current).add(categoryIndex));
   };
 
@@ -760,6 +772,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                   </div>
 
                   {isEditing && <Button type="button" variant="outline" onClick={() => addItem(catIndex)} className="w-full min-h-11 border-dashed border-cyan-600/50 text-cyan-300"><Plus className="h-4 w-4 mr-2" />Ajouter une ligne dans {category.name}</Button>}
+                  {isEditing && canUseLibrary && organizationId && <div className="space-y-2"><AssemblyPickerDialog organizationId={organizationId} categoryName={category.name} onInsert={(line) => insertLine(catIndex, line)} /><SaveLineAsAssemblyDialog organizationId={organizationId} categoryName={category.name} items={category.items} /></div>}
 
                   <div className="bg-brand-darkLight px-3 sm:px-4 py-2 sm:py-3 rounded font-bold border-t-2 border-gray-800">
                     <div className="flex justify-between items-center text-sm sm:text-base">
