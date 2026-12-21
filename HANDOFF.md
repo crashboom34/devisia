@@ -1,5 +1,23 @@
 # Devisia — handoff opérationnel
 
+## 21 décembre 2026 (soir) · scanner de production relancé · accès commerciaux corrigés
+
+**Incident du scanner de documents de production.**
+- Le PC a redémarré à 18:55.
+- La tâche `Devisia-Scanner-Production`, déclenchée à l'ouverture de session, a tourné à 19:00 puis s'est arrêtée avec `0xC000013A` (processus interrompu).
+- Le superviseur et ClamAV sont restés arrêtés jusqu'à 22:13. Aucun fichier du kit n'a été écrit entre 18:52 et 22:13.
+- Relance par cette même tâche, avec l'accord du propriétaire. État ensuite : `READY`, `clamd_ready`, `worker_running`, file `idle`.
+- **Cause inconnue.** Lancé par la tâche, le superviseur n'écrit aucun journal, et le journal opérationnel du planificateur est désactivé.
+- **Prochaine action** : après chaque redémarrage du PC, vérifier avec `Scanner-Documents.ps1 -Action Status -Profile Production`. Envisager de rediriger la sortie de la tâche vers un journal. Toute modification de la tâche demande l'accord du propriétaire.
+
+**Accès commerciaux.** Deux fonctions s'affichaient alors que le catalogue les réserve :
+- **#52** : la marge exige désormais `cost_engine_basic`, comme la RLS de `quote_cost_items` (commit 7f2a3bf).
+- **#53** : le radar exige désormais `quote_gap_review`, qui reste fermé (commit 91b0257).
+  - La migration `20261221140000` rend l'entrée disponible et modifiable, sans l'ouvrir.
+  - Le profil `candidate_quote_gap_review_v2_5` compte 73 versions.
+
+**Priorité 8, historique des prix d'achat : non commencée, décision attendue.** `job_cost_entries` n'a ni unité ni article. Le module 11 interdit d'assimiler deux produits parce que leurs noms se ressemblent. Il faut donc une table d'articles, avec un rattachement des achats validé par un utilisateur, derrière l'entrée `supplier_catalog`, qui est fermée.
+
 ## 21 décembre 2026 (après-midi) · essai isolat bloqué · priorités 2 et 3 en PR brouillon
 
 Aucune action de production. Le Worker, les fonctions et le registre 71 de production sont inchangés. L'empreinte du secret OpenAI de production est inchangée.
