@@ -27,6 +27,7 @@ const FAIENCE = '00000000-0000-4000-8000-000000000061';
 const RAGREAGE = '00000000-0000-4000-8000-000000000062';
 
 let entitled = true;
+let costsVisible = true;
 const calls = { save: [], archive: [], list: 0, estimatePatch: [] };
 
 function makeJwt(payload) {
@@ -142,7 +143,7 @@ const mockApi = http.createServer(async (request, response) => {
   if (url.pathname === '/rest/v1/rpc/get_project_estimates_for_client') return json(response, 200, [estimate]);
   if (url.pathname === '/rest/v1/rpc/get_organization_entitlements') {
     return json(response, 200, [
-      { tier: 'business', feature_key: 'cost_engine_basic', enabled: true, limits: null },
+      { tier: 'business', feature_key: 'cost_engine_basic', enabled: costsVisible, limits: null },
       { tier: 'business', feature_key: 'library_assemblies', enabled: entitled, limits: null },
     ]);
   }
@@ -229,6 +230,12 @@ try {
   if (screenshots) await desktop.page.screenshot({ path: path.join(screenshots, 'bibliotheque-insertion-desktop.png') });
   await picker.getByRole('button', { name: 'Insérer dans Carrelage' }).click();
   await picker.waitFor({ state: 'detached', timeout: 10_000 });
+  // Live forecast margin: 1 485 € sold, 681 + 575 € of costs.
+  const margin = desktop.page.getByRole('region', { name: 'Marge prévisionnelle' });
+  await margin.getByText('229,00 €').waitFor({ timeout: 10_000 });
+  const marginText = (await margin.textContent()).replace(/[\u00a0\u202f]/g, ' ');
+  assert(marginText.includes('1 256,00 €') && marginText.includes('15,4 %') && marginText.includes('18,2 %'), `Unexpected margin panel: ${marginText}`);
+  if (screenshots) await margin.screenshot({ path: path.join(screenshots, 'marge-temps-reel-desktop.png') });
   await desktop.page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await desktop.page.waitForFunction(() => true);
   const deadline = Date.now() + 30_000;
@@ -264,6 +271,17 @@ try {
     && created.p_material_cost === 250.5 && created.p_labor_minutes === 120 && created.p_hourly_cost === 45 && created.p_tva_percent === 10,
     `Unexpected save: ${JSON.stringify(created)}`);
   assert(calls.estimatePatch.length === 1, 'Saving an assembly must not save the quote.');
+  // An incomplete assembly makes the margin non calculable instead of partial.
+  await fromLine.page.getByRole('button', { name: 'Ajouter un ouvrage dans Carrelage' }).click();
+  const second = fromLine.page.getByRole('dialog');
+  await second.getByText('Ragréage sol').click();
+  await second.getByLabel(/^Quantité/).fill('10');
+  await second.getByRole('button', { name: 'Insérer dans Carrelage' }).click();
+  const partial = fromLine.page.getByRole('region', { name: 'Marge prévisionnelle' });
+  await partial.getByText('Marge non calculable : 1 ligne sans coût, pour 220,00 € HT.').waitFor({ timeout: 10_000 });
+  assert(!(await partial.textContent()).includes('Taux de marque'), 'No margin rate may be shown when a cost is missing.');
+  await fromLine.page.getByRole('tab', { name: 'Devis client' }).click();
+  assert(await fromLine.page.getByRole('region', { name: 'Marge prévisionnelle' }).count() === 0, 'The client view must not show margins.');
   assert(fromLine.pageErrors.length === 0, `Page errors: ${fromLine.pageErrors.join(' | ')}`);
   await fromLine.context.close();
 
@@ -299,10 +317,12 @@ try {
 
   // Without the entitlement: no picker in the quote, and the page explains why.
   entitled = false;
+  costsVisible = false;
   const closed = await openPage({ width: 1280, height: 900 }, `/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`);
   await startEditing(closed.page);
   await closed.page.getByRole('button', { name: 'Ajouter une ligne dans Carrelage' }).waitFor();
   assert(await closed.page.getByRole('button', { name: 'Ajouter un ouvrage dans Carrelage' }).count() === 0, 'Picker must be hidden without the entitlement.');
+  assert(await closed.page.getByRole('region', { name: 'Marge prévisionnelle' }).count() === 0, 'Margins require cost_engine_basic.');
   await closed.page.goto(`${appOrigin}/dashboard/bibliotheque?org=${ORG_ID}`, { waitUntil: 'domcontentloaded' });
   await closed.page.getByText('Bibliothèque non disponible').waitFor({ timeout: 120_000 });
   assert(closed.pageErrors.length === 0, `Page errors: ${closed.pageErrors.join(' | ')}`);
