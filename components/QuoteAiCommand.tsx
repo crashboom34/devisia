@@ -183,6 +183,10 @@ export default function QuoteAiCommand({ estimate, marginOf, onApply, className 
   const preview = useMemo(() => {
     if (!proposal) return null;
     const missing: number[] = [];
+    // References designate positions in the revision the proposal was made for.
+    if (proposal.revision !== estimate.revision) {
+      return { applied: null, missing, invalid: 'Ce devis a changé depuis la proposition. Relancez la commande.' };
+    }
     let invalid: string | null = null;
     const operations: QuoteOperation[] = [];
     proposal.operations.forEach((operation, index) => {
@@ -219,7 +223,7 @@ export default function QuoteAiCommand({ estimate, marginOf, onApply, className 
     } catch (caught) {
       return { applied: null, missing, invalid: caught instanceof QuoteCommandError ? caught.message : 'Proposition inapplicable.' };
     }
-  }, [proposal, selected, values, estimate.categories, estimate.discount_amount, discount, marginOf]);
+  }, [proposal, selected, values, estimate.categories, estimate.discount_amount, estimate.revision, discount, marginOf]);
 
   function toggle(index: number, checked: boolean) {
     setSelected((current) => {
