@@ -1,5 +1,34 @@
 # Devisia — handoff opérationnel
 
+## 21 décembre 2026 · V1.3.9 A en production · priorité 1 en PR brouillon
+
+**Production (fenêtre « livrer sans moi » du 21 décembre).** Le commit 80a2740 (`codex/v139-local-securise`, PR #48) est publié :
+- `refine-project` v15 active, `verify_jwt` actif, empreinte ezbr `95a495ed…3d12`. Les 13 fichiers téléchargés sont identiques à 80a2740. Les 11 autres fonctions sont inchangées.
+- Worker `devisia` : version `ebe5f5bf-8b48-4f68-8455-38e4217f95ad` à 100 %, déploiement `4001c7c5…`, artefact `33ab2d25…48f2`.
+- Contrôles : routes publiques vérifiées, aucune exception ni dépassement CPU observé après la bascule. Le scanner a été redémarré et est prêt.
+- Aucune migration : registre 71, empreinte de gel `070cd348…f6` inchangée pendant la fenêtre.
+- Replis : Worker `e16cf0e4-0033-4ab7-96ae-a84a675b340e`, et `refine-project` v14 scellée.
+- Le dossier de livraison privé `LIVRAISON-PROD-V139A-20261220.md` § 7 fait foi.
+
+**À faire par le propriétaire :**
+- rouvrir les saisies ;
+- surveiller les erreurs de `refine-project` et l'indicateur `exceededCpu` ;
+- garder en tête que Miniflare local (workerd 1.20261207.1) échoue au démarrage de l'application en module principal, y compris sur l'artefact V1.3.8, et qu'un vérificateur à chargement différé a servi de contournement.
+
+**Priorité 1, modifier un devis par l'IA à l'écrit puis à la voix.** [PR #49](https://github.com/crashboom34/devisia/pull/49), en brouillon, sur `codex/v21-commande-ia-devis`, cible #48 :
+- Contenu : fonction Edge `edit-estimate-command` en lecture seule, module pur `quote-command`, composant `QuoteAiCommand`. Spécification : `docs/ai/COMMANDE-IA-DEVIS-V21.md`.
+- L'IA ne propose que des opérations typées. Les totaux sont recalculés par le moteur. L'enregistrement reste l'update gardé par révision, après confirmation de l'auteur.
+- Pas de migration. Les consignes sont versionnées dans le code (`quote-command-v1`), car le modèle `quote-review` en base interdit de modifier un montant.
+- Validations : tests unitaires, typecheck, lint, build, `deno check`, et e2e Playwright bureau et mobile contre un faux Supabase.
+- Non fait : publication de la fonction (accord requis), essai d'un vrai modèle sur l'isolat avec mesure du coût, dictée sur téléphone, quotas par plan (migration séparée).
+
+**Prochaine action.** Le propriétaire relit #49.
+- Si elle est acceptée, essayer sur l'isolat : publier `edit-estimate-command` et lancer 10 commandes réelles, en mesurant tokens, coût et taux d'opérations rejetées.
+- Critère de réussite : aucune modification enregistrée sans confirmation, aucun total produit par le modèle, propositions exploitables sur les commandes usuelles.
+- Accords requis : publication sur l'isolat, puis en production.
+
+**Écart documentaire.** `AGENTS.md` désigne `https://devisia.vercel.app` comme production. La production servie est le Worker Cloudflare `devisia.piecolorama.workers.dev`. Le propriétaire doit corriger cette référence.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 La PR #48 poursuit ec7c4eb, sans changement SQL, Edge, droits ou IA. Le lecteur accepte deux doigts en mode Déplacer. Isolat à 72, cible à 71. La qualification privée de la toiture a été interrompue avant import, le relais initial est rétabli. Aucun feu vert de production.
