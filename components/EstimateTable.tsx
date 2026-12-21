@@ -17,6 +17,7 @@ import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import AssemblyPickerDialog from './library/AssemblyPickerDialog';
 import SaveLineAsAssemblyDialog from './library/SaveLineAsAssemblyDialog';
 import QuoteMarginPanel from './QuoteMarginPanel';
+import QuoteRadarPanel from './QuoteRadarPanel';
 import { quoteMarginSummary } from '@/lib/quote-margin';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
@@ -77,6 +78,8 @@ interface EstimateTableProps {
   canUseLibrary?: boolean;
   /** Commercial right to internal quote costs (`cost_engine_basic`), as required by quote_cost_items RLS. */
   canSeeMargins?: boolean;
+  /** Commercial right to the deterministic radar anti-oubli (`quote_gap_review`). */
+  canUseRadar?: boolean;
 }
 
 interface QuoteDocumentSettings {
@@ -94,7 +97,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, canUseRadar = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -819,6 +822,8 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
         </div>
 
         {viewMode !== 'client' && canSeeMargins && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
+
+        {viewMode !== 'client' && canUseRadar && <QuoteRadarPanel estimateId={estimate.id} revision={estimate.revision} input={displayEstimate} />}
 
         {(displayEstimate.payment_terms || displayEstimate.execution_delay || displayEstimate.deposit_required || displayEstimate.special_conditions) && (
           <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border border-gray-800 space-y-2 sm:space-y-3">
