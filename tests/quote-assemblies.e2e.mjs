@@ -325,6 +325,29 @@ try {
   assert(closed.pageErrors.length === 0, `Page errors: ${closed.pageErrors.join(' | ')}`);
   await closed.context.close();
 
+  // Radar anti-oubli on a phone: on demand, decisions kept for this revision.
+  const radar = await openPage({ width: 390, height: 844 }, `/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`);
+  await startEditing(radar.page);
+  const panel = radar.page.getByRole('region', { name: 'Radar anti-oubli' });
+  await panel.getByRole('button', { name: 'Contrôler avant envoi' }).click();
+  await panel.getByText('Exclusions non précisées').waitFor({ timeout: 10_000 });
+  const radarText = await panel.textContent();
+  assert(radarText.includes('Raccordements des appareils sanitaires') && radarText.includes('TVA réduite : justificatif client')
+    && radarText.includes('4 points à examiner'), `Unexpected radar: ${radarText}`);
+  await panel.getByRole('button', { name: 'Marquer non applicable : Exclusions non précisées' }).click();
+  await panel.getByText('3 points à examiner, 1 traité ou non applicable.').waitFor();
+  const radarBox = await panel.boundingBox();
+  assert(radarBox && radarBox.x >= 0 && radarBox.x + radarBox.width <= 390, `Radar overflows the phone width: ${JSON.stringify(radarBox)}`);
+  if (screenshots) await panel.screenshot({ path: path.join(screenshots, 'radar-mobile.png') });
+  await radar.page.reload({ waitUntil: 'domcontentloaded' });
+  await startEditing(radar.page);
+  await radar.page.getByRole('region', { name: 'Radar anti-oubli' }).getByText('3 points à examiner, 1 traité ou non applicable.').waitFor({ timeout: 30_000 });
+  await radar.page.locator('#quantity-0-0').fill('3');
+  await radar.page.getByText('Le devis a changé depuis le dernier contrôle. Relancez-le pour mettre les points à jour.').waitFor({ timeout: 10_000 });
+  assert(calls.estimatePatch.length === 1, 'The radar must never save the quote.');
+  assert(radar.pageErrors.length === 0, `Page errors: ${radar.pageErrors.join(' | ')}`);
+  await radar.context.close();
+
   console.log('quote-assemblies e2e: OK');
 } catch (error) {
   console.error(nextLog.slice(-4_000));

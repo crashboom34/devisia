@@ -17,6 +17,7 @@ import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import AssemblyPickerDialog from './library/AssemblyPickerDialog';
 import SaveLineAsAssemblyDialog from './library/SaveLineAsAssemblyDialog';
 import QuoteMarginPanel from './QuoteMarginPanel';
+import QuoteRadarPanel from './QuoteRadarPanel';
 import { quoteMarginSummary } from '@/lib/quote-margin';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
@@ -817,6 +818,8 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
         </div>
 
         {viewMode !== 'client' && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
+
+        {viewMode !== 'client' && <QuoteRadarPanel estimateId={estimate.id} revision={estimate.revision} input={displayEstimate} />}
 
         {(displayEstimate.payment_terms || displayEstimate.execution_delay || displayEstimate.deposit_required || displayEstimate.special_conditions) && (
           <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border border-gray-800 space-y-2 sm:space-y-3">
