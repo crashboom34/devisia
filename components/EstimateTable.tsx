@@ -75,6 +75,8 @@ interface EstimateTableProps {
   organizationId?: string;
   /** Library entitlement and admin role, both checked again by the database. */
   canUseLibrary?: boolean;
+  /** Commercial right to internal quote costs (`cost_engine_basic`), as required by quote_cost_items RLS. */
+  canSeeMargins?: boolean;
 }
 
 interface QuoteDocumentSettings {
@@ -92,7 +94,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -816,7 +818,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
           </div>
         </div>
 
-        {viewMode !== 'client' && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
+        {viewMode !== 'client' && canSeeMargins && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
 
         {(displayEstimate.payment_terms || displayEstimate.execution_delay || displayEstimate.deposit_required || displayEstimate.special_conditions) && (
           <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border border-gray-800 space-y-2 sm:space-y-3">

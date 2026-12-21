@@ -34,7 +34,7 @@ Au statut `incomplete`, aucune marge ni aucun taux n'est affiché. Le panneau in
 - **Emplacement** : sous le récapitulatif, dans les vues « Chiffrage » et « Rentabilité ». Le panneau suit les changements pendant la modification du devis, sans enregistrement. Il est annoncé aux lecteurs d'écran par `aria-live`.
 - **Marge négative** : affichée en rouge, jamais masquée.
 - **Vue « Devis client » et exports client** : aucun panneau. L'export client ne lit toujours que les montants de vente.
-- **Exposition** : identique à l'existant, puisque l'onglet « Rentabilité » et les coûts du « Chiffrage » étaient déjà visibles des mêmes utilisateurs. Réserver les marges aux seuls administrateurs relève d'une décision séparée, signalée dans le cahier (§ Pôle C, salarié).
+- **Exposition** : réservée aux entreprises qui ont le droit commercial `cost_engine_basic` (« Coûts internes du devis »), celui qu'exige déjà la RLS de `quote_cost_items`. L'ancien pied « Marge totale » ne le vérifiait pas. Réserver en plus les marges aux administrateurs relève d'une décision séparée (cahier, pôle C, salarié).
 
 ## Vérifications
 
@@ -58,4 +58,4 @@ Au statut `incomplete`, aucune marge ni aucun taux n'est affiché. Le panneau in
 - Seuils de marge paramétrables et alertes.
 - Marge par lot.
 - Frais généraux et résultat net comptable : la marge affichée est une marge sur coûts directs prévus.
-- Restriction des marges aux administrateurs.
+- Restriction des marges aux administrateurs, en plus du droit commercial.
