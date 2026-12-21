@@ -1,5 +1,34 @@
 # Devisia — handoff opérationnel
 
+## 21 décembre 2026 (après-midi) · essai isolat bloqué · priorités 2 et 3 en PR brouillon
+
+Aucune action de production. Le Worker, les fonctions et le registre 71 de production sont inchangés. L'empreinte du secret OpenAI de production est inchangée.
+
+**Priorité 1, essai sur l'isolat `vibvekzkhadsiabfvhkp`.** Publication autorisée par le propriétaire.
+- **État** : `edit-estimate-command` (commit 5597fc5) y est publiée. Un appel sans jeton renvoie 401. Le devis brouillon synthétique de quatre catégories est créé dans le projet `47134db5…`.
+- **Blocage** : l'isolat n'a **pas de secret `OPENAI_API_KEY`**. Le pré-essai renvoie `502 ai_unavailable`, sans aucun appel facturé. Malgré deux annonces « clé posée », le secret reste absent des listes.
+- **Prochaine action** : le propriétaire relance le script de pose fourni et transmet sa sortie, jamais la clé.
+- **Ensuite** :
+  1. Activer le fournisseur et lever `emergency_stop`, sur l'isolat seulement.
+  2. Lancer les 10 commandes.
+  3. Rétablir `emergency_stop` et désactiver le fournisseur.
+  4. **Retirer la clé**, comme le propriétaire l'a demandé.
+  5. Rapporter tokens, coût et taux d'opérations rejetées.
+- **Critère de réussite** : celui de la section suivante.
+
+**Priorité 2, duplication intelligente.** [PR #50](https://github.com/crashboom34/devisia/pull/50), en brouillon, sur `codex/v22-duplication-projet` (3b80fa2), cible #48.
+- Contenu : copie d'un devis, même accepté, vers un **autre projet de la même entreprise**, avec le client et l'adresse du chantier du projet cible. La spécification est `docs/quotes/DUPLICATION-VERS-PROJET-V22.md`.
+- Migration additive `20261221120000`, profil `candidate_quote_duplication_v2_2` à 72 versions.
+- La CI 50843377092 est réussie.
+
+**Priorité 3, bibliothèque d'ouvrages.** [PR #51](https://github.com/crashboom34/devisia/pull/51), en brouillon, sur `codex/v23-bibliotheque-ouvrages` (67c5efd), cible #48.
+- Contenu : ouvrages par entreprise, avec coûts internes par unité (NULL = inconnu). Insertion dans un devis brouillon par copie, page `/dashboard/bibliotheque`. La spécification est `docs/quotes/BIBLIOTHEQUE-OUVRAGES-V23.md`.
+- Migration additive `20261221130000`, profil `candidate_library_assemblies_v2_3` à 72 versions.
+- Le droit `library_assemblies` reste **fermé** : aucune entreprise n'y accède sans ouverture commerciale.
+- Validations : 660/660 tests, PGlite 6/6, e2e bureau et mobile.
+
+**Accords attendus.** Relecture des PR #49, #50 et #51. Migrations sur l'isolat puis en production. Profil combiné si #50 et #51 partent ensemble, car chacune ajoute une 72ᵉ version distincte.
+
 ## 21 décembre 2026 · V1.3.9 A en production · priorité 1 en PR brouillon
 
 **Production (fenêtre « livrer sans moi » du 21 décembre).** Le commit 80a2740 (`codex/v139-local-securise`, PR #48) est publié :
