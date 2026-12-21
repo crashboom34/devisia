@@ -229,6 +229,12 @@ try {
   if (screenshots) await desktop.page.screenshot({ path: path.join(screenshots, 'bibliotheque-insertion-desktop.png') });
   await picker.getByRole('button', { name: 'Insérer dans Carrelage' }).click();
   await picker.waitFor({ state: 'detached', timeout: 10_000 });
+  // Live forecast margin: 1 485 € sold, 681 + 575 € of costs.
+  const margin = desktop.page.getByRole('region', { name: 'Marge prévisionnelle' });
+  await margin.getByText('229,00 €').waitFor({ timeout: 10_000 });
+  const marginText = (await margin.textContent()).replace(/[\u00a0\u202f]/g, ' ');
+  assert(marginText.includes('1 256,00 €') && marginText.includes('15,4 %') && marginText.includes('18,2 %'), `Unexpected margin panel: ${marginText}`);
+  if (screenshots) await margin.screenshot({ path: path.join(screenshots, 'marge-temps-reel-desktop.png') });
   await desktop.page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await desktop.page.waitForFunction(() => true);
   const deadline = Date.now() + 30_000;
@@ -264,6 +270,17 @@ try {
     && created.p_material_cost === 250.5 && created.p_labor_minutes === 120 && created.p_hourly_cost === 45 && created.p_tva_percent === 10,
     `Unexpected save: ${JSON.stringify(created)}`);
   assert(calls.estimatePatch.length === 1, 'Saving an assembly must not save the quote.');
+  // An incomplete assembly makes the margin non calculable instead of partial.
+  await fromLine.page.getByRole('button', { name: 'Ajouter un ouvrage dans Carrelage' }).click();
+  const second = fromLine.page.getByRole('dialog');
+  await second.getByText('Ragréage sol').click();
+  await second.getByLabel(/^Quantité/).fill('10');
+  await second.getByRole('button', { name: 'Insérer dans Carrelage' }).click();
+  const partial = fromLine.page.getByRole('region', { name: 'Marge prévisionnelle' });
+  await partial.getByText('Marge non calculable : 1 ligne sans coût, pour 220,00 € HT.').waitFor({ timeout: 10_000 });
+  assert(!(await partial.textContent()).includes('Taux de marque'), 'No margin rate may be shown when a cost is missing.');
+  await fromLine.page.getByRole('tab', { name: 'Devis client' }).click();
+  assert(await fromLine.page.getByRole('region', { name: 'Marge prévisionnelle' }).count() === 0, 'The client view must not show margins.');
   assert(fromLine.pageErrors.length === 0, `Page errors: ${fromLine.pageErrors.join(' | ')}`);
   await fromLine.context.close();
 

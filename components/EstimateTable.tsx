@@ -16,13 +16,14 @@ import EditableEstimateRow from './EditableEstimateRow';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
 import AssemblyPickerDialog from './library/AssemblyPickerDialog';
 import SaveLineAsAssemblyDialog from './library/SaveLineAsAssemblyDialog';
+import QuoteMarginPanel from './QuoteMarginPanel';
+import { quoteMarginSummary } from '@/lib/quote-margin';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
 import { estimateTtcAfterDiscount, isValidManualEstimate, recalculateManualEstimate, withStableCostLineKeys } from '@/lib/manual-estimate';
 import {
   calculateLineAmounts,
   calculateMargin,
-  calculateTotalMargin,
   formatCurrencyEUR as formatCurrency,
   recalculateEstimateTotals,
   type EstimateItem,
@@ -277,10 +278,6 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   };
 
   const displayMargin = (item: EstimateItem) => calculateMargin(marginInput(item));
-  const totalMargin = () => calculateTotalMargin(editedEstimate.categories.map((category) => ({
-    ...category,
-    items: category.items.map((item) => ({ ...item, ...marginInput(item) })),
-  })));
 
   const handleDeleteItem = (categoryIndex: number, itemIndex: number) => {
     setEditedEstimate((current) => {
@@ -428,6 +425,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   };
 
   const displayEstimate = isEditing ? editedEstimate : normalizedEstimate;
+  const marginSummary = useMemo(() => quoteMarginSummary(displayEstimate), [displayEstimate]);
 
   return (
     <Card className="estimate-workspace w-full bg-brand-darkCard border-gray-800">
@@ -816,15 +814,9 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             <span>Total TTC:</span>
             <span>{formatCurrency(estimateTtcAfterDiscount(displayEstimate))}</span>
           </div>
-          {viewMode === 'internal' && totalMargin() && (
-            <div className="flex justify-between text-sm sm:text-lg text-brand-green pt-2 border-t border-gray-800">
-              <span>Marge totale:</span>
-              <span className="font-semibold">
-                {formatCurrency(totalMargin()!.margin)} ({totalMargin()!.marginPercent.toFixed(1)}%)
-              </span>
-            </div>
-          )}
         </div>
+
+        {viewMode !== 'client' && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
 
         {(displayEstimate.payment_terms || displayEstimate.execution_delay || displayEstimate.deposit_required || displayEstimate.special_conditions) && (
           <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border border-gray-800 space-y-2 sm:space-y-3">
