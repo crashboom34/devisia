@@ -27,7 +27,18 @@ Aucune action de production. Le Worker, les fonctions et le registre 71 de produ
 - Le droit `library_assemblies` reste **fermé** : aucune entreprise n'y accède sans ouverture commerciale.
 - Validations : 660/660 tests, PGlite 6/6, e2e bureau et mobile.
 
-**Accords attendus.** Relecture des PR #49, #50 et #51. Migrations sur l'isolat puis en production. Profil combiné si #50 et #51 partent ensemble, car chacune ajoute une 72ᵉ version distincte.
+**Priorité 4, marge en temps réel.** [PR #52](https://github.com/crashboom34/devisia/pull/52), en brouillon, sur `codex/v24-marge-temps-reel` (fde658c), **empilée sur #51**.
+- Contenu : panneau de marge prévisionnelle après remise, avec taux de marque et taux de marge séparés. Statut « non calculable » si une ligne n'a pas de coût. Mis à jour pendant la modification, jamais en vue client. La spécification est `docs/quotes/MARGE-TEMPS-REEL-V24.md`.
+- Sans migration. La CI 50851630663 est réussie.
+
+**Priorité 5, radar anti-oubli (partie déterministe).** [PR #53](https://github.com/crashboom34/devisia/pull/53), en brouillon, sur `codex/v25-radar-anti-oubli` (3d452f1), **empilée sur #52**.
+- Contenu : 16 règles, des points marqués « traité » ou « non applicable », un cache par révision et par empreinte. La spécification est `docs/quotes/RADAR-ANTI-OUBLI-V25.md`.
+- Sans migration ni IA.
+- `btp-quote-auditor` n'est qu'un rôle d'affinage : les recommandations IA attendent la mesure de #49.
+
+**Instabilité de test.** `admin-plan-neutralization-db` échoue parfois quand toute la suite tourne, et passe seul. `plan-dossier` a échoué une fois de la même manière.
+
+**Accords attendus.** Relecture des PR #49 à #53. #52 et #53 se fusionnent après #51. Migrations sur l'isolat puis en production. Profil combiné si #50 et #51 partent ensemble, car chacune ajoute une 72ᵉ version distincte.
 
 ## 21 décembre 2026 · V1.3.9 A en production · priorité 1 en PR brouillon
 
