@@ -14,6 +14,7 @@ import { Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, BriefcaseBusi
 import { supabase } from '@/lib/supabase';
 import EditableEstimateRow from './EditableEstimateRow';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
+import QuoteAiCommand from './QuoteAiCommand';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
 import { estimateTtcAfterDiscount, isValidManualEstimate, recalculateManualEstimate, withStableCostLineKeys } from '@/lib/manual-estimate';
@@ -271,10 +272,36 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   };
 
   const displayMargin = (item: EstimateItem) => calculateMargin(marginInput(item));
-  const totalMargin = () => calculateTotalMargin(editedEstimate.categories.map((category) => ({
+  const marginOfCategories = (categories: EstimateCategory[]) => calculateTotalMargin(categories.map((category) => ({
     ...category,
     items: category.items.map((item) => ({ ...item, ...marginInput(item) })),
   })));
+  const totalMargin = () => marginOfCategories(editedEstimate.categories);
+  // Stable cost keys are attached before any AI operation can move or remove a line.
+  const aiCommandCategories = useMemo(() => withStableCostLineKeys(normalizedEstimate.categories), [normalizedEstimate.categories]);
+
+  /** Opens the manual editor, optionally on a confirmed AI proposal; saving stays revision-guarded. */
+  const startEditing = (categories?: EstimateCategory[], discountPercent?: number) => {
+    const base: EstimateData = {
+      ...normalizedEstimate,
+      client_address: documentClientAddress,
+      project_address: documentProjectAddress,
+      options_not_included: documentOptionsNotIncluded,
+      categories: withStableCostLineKeys(normalizedEstimate.categories),
+    };
+    if (categories) {
+      const discount = discountPercent ?? base.discount_percent ?? 0;
+      setEditedEstimate(withTotals({
+        ...base,
+        discount_percent: discount,
+        discount_amount: discount === 0 && (base.discount_percent ?? 0) === 0 ? base.discount_amount : 0,
+      }, categories));
+    } else {
+      setEditedEstimate(base);
+    }
+    setViewMode('detailed');
+    setIsEditing(true);
+  };
 
   const handleDeleteItem = (categoryIndex: number, itemIndex: number) => {
     setEditedEstimate((current) => {
@@ -476,20 +503,27 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             )}
             {!isEditing ? (
               <>
+                {estimate.quote_status === 'draft' && !documentSettingsLoading && (
+                  <QuoteAiCommand
+                    estimate={{
+                      id: estimate.id,
+                      revision: estimate.revision,
+                      categories: aiCommandCategories,
+                      discount_percent: normalizedEstimate.discount_percent,
+                      discount_amount: normalizedEstimate.discount_amount,
+                    }}
+                    marginOf={marginOfCategories}
+                    onApply={({ categories, discountPercent }) => {
+                      startEditing(categories, discountPercent);
+                      toast.success('Modifications placées dans l’éditeur. Vérifiez puis enregistrez.');
+                    }}
+                    className="text-xs sm:text-sm"
+                  />
+                )}
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setEditedEstimate({
-                      ...normalizedEstimate,
-                      client_address: documentClientAddress,
-                      project_address: documentProjectAddress,
-                      options_not_included: documentOptionsNotIncluded,
-                      categories: withStableCostLineKeys(normalizedEstimate.categories),
-                    });
-                    setViewMode('detailed');
-                    setIsEditing(true);
-                  }}
+                  onClick={() => startEditing()}
                   disabled={estimate.quote_status !== 'draft' || documentSettingsLoading}
                   className="text-xs sm:text-sm"
                 >
