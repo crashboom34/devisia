@@ -108,6 +108,25 @@ class MigrationGuardTests(unittest.TestCase):
                             project=profile.project, identity=identity, versions=other.versions, profile=profile,
                         )
 
+    def test_quote_pdf_import_candidate_adds_only_the_import_version(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_quote_pdf_import_v2_6")
+        version = "20261221150000"
+        self.assertEqual(len(candidate.versions), 72)
+        self.assertEqual(candidate.versions, (*production.versions, version))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=production.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["last"], version)
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

@@ -56,6 +56,7 @@ const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
 const ProjectRoomsPhotos = dynamic(() => import('@/components/ProjectRoomsPhotos'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
 });
+const PdfQuoteImportDialog = dynamic(() => import('@/components/quotes/PdfQuoteImportDialog'), { ssr: false });
 const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/PlansMetresWorkspace'), {
   loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
@@ -97,6 +98,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const [isSaving, setIsSaving] = useState(false);
   const [canCreateJob, setCanCreateJob] = useState(false);
   const [canDuplicateQuote, setCanDuplicateQuote] = useState(false);
+  const [canImportPdfQuote, setCanImportPdfQuote] = useState(false);
   const [showAiModelNames, setShowAiModelNames] = useState(false);
 
   useEffect(() => {
@@ -163,7 +165,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
       setEstimates([...estimatesData].sort((left: any, right: any) =>
         String(left.scenario_type || '').localeCompare(String(right.scenario_type || ''))));
       setCanCreateJob(hasEntitlement(access.entitlements, 'job_management'));
-      setCanDuplicateQuote(!membership.error && ['owner', 'admin'].includes(membership.data?.role));
+      const isAdmin = !membership.error && ['owner', 'admin'].includes(membership.data?.role);
+      setCanDuplicateQuote(isAdmin);
+      setCanImportPdfQuote(isAdmin && hasEntitlement(access.entitlements, 'quote_pdf_import'));
       setShowAiModelNames(!aiSettings.error && aiSettings.data?.show_model_names === true);
       const { data: refinement } = await supabase.from('project_refinements').select('version')
         .eq('project_id', projectId).maybeSingle();
@@ -238,6 +242,14 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const commercialEstimates = estimates.filter((estimate) => estimate.estimate_kind !== 'preliminary');
   const visibleEstimates = activeTab === 'devis' ? commercialEstimates : estimates;
   const allExpanded = visibleEstimates.length > 0 && visibleEstimates.every((estimate) => expandedIds.has(estimate.id));
+
+  const handlePdfQuoteImported = async (estimateId: string) => {
+    toast.success('Devis brouillon créé à partir du PDF. Relisez-le avant envoi.');
+    await loadProject();
+    setActiveTab('devis');
+    setExpandedEstimates(new Set(Array.from(expandedIds).concat(estimateId)));
+    window.setTimeout(() => document.getElementById(`devis-${estimateId}`)?.scrollIntoView({ behavior: 'smooth' }), 50);
+  };
 
   const toggleEstimate = (id: string) => {
     const next = new Set(expandedIds);
@@ -498,6 +510,12 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
               </TabsContent>
 
               {(activeTab === 'chiffrage' || activeTab === 'devis') && <div role="tabpanel" aria-label={activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'} className="space-y-4 pt-4">
+
+            {canImportPdfQuote && (
+              <div className="flex justify-end">
+                <PdfQuoteImportDialog projectId={projectId} onImported={handlePdfQuoteImported} />
+              </div>
+            )}
 
             {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">
