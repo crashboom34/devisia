@@ -42,7 +42,7 @@ N'inclus ni mission de plans d'architecte ni dépôt d'autorisation sans demande
 Travertin : intégrer colle fibrée et traitement hydrofuge lorsqu'il est prévu. Placo : fourniture, pose, bandes, impression et deux couches de peinture si le projet les demande.
 N'invente pas de source fournisseur ni de coefficient régional daté. Note les hypothèses de prix et conditions de chantier non vérifiées. Pas de TVA ni TTC : le taux reste à vérifier.
 Retourne UNIQUEMENT un JSON {"categories":[{"name":"lot de travaux","description":"inclusions et limites","items":[{"poste":"ouvrage","description":"inclusions techniques","quantity":1,"unit":"forfait","unit_price_ht":100.00,"materials_cost":40.00,"labor_cost":25.00}]}],"assumptions":["hypothèse à vérifier"]}.
-materials_cost et labor_cost sont des coûts internes HT totaux du poste, jamais des montants à afficher au client. Ne les invente pas si le dossier ne permet pas une estimation raisonnable : utilise 0 et ajoute une hypothèse à vérifier.
+materials_cost et labor_cost sont des coûts internes HT totaux du poste, jamais des montants à afficher au client. Ne les invente pas si le dossier ne permet pas une estimation raisonnable : réponds null si le coût est inconnu, jamais 0, et ajoute une hypothèse à vérifier.
 Choisis seulement les lots nécessaires au projet. Ne remplace jamais des postes absents par un forfait fictif.
 CONTEXTE DU PROJET :\n${description}`;
 }
@@ -104,6 +104,7 @@ Reponds UNIQUEMENT en JSON valide:
 }
 
 REGLES: 5 categories obligatoires | TVA 10% (reno >2ans) ou 20% (neuf) | scenario_justification obligatoire | frais annexes inclus (5-15%).
+materials_cost et labor_cost sont des coûts internes HT totaux du poste : null si le coût est inconnu, jamais 0.
 REPONDS UNIQUEMENT EN JSON VALIDE.`;
 }
 

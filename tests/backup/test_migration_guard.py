@@ -22,6 +22,7 @@ from migration_guard import (  # noqa: E402
 
 
 PROFILES = ROOT / "scripts" / "backup" / "migration_profiles.json"
+ISOLATE_PROFILES = ROOT / "scripts" / "backup" / "migration_profiles_isolat.json"
 
 
 class MigrationGuardTests(unittest.TestCase):
@@ -107,6 +108,140 @@ class MigrationGuardTests(unittest.TestCase):
                         validate_migration_state(
                             project=profile.project, identity=identity, versions=other.versions, profile=profile,
                         )
+
+    def test_quote_duplication_candidate_adds_only_the_target_project_version(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_quote_duplication_v2_2")
+        version = "20261221120000"
+        self.assertEqual(len(candidate.versions), 72)
+        self.assertEqual(candidate.versions, (*production.versions, version))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=production.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["last"], version)
+
+    def test_library_assemblies_candidate_adds_only_the_library_version(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_library_assemblies_v2_3")
+        version = "20261221130000"
+        self.assertEqual(len(candidate.versions), 72)
+        self.assertEqual(candidate.versions, (*production.versions, version))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=production.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["last"], version)
+
+    def test_quote_pdf_import_candidate_adds_only_the_import_version(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_quote_pdf_import_v2_6")
+        version = "20261221150000"
+        self.assertEqual(len(candidate.versions), 72)
+        self.assertEqual(candidate.versions, (*production.versions, version))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=production.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["last"], version)
+
+    def test_quote_gap_review_candidate_stacks_on_the_library(self):
+        library = load_profile(PROFILES, "candidate_library_assemblies_v2_3")
+        candidate = load_profile(PROFILES, "candidate_quote_gap_review_v2_5")
+        version = "20261221140000"
+        self.assertEqual(len(candidate.versions), 73)
+        self.assertEqual(candidate.versions, (*library.versions, version))
+        self.assertEqual(candidate.forbidden_versions, library.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=library.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 73)
+        self.assertEqual(result["last"], version)
+
+    def test_consolidation_v2_6_is_exactly_the_union_of_the_candidates(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        parts = [load_profile(PROFILES, name) for name in (
+            "candidate_quote_duplication_v2_2", "candidate_library_assemblies_v2_3",
+            "candidate_quote_gap_review_v2_5", "candidate_quote_pdf_import_v2_6")]
+        added = sorted({version for part in parts for version in part.versions} - set(production.versions))
+        # Written on the consolidation itself: confidentiality of internal costs, then their coverage.
+        added += ["20261222100000", "20261222110000"]
+        self.assertEqual(len(candidate.versions), 77)
+        self.assertEqual(candidate.versions, (*production.versions, *added))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        # Neither production nor any partial candidate passes for the consolidation.
+        for other in (production, *parts):
+            with self.subTest(other=other.name), self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=candidate.project, identity=identity, versions=other.versions, profile=candidate,
+                )
+
+    def test_isolate_profiles_differ_from_production_by_the_two_known_gaps_only(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        before = load_profile(ISOLATE_PROFILES, "isolat_before_v2_6")
+        after = load_profile(ISOLATE_PROFILES, "isolat_after_v2_6")
+        self.assertEqual((len(before.versions), len(after.versions)), (72, 78))
+        self.assertEqual(set(production.versions) - set(before.versions), {"20261212165529"})
+        self.assertEqual(set(before.versions) - set(production.versions), {"20261212171405", "20261215100000"})
+        # The same six migrations, in the same order, as the production candidate.
+        self.assertEqual(after.versions, (*before.versions, *candidate.versions[71:]))
+
+    def test_isolate_and_production_profiles_never_replace_each_other(self):
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        before = load_profile(ISOLATE_PROFILES, "isolat_before_v2_6")
+        after = load_profile(ISOLATE_PROFILES, "isolat_after_v2_6")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        self.assertEqual((before.project, after.project), ("vibvekzkhadsiabfvhkp",) * 2)
+
+        def verify(profile, versions, project=None):
+            return validate_migration_state(
+                project=project or profile.project, identity=identity, versions=versions, profile=profile,
+            )
+
+        self.assertEqual(verify(before, before.versions)["count"], 72)
+        self.assertEqual(verify(after, after.versions)["count"], 78)
+        for profile, versions, project in (
+            (before, before.versions, "fwuwzoxanrmsobwfnbxe"), (after, after.versions, "fwuwzoxanrmsobwfnbxe"),
+            (candidate, candidate.versions, "vibvekzkhadsiabfvhkp"),
+            (after, candidate.versions, None), (candidate, after.versions, None),
+            (before, after.versions, None), (after, before.versions, None), (after, after.versions[:-1], None),
+        ):
+            with self.subTest(profile=profile.name, count=len(versions)), self.assertRaises(MigrationGuardError):
+                verify(profile, versions, project)
+        # `supabase db push` would replay the quote document correction under its repository number.
+        replayed = sorted({*before.versions, "20261212165529"})
+        with self.assertRaisesRegex(MigrationGuardError, "forbidden"):
+            verify(before, replayed)
 
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)

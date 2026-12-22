@@ -3,3 +3,4 @@ public/plans-corpus/*.png binary
 public/plans-corpus/*.jpg binary
 public/plans-takeoff-corpus/*.pdf binary
 scripts/plans/clamd_service.sh text eol=lf
+scripts/release/rollback/*.patch text eol=lf

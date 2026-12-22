@@ -1,5 +1,32 @@
 # Décisions d’architecture
 
+## 22 décembre 2026 · Consolidation V2.1 à V2.6
+
+- **Coût inconnu.** Un composant de coût non saisi est absent, jamais nul. Zéro est une valeur saisie. Une ligne au coût inconnu rend la marge non calculable.
+- **Coût et quantité.** Les coûts d'une ligne suivent sa quantité, à coût unitaire constant, dans l'éditeur comme par la commande IA. Cela remplace la règle V2.1 qui les laissait inchangés. Le propriétaire peut revenir sur ce choix.
+- **Rejeu d'un import.** Le même identifiant avec un contenu différent est refusé. L'ancien devis n'est jamais rendu à la place d'une correction.
+- **Bouton IA.** L'écran applique les conditions du serveur : administrateur et droit `quote_review`.
+- **Fenêtres de saisie.** Un appui à côté ne ferme pas une fenêtre qui contient une saisie.
+- **Profil combiné.** `candidate_consolidation_v2_6` remplace les profils séparés V2.2 à V2.6 si les lots partent ensemble.
+
+Décisions du propriétaire, le même jour :
+
+- **Bibliothèque.** La PR #51 est retenue. La PR #43 reste une étude, sans reprise mécanique.
+- **Coûts variables.** Leur proportionnalité à la quantité est validée. Un coût fixe ne doit pas la suivre : le modèle ne sait pas encore le dire, l'évolution est proposée.
+- **Import PDF.** Il est déterministe et ne consomme aucun quota IA.
+- **Commandes IA.** Quotas configurables par abonnement et par fonctionnalité. Aucune valeur n'est fixée.
+- **Rentabilité.** Coûts, déboursés et marges sont réservés aux dirigeants et administrateurs, avec accord nominatif possible.
+
+Choix techniques qui en découlent :
+
+- **Confidentialité dans la base.** Une seule fonction décide, l'écran suit. Les colonnes qui contiennent des coûts ne sont plus lisibles directement. Un champ ajouté plus tard est masqué par défaut.
+- **Accord nominatif, en lecture.** Voir les coûts ne donne pas le droit de modifier.
+- **Budget d'un chantier.** Le budget enregistré n'est pas réécrit. Sa couverture est ajoutée, et une marge incomplète est « non calculable ».
+- **Disponibilité de la commande IA.** L'interface interroge la fonction publiée et reste fermée au moindre doute.
+- **Repli.** La base n'est jamais défaite. La CI rejoue l'interface servie en production, à actualiser à chaque publication.
+- **Liste des chantiers après repli.** Corrigée dans l'interface de repli, sur une page, et non dans la base. Rouvrir la table aux membres rendrait le budget lisible ; déplacer le budget toucherait quatre fonctions comptables.
+- **Isolat.** Il a son propre fichier de profils, lié à son identifiant. Les migrations s'y appliquent une par une, avec contrôle du registre dans la même transaction.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 Le pincement s’applique uniquement à Déplacer et respecte les limites de zoom. Aucun assouplissement de l’antivirus. Une session de scanner terminée ne peut pas être réutilisée. Aucun changement de production.

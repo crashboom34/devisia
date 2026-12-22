@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable react/no-unescaped-entities, @next/next/no-img-element */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -14,13 +14,19 @@ import { Download, ChevronDown, ChevronUp, Edit2, Save, X, Trash2, BriefcaseBusi
 import { supabase } from '@/lib/supabase';
 import EditableEstimateRow from './EditableEstimateRow';
 import DuplicateQuoteDialog from './DuplicateQuoteDialog';
+import AssemblyPickerDialog from './library/AssemblyPickerDialog';
+import SaveLineAsAssemblyDialog from './library/SaveLineAsAssemblyDialog';
+import QuoteMarginPanel from './QuoteMarginPanel';
+import QuoteRadarPanel from './QuoteRadarPanel';
+import { lineCost, quoteMarginSummary } from '@/lib/quote-margin';
+import { changeLineCost, costBasisOf, scaleLineCosts, type CostBasis } from '@/supabase/functions/_shared/quote-line-costs';
+import QuoteAiCommand from './QuoteAiCommand';
 import { toast } from 'sonner';
 import { buildClientEstimateExport, normalizeStoredCommercialCategories } from '@/lib/client-estimate-export';
 import { estimateTtcAfterDiscount, isValidManualEstimate, recalculateManualEstimate, withStableCostLineKeys } from '@/lib/manual-estimate';
 import {
   calculateLineAmounts,
   calculateMargin,
-  calculateTotalMargin,
   formatCurrencyEUR as formatCurrency,
   recalculateEstimateTotals,
   type EstimateItem,
@@ -63,11 +69,24 @@ interface EstimateTableProps {
   projectId: string;
   projectClientName?: string | null;
   canDuplicateQuote?: boolean;
+  canUseAiCommand?: boolean;
   projectDescription?: string;
   onRegenerate?: () => void;
   canCreateJob?: boolean;
   showAiModelName?: boolean;
   initialView?: ViewMode;
+  /** Organization of the quote, needed for the assembly library. */
+  organizationId?: string;
+  /** Library entitlement and admin role, both checked again by the database. */
+  canUseLibrary?: boolean;
+  /** Commercial right to internal quote costs (`cost_engine_basic`), as required by quote_cost_items RLS. */
+  canSeeMargins?: boolean;
+  /** Right of this person to internal costs. Without it the server has already removed them from the quote. */
+  internalCostsVisible?: boolean;
+  /** Owners and administrators only, as required by the update policy on quotes. */
+  canEdit?: boolean;
+  /** Commercial right to the deterministic radar anti-oubli (`quote_gap_review`). */
+  canUseRadar?: boolean;
 }
 
 interface QuoteDocumentSettings {
@@ -85,7 +104,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed' }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, canUseAiCommand = false, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, internalCostsVisible = false, canEdit = false, canUseRadar = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -106,6 +125,8 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   const [isAccepting, setIsAccepting] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  // Costs of each edited line at the last quantity they were known for, by line key.
+  const costBases = useRef(new Map<string, CostBasis>());
   const [documentSettings, setDocumentSettings] = useState<QuoteDocumentSettings>(() => estimate.quote_document_settings_snapshot ?? {});
   const [documentClientAddress, setDocumentClientAddress] = useState<string | undefined>(() => estimate.client_address?.trim() || undefined);
   const [documentProjectAddress, setDocumentProjectAddress] = useState<string | undefined>(() => estimate.project_address?.trim() || undefined);
@@ -262,19 +283,34 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     return new Date(dateString).toLocaleDateString('fr-FR');
   };
 
-  const marginInput = (item: EstimateItem): Pick<EstimateItem, 'cost_price' | 'sell_price'> => {
-    const hasInternalCosts = Number.isFinite(item.materials_cost) || Number.isFinite(item.labor_cost);
-    return {
-      cost_price: item.cost_price ?? (hasInternalCosts ? (item.materials_cost ?? 0) + (item.labor_cost ?? 0) : undefined),
-      sell_price: item.sell_price ?? (hasInternalCosts ? item.amount_ht : undefined),
-    };
-  };
+  // Same cost rule as the margin panel: a line with an unknown component has no margin.
+  const displayMargin = (item: EstimateItem) => calculateMargin({ cost_price: lineCost(item), sell_price: item.sell_price ?? item.amount_ht });
+  // Stable cost keys are attached before any AI operation can move or remove a line.
+  const aiCommandCategories = useMemo(() => withStableCostLineKeys(normalizedEstimate.categories), [normalizedEstimate.categories]);
 
-  const displayMargin = (item: EstimateItem) => calculateMargin(marginInput(item));
-  const totalMargin = () => calculateTotalMargin(editedEstimate.categories.map((category) => ({
-    ...category,
-    items: category.items.map((item) => ({ ...item, ...marginInput(item) })),
-  })));
+  /** Opens the manual editor, optionally on a confirmed AI proposal; saving stays revision-guarded. */
+  const startEditing = (categories?: EstimateCategory[], discountPercent?: number) => {
+    costBases.current.clear();
+    const base: EstimateData = {
+      ...normalizedEstimate,
+      client_address: documentClientAddress,
+      project_address: documentProjectAddress,
+      options_not_included: documentOptionsNotIncluded,
+      categories: withStableCostLineKeys(normalizedEstimate.categories),
+    };
+    if (categories) {
+      const discount = discountPercent ?? base.discount_percent ?? 0;
+      setEditedEstimate(withTotals({
+        ...base,
+        discount_percent: discount,
+        discount_amount: discount === 0 && (base.discount_percent ?? 0) === 0 ? base.discount_amount : 0,
+      }, categories));
+    } else {
+      setEditedEstimate(base);
+    }
+    setViewMode('detailed');
+    setIsEditing(true);
+  };
 
   const handleDeleteItem = (categoryIndex: number, itemIndex: number) => {
     setEditedEstimate((current) => {
@@ -312,18 +348,30 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
     });
   };
 
-  const handleItemChange = (categoryIndex: number, itemIndex: number, field: keyof EstimateItem, value: string | number) => {
+  /** `undefined` clears an internal cost, which becomes unknown again. */
+  const handleItemChange = (categoryIndex: number, itemIndex: number, field: keyof EstimateItem, value: string | number | undefined) => {
     setEditedEstimate((current) => {
       const categories = current.categories.map((category, index) => index === categoryIndex ? {
         ...category,
         items: category.items.map((item, row) => {
           if (row !== itemIndex) return item;
+          const key = item.cost_line_key ?? '';
+          if (field === 'materials_cost' || field === 'labor_cost') {
+            const costed = changeLineCost(item, field, typeof value === 'number' ? value : undefined);
+            const basis = costBasisOf(costed);
+            if (basis) costBases.current.set(key, basis); else costBases.current.delete(key);
+            return costed;
+          }
           const updated = { ...item, [field]: value };
+          if (field === 'quantity') {
+            const basis = costBases.current.get(key) ?? costBasisOf(item);
+            if (basis) {
+              costBases.current.set(key, basis);
+              Object.assign(updated, scaleLineCosts(basis, Number(value)));
+            }
+          }
           if (field === 'quantity' || field === 'unit_price_ht') {
             if (updated.sell_price !== null && updated.sell_price !== undefined) updated.sell_price = calculateLineAmounts(updated).amount_ht;
-          }
-          if (field === 'materials_cost' || field === 'labor_cost') {
-            updated.cost_price = (updated.materials_cost ?? 0) + (updated.labor_cost ?? 0);
           }
           return updated;
         }),
@@ -344,6 +392,12 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
       } : category);
       return withTotals(current, categories);
     });
+    setExpandedCategories((current) => new Set(current).add(categoryIndex));
+  };
+
+  const insertLine = (categoryIndex: number, line: EstimateItem) => {
+    setEditedEstimate((current) => withTotals(current, current.categories.map((category, index) => index === categoryIndex
+      ? { ...category, items: [...category.items, line] } : category)));
     setExpandedCategories((current) => new Set(current).add(categoryIndex));
   };
 
@@ -416,6 +470,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
   };
 
   const displayEstimate = isEditing ? editedEstimate : normalizedEstimate;
+  const marginSummary = useMemo(() => quoteMarginSummary(displayEstimate), [displayEstimate]);
 
   return (
     <Card className="estimate-workspace w-full bg-brand-darkCard border-gray-800">
@@ -476,26 +531,33 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             )}
             {!isEditing ? (
               <>
-                <Button
+                {canUseAiCommand && estimate.quote_status === 'draft' && !documentSettingsLoading && (
+                  <QuoteAiCommand
+                    estimate={{
+                      id: estimate.id,
+                      revision: estimate.revision,
+                      categories: aiCommandCategories,
+                      discount_percent: normalizedEstimate.discount_percent,
+                      discount_amount: normalizedEstimate.discount_amount,
+                    }}
+                    showMargin={canSeeMargins}
+                    onApply={({ categories, discountPercent }) => {
+                      startEditing(categories, discountPercent);
+                      toast.success('Modifications placées dans l’éditeur. Vérifiez puis enregistrez.');
+                    }}
+                    className="text-xs sm:text-sm"
+                  />
+                )}
+                {canEdit && internalCostsVisible && <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setEditedEstimate({
-                      ...normalizedEstimate,
-                      client_address: documentClientAddress,
-                      project_address: documentProjectAddress,
-                      options_not_included: documentOptionsNotIncluded,
-                      categories: withStableCostLineKeys(normalizedEstimate.categories),
-                    });
-                    setViewMode('detailed');
-                    setIsEditing(true);
-                  }}
+                  onClick={() => startEditing()}
                   disabled={estimate.quote_status !== 'draft' || documentSettingsLoading}
                   className="text-xs sm:text-sm"
                 >
                   <Edit2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
                   {estimate.quote_status === 'draft' ? 'Modifier' : 'Devis figé'}
-                </Button>
+                </Button>}
               </>
             ) : (
               <>
@@ -560,10 +622,10 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
 
         <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)} className="w-full">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <TabsList className="grid w-full sm:w-auto grid-cols-3 sm:grid-cols-3 bg-brand-darkLight border-gray-800">
+            <TabsList className={`grid w-full sm:w-auto ${internalCostsVisible ? 'grid-cols-3' : 'grid-cols-2'} bg-brand-darkLight border-gray-800`}>
               <TabsTrigger value="client" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Devis client</TabsTrigger>
               <TabsTrigger value="detailed" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Chiffrage</TabsTrigger>
-              <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>
+              {internalCostsVisible && <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>}
             </TabsList>
             <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting || documentSettingsLoading} onClick={() => { if (isLegacyAcceptedQuote) toast.warning('Copie historique reconstituée : elle ne remplace pas l’original signé.'); else if (clientExport.missingInformation.length) toast.warning('Le document contient des informations à compléter avant envoi.'); setIsPrinting(true); }} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
               <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
@@ -719,26 +781,26 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
 
                           {isEditing && <div className="grid grid-cols-4 gap-2"><Button type="button" variant="outline" size="sm" aria-label="Monter la ligne" disabled={itemIndex === 0} onClick={() => moveItem(catIndex, itemIndex, -1)} className="min-h-11"><ArrowUp className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Descendre la ligne" disabled={itemIndex === category.items.length - 1} onClick={() => moveItem(catIndex, itemIndex, 1)} className="min-h-11"><ArrowDown className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Dupliquer la ligne" onClick={() => duplicateItem(catIndex, itemIndex)} className="min-h-11"><Copy className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Supprimer la ligne" onClick={() => handleDeleteItem(catIndex, itemIndex)} className="min-h-11 text-red-300"><Trash2 className="h-4 w-4" /></Button></div>}
 
-                          {viewMode === 'detailed' && !isEditing && (item.materials_cost || item.labor_cost) && (
+                          {internalCostsVisible && viewMode === 'detailed' && !isEditing && (typeof item.materials_cost === 'number' || typeof item.labor_cost === 'number') && (
                             <div className="text-xs text-gray-500 pt-2 border-t border-gray-800 space-y-1">
-                              {item.materials_cost && (
+                              {typeof item.materials_cost === 'number' && (
                                 <div className="text-gray-400">Matériaux: {formatCurrency(item.materials_cost)}</div>
                               )}
-                              {item.labor_cost && (
+                              {typeof item.labor_cost === 'number' && (
                                 <div className="text-gray-400">Main-d'œuvre: {formatCurrency(item.labor_cost)}</div>
                               )}
                             </div>
                           )}
 
-                          {viewMode === 'internal' && (margin || isEditing) && (
+                          {viewMode === 'internal' && (
                             <div className="text-xs pt-2 border-t grid grid-cols-2 gap-2">
                               <div>
                                 <span className="text-gray-500">Matériaux:</span>
-                                {isEditing ? <Input type="number" min="0" step="0.01" value={item.materials_cost ?? 0} onChange={(event) => handleItemChange(catIndex, itemIndex, 'materials_cost', Number(event.target.value) || 0)} className="mt-1 h-8 bg-brand-dark border-gray-700 text-white" /> : <span className="ml-1 text-gray-300">{formatCurrency(item.materials_cost ?? 0)}</span>}
+                                {isEditing ? <Input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Coût matériaux, ligne ${catIndex + 1}.${itemIndex + 1}`} placeholder="Inconnu" value={item.materials_cost ?? ''} onChange={(event) => handleItemChange(catIndex, itemIndex, 'materials_cost', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 h-11 bg-brand-dark border-gray-700 text-white" /> : <span className="ml-1 text-gray-300">{typeof item.materials_cost === 'number' ? formatCurrency(item.materials_cost) : '—'}</span>}
                               </div>
                               <div>
                                 <span className="text-gray-500">Main-d’œuvre:</span>
-                                {isEditing ? <Input type="number" min="0" step="0.01" value={item.labor_cost ?? 0} onChange={(event) => handleItemChange(catIndex, itemIndex, 'labor_cost', Number(event.target.value) || 0)} className="mt-1 h-8 bg-brand-dark border-gray-700 text-white" /> : <span className="ml-1 text-gray-300">{formatCurrency(item.labor_cost ?? 0)}</span>}
+                                {isEditing ? <Input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Coût main-d’œuvre, ligne ${catIndex + 1}.${itemIndex + 1}`} placeholder="Inconnu" value={item.labor_cost ?? ''} onChange={(event) => handleItemChange(catIndex, itemIndex, 'labor_cost', event.target.value === '' ? undefined : Number(event.target.value))} className="mt-1 h-11 bg-brand-dark border-gray-700 text-white" /> : <span className="ml-1 text-gray-300">{typeof item.labor_cost === 'number' ? formatCurrency(item.labor_cost) : '—'}</span>}
                               </div>
                               <div>
                                 <span className="text-gray-500">Marge:</span>
@@ -760,6 +822,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                   </div>
 
                   {isEditing && <Button type="button" variant="outline" onClick={() => addItem(catIndex)} className="w-full min-h-11 border-dashed border-cyan-600/50 text-cyan-300"><Plus className="h-4 w-4 mr-2" />Ajouter une ligne dans {category.name}</Button>}
+                  {isEditing && canUseLibrary && organizationId && <div className="space-y-2"><AssemblyPickerDialog organizationId={organizationId} categoryName={category.name} onInsert={(line) => insertLine(catIndex, line)} /><SaveLineAsAssemblyDialog organizationId={organizationId} categoryName={category.name} items={category.items} /></div>}
 
                   <div className="bg-brand-darkLight px-3 sm:px-4 py-2 sm:py-3 rounded font-bold border-t-2 border-gray-800">
                     <div className="flex justify-between items-center text-sm sm:text-base">
@@ -803,15 +866,11 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             <span>Total TTC:</span>
             <span>{formatCurrency(estimateTtcAfterDiscount(displayEstimate))}</span>
           </div>
-          {viewMode === 'internal' && totalMargin() && (
-            <div className="flex justify-between text-sm sm:text-lg text-brand-green pt-2 border-t border-gray-800">
-              <span>Marge totale:</span>
-              <span className="font-semibold">
-                {formatCurrency(totalMargin()!.margin)} ({totalMargin()!.marginPercent.toFixed(1)}%)
-              </span>
-            </div>
-          )}
         </div>
+
+        {viewMode !== 'client' && canSeeMargins && <QuoteMarginPanel summary={marginSummary} editing={isEditing} />}
+
+        {viewMode !== 'client' && canUseRadar && <QuoteRadarPanel estimateId={estimate.id} revision={estimate.revision} input={displayEstimate} />}
 
         {(displayEstimate.payment_terms || displayEstimate.execution_delay || displayEstimate.deposit_required || displayEstimate.special_conditions) && (
           <div className="bg-brand-darkCard p-4 sm:p-6 rounded-lg border border-gray-800 space-y-2 sm:space-y-3">

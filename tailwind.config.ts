@@ -18,6 +18,8 @@ const config: Config = {
         'gradient-cta': 'linear-gradient(135deg, #1FBF73 0%, #0EA5E9 100%)',
         'gradient-dark': 'linear-gradient(135deg, #1a1a1a 0%, #121212 100%)',
       },
+      // Tailwind 3.3 has no numeric min-height scale: without this, min-h-11 is silently ignored.
+      minHeight: { 11: '2.75rem' },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',

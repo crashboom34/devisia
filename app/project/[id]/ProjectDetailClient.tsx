@@ -43,6 +43,8 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { toast } from 'sonner';
 import ProjectRefinement from '@/components/ProjectRefinement';
 import PreliminaryEstimateCard from '@/components/PreliminaryEstimateCard';
+import { fetchQuoteCommandReady } from '@/lib/quote-command-status';
+import { internalCostsVisible } from '@/lib/internal-costs';
 import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
 import { cn } from '@/lib/utils';
@@ -56,6 +58,7 @@ const EstimateTable = dynamic(() => import('@/components/EstimateTable'), {
 const ProjectRoomsPhotos = dynamic(() => import('@/components/ProjectRoomsPhotos'), {
   loading: () => <div className="animate-pulse h-64 bg-gray-800 rounded-lg" />,
 });
+const PdfQuoteImportDialog = dynamic(() => import('@/components/quotes/PdfQuoteImportDialog'), { ssr: false });
 const PlansMetresWorkspace = dynamic(() => import('@/components/plans-metres/PlansMetresWorkspace'), {
   loading: () => <div className="animate-pulse h-96 bg-gray-800 rounded-lg" />,
 });
@@ -97,6 +100,11 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const [isSaving, setIsSaving] = useState(false);
   const [canCreateJob, setCanCreateJob] = useState(false);
   const [canDuplicateQuote, setCanDuplicateQuote] = useState(false);
+  const [canUseAiCommand, setCanUseAiCommand] = useState(false);
+  const [canUseLibrary, setCanUseLibrary] = useState(false);
+  const [canSeeMargins, setCanSeeMargins] = useState(false);
+  const [canUseRadar, setCanUseRadar] = useState(false);
+  const [canImportPdfQuote, setCanImportPdfQuote] = useState(false);
   const [showAiModelNames, setShowAiModelNames] = useState(false);
 
   useEffect(() => {
@@ -135,6 +143,12 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
     };
   }, [authLoading, projectId, user]);
 
+  const probeAiCommand = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    setCanUseAiCommand(Boolean(session && url) && await fetchQuoteCommandReady({ url: url!, token: session!.access_token }));
+  };
+
   const loadProject = async () => {
     if (!user) return;
     try {
@@ -163,7 +177,16 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
       setEstimates([...estimatesData].sort((left: any, right: any) =>
         String(left.scenario_type || '').localeCompare(String(right.scenario_type || ''))));
       setCanCreateJob(hasEntitlement(access.entitlements, 'job_management'));
-      setCanDuplicateQuote(!membership.error && ['owner', 'admin'].includes(membership.data?.role));
+      const isAdmin = !membership.error && ['owner', 'admin'].includes(membership.data?.role);
+      setCanDuplicateQuote(isAdmin);
+      // Same two conditions as the edit-estimate-command function and its AI route.
+      // Shown only once the published function has confirmed it is available.
+      if (isAdmin && hasEntitlement(access.entitlements, 'quote_review')) void probeAiCommand();
+      else setCanUseAiCommand(false);
+      setCanUseLibrary(isAdmin && hasEntitlement(access.entitlements, 'library_assemblies'));
+      setCanSeeMargins(hasEntitlement(access.entitlements, 'cost_engine_basic'));
+      setCanUseRadar(hasEntitlement(access.entitlements, 'quote_gap_review'));
+      setCanImportPdfQuote(isAdmin && hasEntitlement(access.entitlements, 'quote_pdf_import'));
       setShowAiModelNames(!aiSettings.error && aiSettings.data?.show_model_names === true);
       const { data: refinement } = await supabase.from('project_refinements').select('version')
         .eq('project_id', projectId).maybeSingle();
@@ -238,6 +261,14 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const commercialEstimates = estimates.filter((estimate) => estimate.estimate_kind !== 'preliminary');
   const visibleEstimates = activeTab === 'devis' ? commercialEstimates : estimates;
   const allExpanded = visibleEstimates.length > 0 && visibleEstimates.every((estimate) => expandedIds.has(estimate.id));
+
+  const handlePdfQuoteImported = async (estimateId: string) => {
+    toast.success('Devis brouillon créé à partir du PDF. Relisez-le avant envoi.');
+    await loadProject();
+    setActiveTab('devis');
+    setExpandedEstimates(new Set(Array.from(expandedIds).concat(estimateId)));
+    window.setTimeout(() => document.getElementById(`devis-${estimateId}`)?.scrollIntoView({ behavior: 'smooth' }), 50);
+  };
 
   const toggleEstimate = (id: string) => {
     const next = new Set(expandedIds);
@@ -499,6 +530,12 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
 
               {(activeTab === 'chiffrage' || activeTab === 'devis') && <div role="tabpanel" aria-label={activeTab === 'devis' ? 'Devis commercial' : 'Chiffrage interne'} className="space-y-4 pt-4">
 
+            {canImportPdfQuote && (
+              <div className="flex justify-end">
+                <PdfQuoteImportDialog projectId={projectId} onImported={handlePdfQuoteImported} />
+              </div>
+            )}
+
             {visibleEstimates.length === 0 ? (
               <Card className="bg-brand-darkCard border-gray-800">
                 <CardHeader>
@@ -579,6 +616,13 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                             projectId={project.id}
                             projectClientName={project.client_name}
                             canDuplicateQuote={canDuplicateQuote}
+                            canUseAiCommand={canUseAiCommand}
+                            organizationId={project.organization_id}
+                            canUseLibrary={canUseLibrary}
+                            canSeeMargins={canSeeMargins && internalCostsVisible(estimate, canDuplicateQuote)}
+                            internalCostsVisible={internalCostsVisible(estimate, canDuplicateQuote)}
+                            canEdit={canDuplicateQuote}
+                            canUseRadar={canUseRadar}
                             projectDescription={project.description}
                             onRegenerate={() => user && loadProject()}
                             canCreateJob={canCreateJob}

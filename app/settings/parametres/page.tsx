@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import QuoteDocumentSettings from '@/components/QuoteDocumentSettings';
+import InternalCostAccess from '@/components/settings-pages/InternalCostAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -118,7 +119,7 @@ export default function ParametresPage() {
       id: 'security' as SettingsSection,
       icon: Shield,
       title: 'Sécurité',
-      subtitle: 'Paramètres de sécurité',
+      subtitle: 'Accès aux coûts et à la rentabilité',
     },
   ];
 
@@ -294,6 +295,7 @@ export default function ParametresPage() {
               )}
 
               {/* Security Section */}
+              {activeSection === 'security' && user && <div className="mb-6"><InternalCostAccess key={user.id} userId={user.id} /></div>}
               {activeSection === 'security' && (
                 <Card className="bg-gradient-to-br from-slate-800/90 to-slate-800/50 border-slate-700/50 shadow-xl">
                   <CardContent className="p-12 text-center">
