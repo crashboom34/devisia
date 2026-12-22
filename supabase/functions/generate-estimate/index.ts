@@ -12,7 +12,7 @@ import { replaceActiveEstimate } from "../_shared/estimate-persistence.ts";
 import {
   PRELIMINARY_ESTIMATE_RESPONSE_FORMAT,
   QUOTE_ESTIMATE_RESPONSE_FORMAT,
-  validateInternalCost,
+  knownInternalCosts,
   validatePreliminary,
 } from "../_shared/estimate-validation.ts";
 
@@ -383,8 +383,7 @@ function validateAndRecalculate(estimateData: any, scenarioType: string, coeffic
             tva_percent: tvaPercent,
             tva_amount: tvaAmount,
             amount_ttc: amountTTC,
-            materials_cost: validateInternalCost(item.materials_cost),
-            labor_cost: validateInternalCost(item.labor_cost),
+            ...knownInternalCosts(item),
           };
         });
 

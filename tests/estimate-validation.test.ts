@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   PRELIMINARY_ESTIMATE_RESPONSE_FORMAT,
+  QUOTE_ESTIMATE_RESPONSE_FORMAT,
+  knownInternalCosts,
   shouldRetryWithoutStructuredOutput,
   validatePreliminary,
 } from '@/supabase/functions/_shared/estimate-validation';
@@ -50,6 +53,30 @@ describe('validatePreliminary', () => {
     Object.assign(estimate.categories[0].items[0], override);
 
     expect(() => validatePreliminary(estimate)).toThrow(`champ ${field}`);
+  });
+
+  it('keeps an unknown internal cost unknown, never 0', () => {
+    const estimate = validEstimate();
+    Object.assign(estimate.categories[0].items[0], { materials_cost: null, labor_cost: 700 });
+    const [item] = validatePreliminary(estimate).categories[0].items;
+    expect(item).not.toHaveProperty('materials_cost');
+    expect(item.labor_cost).toBe(700);
+    expect(knownInternalCosts({ materials_cost: null })).toEqual({});
+    expect(knownInternalCosts({ materials_cost: 0, labor_cost: 12.345 })).toEqual({ materials_cost: 0, labor_cost: 12.35 });
+    for (const invalid of [-1, Number.NaN, '12', 10_000_001]) {
+      expect(() => knownInternalCosts({ labor_cost: invalid })).toThrow('Coût interne invalide');
+    }
+  });
+
+  it('lets the model answer that a cost is unknown', () => {
+    for (const format of [PRELIMINARY_ESTIMATE_RESPONSE_FORMAT, QUOTE_ESTIMATE_RESPONSE_FORMAT]) {
+      const item = format.json_schema.schema.properties.categories.items.properties.items.items;
+      expect(item.properties.materials_cost.type).toEqual(['number', 'null']);
+      expect(item.properties.labor_cost.type).toEqual(['number', 'null']);
+    }
+    const prompts = readFileSync('supabase/functions/_shared/ai-prompts.ts', 'utf8');
+    expect(prompts).not.toMatch(/utilise 0/);
+    expect(prompts.match(/null si le coût est inconnu/g)).toHaveLength(2);
   });
 
   it('rejects empty lots instead of silently accepting them', () => {

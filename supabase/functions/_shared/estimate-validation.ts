@@ -30,8 +30,8 @@ export const PRELIMINARY_ESTIMATE_RESPONSE_FORMAT = {
                     quantity: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000 },
                     unit: { type: 'string', minLength: 1, maxLength: 20 },
                     unit_price_ht: { type: 'number', minimum: 0, maximum: 10_000_000 },
-                    materials_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
-                    labor_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
+                    materials_cost: { type: ['number', 'null'], minimum: 0, maximum: 10_000_000 },
+                    labor_cost: { type: ['number', 'null'], minimum: 0, maximum: 10_000_000 },
                   },
                   required: [
                     'poste',
@@ -97,8 +97,8 @@ export const QUOTE_ESTIMATE_RESPONSE_FORMAT = {
                     unit: { type: 'string', minLength: 1, maxLength: 20 },
                     unit_price_ht: { type: 'number', minimum: 0, maximum: 10_000_000 },
                     tva_percent: { type: 'number', enum: [0, 5.5, 10, 20] },
-                    materials_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
-                    labor_cost: { type: 'number', minimum: 0, maximum: 10_000_000 },
+                    materials_cost: { type: ['number', 'null'], minimum: 0, maximum: 10_000_000 },
+                    labor_cost: { type: ['number', 'null'], minimum: 0, maximum: 10_000_000 },
                   },
                 },
               },
@@ -114,12 +114,21 @@ export function shouldRetryWithoutStructuredOutput(status: number, refined: bool
   return refined && (status === 400 || status === 404);
 }
 
-export function validateInternalCost(value: unknown): number {
-  const amount = value === undefined || value === null ? 0 : value;
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 10_000_000) {
-    throw new Error('Coût interne invalide');
+/**
+ * Internal costs of a generated line. An unknown cost (null or absent) is left out, never stored as 0:
+ * the margin then reads « non calculable » instead of counting the line as free.
+ */
+export function knownInternalCosts(item: { materials_cost?: unknown; labor_cost?: unknown }): { materials_cost?: number; labor_cost?: number } {
+  const costs: { materials_cost?: number; labor_cost?: number } = {};
+  for (const field of ['materials_cost', 'labor_cost'] as const) {
+    const amount = item[field];
+    if (amount === undefined || amount === null) continue;
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 10_000_000) {
+      throw new Error('Coût interne invalide');
+    }
+    costs[field] = Math.round(amount * 100) / 100;
   }
-  return Math.round(amount * 100) / 100;
+  return costs;
 }
 
 function invalidLine(categoryIndex: number, itemIndex: number, field: string): never {
@@ -164,8 +173,7 @@ export function validatePreliminary(data: any) {
         unit: typeof item.unit === 'string' && item.unit.trim() ? item.unit.trim().slice(0, 20) : 'u',
         unit_price_ht: Math.round(item.unit_price_ht * 100) / 100,
         amount_ht: cents / 100,
-        materials_cost: validateInternalCost(item.materials_cost),
-        labor_cost: validateInternalCost(item.labor_cost),
+        ...knownInternalCosts(item),
         tva_percent: null,
         tva_amount: null,
         amount_ttc: null,
