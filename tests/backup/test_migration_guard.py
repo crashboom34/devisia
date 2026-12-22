@@ -146,6 +146,25 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertEqual(result["count"], 72)
         self.assertEqual(result["last"], version)
 
+    def test_quote_pdf_import_candidate_adds_only_the_import_version(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_quote_pdf_import_v2_6")
+        version = "20261221150000"
+        self.assertEqual(len(candidate.versions), 72)
+        self.assertEqual(candidate.versions, (*production.versions, version))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=production.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 72)
+        self.assertEqual(result["last"], version)
+
     def test_quote_gap_review_candidate_stacks_on_the_library(self):
         library = load_profile(PROFILES, "candidate_library_assemblies_v2_3")
         candidate = load_profile(PROFILES, "candidate_quote_gap_review_v2_5")
