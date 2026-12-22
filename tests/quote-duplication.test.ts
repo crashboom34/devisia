@@ -20,6 +20,7 @@ const duplication = 'supabase/migrations/20261123130000_duplicate_quote.sql';
 const documentSettings = 'supabase/migrations/20261203143000_organization_quote_document_settings.sql';
 const duplicateDocuments = 'supabase/migrations/20261212165529_preserve_duplicate_quote_documents.sql';
 const accessCutover = 'supabase/deferred/20261123140000_p0_b_financial_access_cutover.sql';
+const targetProject = 'supabase/migrations/20261221120000_duplicate_quote_to_project.sql';
 const clientAddress = '12 rue du Client, 34000 Montpellier, France';
 const originalSite = '20 rue du Chantier, 34980 Combaillaux, France';
 const currentSite = '22 rue du Chantier, 34980 Combaillaux, France';
@@ -85,6 +86,9 @@ describe('duplication transactionnelle de devis', () => {
       expect((await copy(draft, transitionCopy)).rows).toEqual([{ id: transitionCopy }]);
     });
     await db.exec(readFileSync(accessCutover, 'utf8'));
+    // The suite below runs on the current chain: the three-argument signature
+    // must keep its exact behaviour once the target-project overload exists.
+    await db.exec(readFileSync(targetProject, 'utf8'));
   }, 30_000);
 
   afterAll(async () => { await db.close(); });
@@ -222,7 +226,7 @@ describe('duplication transactionnelle de devis', () => {
     await asUser(owner, async () => { expect((await copy(source, rejectedCopy)).rows).toEqual([{ id: rejectedCopy }]); });
   });
 
-  it('refuse une source inexistante ou liée à un autre projet, sans récursion RLS', async () => {
+  it('refuse une source inexistante ou un projet d’une autre entreprise, sans récursion RLS', async () => {
     const policy = await db.query<{ with_check: string }>(`
       select with_check from pg_policies
       where schemaname = 'public' and tablename = 'estimates'
@@ -240,9 +244,9 @@ describe('duplication transactionnelle de devis', () => {
     );
     expect(functionSecurity.rows).toEqual([{ prosecdef: true }]);
 
-    const otherProject = randomUUID();
-    await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Autre projet')", [otherProject, owner]);
-    for (const [projectId, sourceId] of [[otherProject, draft], [project, randomUUID()]]) {
+    const foreignProject = randomUUID();
+    await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Projet d’une autre entreprise')", [foreignProject, otherOwner]);
+    for (const [projectId, sourceId] of [[foreignProject, draft], [project, randomUUID()]]) {
       const proposedId = randomUUID();
       await asUser(owner, async () => {
         await expect(db.query(`
@@ -283,5 +287,141 @@ describe('duplication transactionnelle de devis', () => {
     });
     expect((await db.query('select id from estimates where id = $1', [id])).rows).toEqual([]);
     expect((await db.query('select id from quote_cost_items where estimate_id = $1', [id])).rows).toEqual([]);
+  });
+
+  const copyTo = (source: string, id: string, target: string | null, title = 'Devis pour un autre client') =>
+    db.query<{ id: string }>('select public.duplicate_quote($1, $2, $3, $4) as id', [source, title, id, target]);
+
+  describe('vers un autre projet de la même entreprise', () => {
+    const otherSite = '8 avenue de la Mer, 34280 La Grande-Motte, France';
+    let target = '';
+    let bareTarget = '';
+    let foreignTarget = '';
+    // The historical suite leaves an orphan manual cost on `draft` on purpose;
+    // start from a clean draft produced by the historical copy itself.
+    let freshDraft = '';
+
+    beforeAll(async () => {
+      target = randomUUID();
+      bareTarget = randomUUID();
+      foreignTarget = randomUUID();
+      await db.query("insert into projects(id, user_id, title, client_name, client_address) values ($1, $2, 'Villa Mer', 'Nouveau client', $3)",
+        [target, owner, otherSite]);
+      await db.query("insert into projects(id, user_id, title) values ($1, $2, 'Projet sans client')", [bareTarget, owner]);
+      await db.query("insert into projects(id, user_id, title, client_name) values ($1, $2, 'Projet étranger', 'Client étranger')",
+        [foreignTarget, otherOwner]);
+      freshDraft = randomUUID();
+      await asUser(owner, async () => {
+        expect((await copy(accepted, freshDraft, 'Source propre')).rows).toEqual([{ id: freshDraft }]);
+      });
+    });
+
+    for (const [label, sourceOf] of [['brouillon', () => freshDraft], ['accepté', () => accepted]] as const) {
+      it(`copie un devis ${label} chez le client du projet cible, sans rien reprendre de l’ancien client`, async () => {
+        const source = sourceOf();
+        const original = (await db.query('select * from estimates where id = $1', [source])).rows[0];
+        const beforeCosts = (await db.query('select * from quote_cost_items where estimate_id = $1 order by id', [source])).rows;
+        const id = randomUUID();
+        await asUser(owner, async () => {
+          expect((await copyTo(source, id, target)).rows).toEqual([{ id }]);
+          expect((await copyTo(source, id, target)).rows).toEqual([{ id }]);
+          await expect(copyTo(source, id, bareTarget)).rejects.toMatchObject({ code: '23505' });
+          await expect(copyTo(source, id, null)).rejects.toMatchObject({ code: '23505' });
+          const { rows: [result] } = await db.query<{ categories: EstimateCategory[] } & Record<string, unknown>>(
+            'select * from estimates where id = $1', [id]);
+          expect(result).toMatchObject({
+            id, project_id: target, quote_status: 'draft', is_active: false, duplicate_source_id: source,
+            quote_title: 'Devis pour un autre client', accepted_at: null, quote_document_settings_snapshot: null,
+            client_name: 'Nouveau client', client_address: null, project_address: otherSite,
+            total_ht: '35.51', total_tva: '6.65', total_ttc: '42.16', total_amount: '42.16',
+            discount_percent: '5', discount_amount: '2.11', options_not_included: excludedOptions,
+            validity_days: 45, execution_delay: 'Deux semaines', deposit_required: '20',
+            estimate_data: {}, line_items: [], model_used: null,
+          });
+          expect(JSON.stringify(result)).not.toContain(clientAddress);
+          expect(JSON.stringify(result)).not.toContain('Client test');
+          expect(result.categories[0].items[0]).toMatchObject({ poste: firstLine.poste, quantity: 3, unit_price_ht: 10.335, cost_price: 13.5 });
+          expect(result.categories[0].items[0].cost_line_key).toMatch(/^new-/);
+          const costs = await db.query<{ source: string; category: string }>(
+            'select source, category from quote_cost_items where estimate_id = $1 order by category', [id]);
+          expect(costs.rows).toHaveLength(4);
+          expect(costs.rows.filter((row) => row.source === 'manual').map((row) => row.category).sort())
+            .toEqual(['equipment', 'material']);
+        });
+        expect((await db.query('select * from estimates where id = $1', [source])).rows[0]).toEqual(original);
+        expect((await db.query('select * from quote_cost_items where estimate_id = $1 order by id', [source])).rows).toEqual(beforeCosts);
+        expect((await db.query('select count(*)::int as count from jobs where source_estimate_id = $1', [id])).rows).toEqual([{ count: 0 }]);
+        expect((await db.query('select count(*)::int as count from estimates where project_id = $1 and is_active', [target])).rows)
+          .toEqual([{ count: 0 }]);
+      });
+    }
+
+    it('laisse le client vide si le projet cible n’en a pas', async () => {
+      const id = randomUUID();
+      await asUser(owner, async () => {
+        expect((await copyTo(freshDraft, id, bareTarget)).rows).toEqual([{ id }]);
+      });
+      const { rows } = await db.query('select project_id, client_name, client_address, project_address from estimates where id = $1', [id]);
+      expect(rows).toEqual([{ project_id: bareTarget, client_name: null, client_address: null, project_address: null }]);
+    });
+
+    it('garde le comportement historique quand la cible est le projet source ou absente', async () => {
+      for (const targetId of [project, null]) {
+        const id = randomUUID();
+        await asUser(owner, async () => {
+          expect((await copyTo(freshDraft, id, targetId)).rows).toEqual([{ id }]);
+          expect((await copy(freshDraft, id, 'Devis pour un autre client')).rows).toEqual([{ id }]);
+        });
+        const { rows } = await db.query('select project_id, client_name, client_address, project_address from estimates where id = $1', [id]);
+        expect(rows).toEqual([{ project_id: project, client_name: 'Client test', client_address: clientAddress, project_address: originalSite }]);
+      }
+    });
+
+    it('refuse un projet d’une autre entreprise, même pour un administrateur des deux', async () => {
+      await db.query("insert into organization_members(organization_id, user_id, role) values ($1, $2, 'admin')", [otherOwner, owner]);
+      try {
+        for (const user of [owner, otherOwner]) {
+          const id = randomUUID();
+          await asUser(user, async () => {
+            await expect(copyTo(freshDraft, id, foreignTarget)).rejects.toMatchObject({ code: '42501' });
+          });
+          expect((await db.query('select id from estimates where id = $1', [id])).rows).toEqual([]);
+        }
+        const unknown = randomUUID();
+        await asUser(owner, async () => {
+          await expect(copyTo(freshDraft, unknown, randomUUID())).rejects.toMatchObject({ code: '42501' });
+        });
+        expect((await db.query('select id from estimates where id = $1', [unknown])).rows).toEqual([]);
+      } finally {
+        await db.query('delete from organization_members where organization_id = $1 and user_id = $2', [otherOwner, owner]);
+      }
+    });
+
+    it('refuse un membre non administrateur et le rôle anonyme', async () => {
+      const id = randomUUID();
+      await asUser(member, async () => {
+        await expect(copyTo(freshDraft, id, target)).rejects.toMatchObject({ code: '42501' });
+      });
+      await db.exec('set role anon');
+      try { await expect(copyTo(freshDraft, id, target)).rejects.toThrow(); }
+      finally { await db.exec('reset role'); }
+      expect((await db.query('select id from estimates where id = $1', [id])).rows).toEqual([]);
+    });
+
+    it('refuse une insertion directe qui rattache une source d’une autre entreprise', async () => {
+      const foreignSource = randomUUID();
+      await db.query(`insert into estimates(id, user_id, organization_id, project_id, estimate_kind, quote_status,
+        scenario_type, is_active, categories, total_ht, total_tva, total_ttc, total_amount)
+        values ($1, $2, $2, $3, 'quote', 'draft', 'standard', false, $4::jsonb, 35.51, 6.65, 42.16, 42.16)`,
+      [foreignSource, otherOwner, foreignTarget, JSON.stringify(categories)]);
+      const proposedId = randomUUID();
+      await asUser(owner, async () => {
+        await expect(db.query(`insert into estimates (id, user_id, organization_id, project_id, estimate_kind, quote_status,
+            scenario_type, is_active, duplicate_source_id, categories, total_ht, total_tva, total_ttc, total_amount)
+          values ($1, $2, $2, $3, 'quote', 'draft', 'standard', false, $4, $5::jsonb, 35.51, 6.65, 42.16, 42.16)`,
+        [proposedId, owner, target, foreignSource, JSON.stringify(categories)])).rejects.toMatchObject({ code: '42501' });
+      });
+      expect((await db.query('select id from estimates where id = $1', [proposedId])).rows).toEqual([]);
+    });
   });
 });
