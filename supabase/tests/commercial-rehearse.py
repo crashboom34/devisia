@@ -203,6 +203,7 @@ def rehearse_consolidation(pg, database, sources):
         raise RuntimeError('The consolidation changed historical quotes, subscriptions, tiers or budget limits')
     print('OK V2.6 Four additive migrations preserve historical rows.', flush=True)
     pg.run(consolidation, path=TESTS / 'consolidation-v26.sql')
+    runpy.run_path(str(TESTS / 'consolidation-concurrency.py'))['run'](pg, consolidation)
 
 
 def main():
