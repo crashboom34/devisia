@@ -34,7 +34,8 @@ describe('hébergement Cloudflare Workers Free', () => {
     const rules = JSON.parse(read('vercel.json')).git.deploymentEnabled;
     expect(Object.values(rules).every(value => value === false)).toBe(true);
     for (const branch of ['codex/v13-plans-metres', 'codex/cf-opennext-experiment',
-      'codex/v137-commercial-control-center', 'codex/v138-atelier', 'codex/v14-vision']) {
+      'codex/v137-commercial-control-center', 'codex/v138-atelier', 'codex/v14-vision',
+      'integration/**']) {
       expect(JSON.parse(read('vercel.json')).git.deploymentEnabled[branch]).toBe(false);
     }
   });

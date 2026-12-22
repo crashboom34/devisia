@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
+      "integration/**": false,
       "codex/v138-atelier": false,
       "codex/v14-vision": false,
       "codex/cf-opennext-experiment": false,
