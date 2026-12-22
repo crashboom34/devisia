@@ -255,7 +255,7 @@ export default function QuoteAiCommand({ estimate, showMargin, onApply, classNam
           <Sparkles className="h-4 w-4 mr-2" aria-hidden="true" />Modifier avec l’IA
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent onInteractOutside={(event) => { if (command.trim() || proposal) event.preventDefault(); }} className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Modifier avec l’IA</DialogTitle>
           <DialogDescription>

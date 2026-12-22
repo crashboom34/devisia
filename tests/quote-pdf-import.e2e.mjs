@@ -335,6 +335,11 @@ try {
   const vatBox = await dialog.getByLabel('TVA par défaut').boundingBox();
   assert(vatBox && vatBox.height >= 44, `The VAT select must keep a 44 px touch target (${vatBox?.height}).`);
   if (screenshots) await mobile.page.screenshot({ path: path.join(screenshots, 'import-pdf-relecture-mobile.png'), fullPage: false });
+  // A stray tap beside the dialog must not throw away the corrections already typed.
+  await dialog.getByLabel('Quantité, lot 1, ligne 1').fill('7');
+  await mobile.page.mouse.click(2, 2);
+  await mobile.page.waitForTimeout(500);
+  assert(await dialog.isVisible() && await dialog.getByLabel('Quantité, lot 1, ligne 1').inputValue() === '7', 'An outside tap must keep the review and its corrections.');
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   assert(mobile.pageErrors.length === 0, `Mobile page errors: ${mobile.pageErrors.join(' | ')}`);
   await mobile.context.close();

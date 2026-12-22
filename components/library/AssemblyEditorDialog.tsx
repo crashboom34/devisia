@@ -119,7 +119,7 @@ export default function AssemblyEditorDialog({ organizationId, open, onOpenChang
   const field = 'min-h-11 text-base';
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl">
+      <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl">
         <DialogHeader className="pr-6 text-left">
           <DialogTitle>{existing ? 'Modifier l’ouvrage' : 'Nouvel ouvrage'}</DialogTitle>
           <DialogDescription>Les coûts internes restent dans Devisia. Ils ne figurent jamais sur le devis client.</DialogDescription>

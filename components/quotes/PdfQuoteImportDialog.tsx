@@ -138,7 +138,7 @@ export default function PdfQuoteImportDialog({ projectId, onImported }: Props) {
           <FileUp className="mr-2 h-4 w-4" aria-hidden="true" />Importer un devis PDF
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto rounded-xl p-4 sm:p-6">
+      <DialogContent onInteractOutside={(event) => { if (reviewing) event.preventDefault(); }} className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto rounded-xl p-4 sm:p-6">
         <DialogHeader className="pr-6 text-left">
           <DialogTitle>Importer un ancien devis PDF</DialogTitle>
           <DialogDescription>

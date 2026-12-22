@@ -203,6 +203,11 @@ async function propose(page, command) {
   await page.getByRole('button', { name: 'Modifier avec l’IA' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Commande de modification du devis').fill(command);
+  // A stray click beside the dialog must not erase the typed command.
+  const typedCommand = await dialog.getByLabel('Commande de modification du devis').inputValue();
+  await dialog.page().mouse.click(2, 2);
+  await dialog.page().waitForTimeout(500);
+  assert(typedCommand && await dialog.isVisible() && await dialog.getByLabel('Commande de modification du devis').inputValue() === typedCommand, 'An outside click must keep the typed command.');
   await dialog.getByRole('button', { name: 'Proposer les modifications' }).click();
   return dialog;
 }
