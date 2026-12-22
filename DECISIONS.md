@@ -1,5 +1,14 @@
 # Décisions d’architecture
 
+## 22 décembre 2026 · Consolidation V2.1 à V2.6
+
+- **Coût inconnu.** Un composant de coût non saisi est absent, jamais nul. Zéro est une valeur saisie. Une ligne au coût inconnu rend la marge non calculable.
+- **Coût et quantité.** Les coûts d'une ligne suivent sa quantité, à coût unitaire constant, dans l'éditeur comme par la commande IA. Cela remplace la règle V2.1 qui les laissait inchangés. Le propriétaire peut revenir sur ce choix.
+- **Rejeu d'un import.** Le même identifiant avec un contenu différent est refusé. L'ancien devis n'est jamais rendu à la place d'une correction.
+- **Bouton IA.** L'écran applique les conditions du serveur : administrateur et droit `quote_review`.
+- **Fenêtres de saisie.** Un appui à côté ne ferme pas une fenêtre qui contient une saisie.
+- **Profil combiné.** `candidate_consolidation_v2_6` remplace les profils séparés V2.2 à V2.6 si les lots partent ensemble.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 Le pincement s’applique uniquement à Déplacer et respecte les limites de zoom. Aucun assouplissement de l’antivirus. Une session de scanner terminée ne peut pas être réutilisée. Aucun changement de production.

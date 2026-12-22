@@ -62,7 +62,7 @@ La migration rend `library_assemblies` disponible et modifiable dans le catalogu
 
 ## Compatibilité et livraison
 
-- **Migration** : `20261221130000_library_assemblies.sql`, additive. Le profil `candidate_library_assemblies_v2_3` compte 72 versions : les 71 de production, plus celle-ci. Elle est indépendante de la V2.2, qui porte le même numéro d'ordre de profil. Si les deux sont livrées, le profil combiné reste à établir.
+- **Migration** : `20261221130000_library_assemblies.sql`, additive. Le profil `candidate_library_assemblies_v2_3` compte 72 versions : les 71 de production, plus celle-ci. Elle est indépendante de la V2.2, qui porte le même numéro d'ordre de profil. Si les lots V2.2 à V2.6 partent ensemble, le profil est `candidate_consolidation_v2_6` ([rapport](../operations/CONSOLIDATION_V21_V26.md)).
 - **Sans la migration** : l'interface ne montre rien. Le droit est absent, donc les boutons sont masqués et la page annonce « Bibliothèque non disponible ».
 - **Accords requis** : application de la migration sur l'isolat puis en production, et ouverture commerciale par entreprise.
 

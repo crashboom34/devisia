@@ -1,5 +1,13 @@
 # Plan de travail
 
+## 22 décembre 2026 · Consolidation V2.1 à V2.6 · suite
+
+1. Sur accord, pousser la branche et ouvrir une PR vers `codex/v139-local-securise`. Attendre une CI verte.
+2. Relire le registre de l'isolat, établir son profil et le répéter en local.
+3. Sur accord, sauvegarder l'isolat, appliquer les migrations, publier `edit-estimate-command`, puis le Worker de qualification.
+4. Ouvrir à une seule entreprise de test, jouer le parcours métier, mesurer dix commandes IA réelles et vérifier sur un téléphone physique.
+5. Ensuite seulement, démarrer la vague 1B du cahier maître par les tâches issues d'un devis accepté, après arbitrage avec l'étude #44.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 Vérifier la CI du nouveau SHA et son artefact privé, la mémoire OCR et les temps CPU. Terminer le rejeu synthétique à 71. Maintenir les blocages de recette identifiés dans le rapport externe du 17 décembre.

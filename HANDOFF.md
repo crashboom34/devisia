@@ -1,5 +1,29 @@
 # Devisia — handoff opérationnel
 
+## 22 décembre 2026 · Consolidation V2.1 à V2.6 · qualifiée en local
+
+**Commencer ici.** Le [rapport de consolidation](docs/operations/CONSOLIDATION_V21_V26.md) contient les références Git, les migrations, les preuves, les limites et les procédures.
+
+- **Où** : branche locale `integration/v26-consolidation-qualification`, worktree `D:\Devisia-integration-v26`, issue de `80a2740`. **Non poussée.** Aucune action distante.
+- **Contenu** : les PR #49 à #54 réunies, sept anomalies corrigées, un profil combiné `candidate_consolidation_v2_6` à 75 versions.
+- **Preuves** : 807 tests sur 807, 169 contrôles SQL sur PostgreSQL 17, parcours complet du PDF importé au PDF client à 360, 390, 768 et 1 440 px, builds Next.js et Worker, repli du front.
+- **Attention** :
+  - La migration `20261221150000` de cette branche remplace celle de la PR #54.
+  - Une fonction en mode `closed` reste fermée même avec une exception d'entreprise. L'ouverture demande deux actions : mode `beta`, puis exception.
+  - `quote_review` est déjà ouvert dans les trois offres : publier `edit-estimate-command` avant le front.
+  - L'isolat compte 72 versions, dont deux propres à lui. Relire son registre avant d'y appliquer ce profil.
+
+**Avis** : consolidation locale GO ; qualification privée GO technique, accord requis ; production et ouverture commerciale NO GO.
+
+**Prochaine action** : le propriétaire autorise le push de la branche et l'ouverture d'une PR vers `codex/v139-local-securise`. Critère de réussite : CI verte sur le SHA poussé. La qualification privée vient ensuite, étape par étape, selon le § 9 du rapport.
+
+**Décisions attendues du propriétaire** :
+1. Choisir entre #43 et #51 pour la bibliothèque.
+2. Choisir entre #41, #44 et une reprise sur cette base pour les priorités 7 à 14.
+3. Valider la présentation de la TVA après remise dans le PDF client, avec un comptable.
+4. Dire si l'import PDF compte dans le quota mensuel, et fixer les quotas de la commande IA.
+5. Dire si la vue « Rentabilité » doit être réservée aux entreprises qui ont le droit `cost_engine_basic`.
+
 ## 22 décembre 2026 (nuit) · priorité 6 en PR brouillon · recoupement avec d'anciennes études
 
 Aucune action de production, sur l'isolat ou sur les données réelles.

@@ -1,5 +1,15 @@
 # Avancement et preuves
 
+## 22 décembre 2026 · Consolidation V2.1 à V2.6
+
+- Six branches intégrées sur `80a2740`, sans commit repris deux fois. Sept anomalies corrigées.
+- 807 tests sur 807, 97 tests Deno, 33 tests de garde, 169 contrôles SQL sur PostgreSQL 17.12. Typecheck, lint et builds réussis.
+- Parcours complet réussi à quatre largeurs avec une base réelle et une réponse IA simulée.
+- Repli du front vers `80a2740` et retour réussis en local, sur les pages de connexion et d'administration.
+- Non exécutés : CI, isolat, vrai modèle d'IA, téléphone physique.
+
+Détail et limites : [rapport de consolidation](docs/operations/CONSOLIDATION_V21_V26.md).
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 Échec reproduit à 360 px sur ec7c4eb. Le second doigt déplaçait le plan sans zoom. Deux tests de géométrie ajoutés, 18 tests ciblés réussis. Quarantaine historique conservée, aucune nouvelle version. ClamAV privé arrêté avant disponibilité, repli confirmé.
