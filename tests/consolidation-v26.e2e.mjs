@@ -7,139 +7,24 @@
 //   CONSOLIDATION_DB=devisia137_x_consolidation PGPORT=55457 node tests/consolidation-v26.e2e.mjs 360 390
 // The bridge below only replaces authentication and the PostgREST transport. The model answer is canned.
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { anonKey, BUSINESS, createBridge, MEMBER, openPilotFeatures, sessionOf } from './support/consolidation-bridge.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const playwrightEntry = process.env.PLAYWRIGHT_PATH
   ? pathToFileURL(path.join(process.env.PLAYWRIGHT_PATH, 'index.mjs')).href : 'playwright';
 const { chromium } = await import(playwrightEntry);
 const database = process.env.CONSOLIDATION_DB ?? '';
-assert(/^devisia137_[a-z0-9_]+_consolidation$/.test(database), 'CONSOLIDATION_DB must name a disposable consolidation database');
 const appPort = Number(process.env.E2E_APP_PORT ?? 3116);
 const apiPort = Number(process.env.E2E_API_PORT ?? 54340);
 const appOrigin = `http://127.0.0.1:${appPort}`;
-const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const widths = process.argv.slice(2).map(Number).filter(Boolean);
 if (!widths.length) widths.push(360, 390, 768, 1440);
 const screenshots = process.env.E2E_SCREENSHOT_DIR;
-
-const ADMIN = '13700000-0000-4000-8000-000000000001';
-const BUSINESS = '13700000-0000-4000-8000-000000000003'; // the organization shares its owner's id
-const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const makeJwt = (payload) => `${encode({ alg: 'none', typ: 'JWT' })}.${encode(payload)}.test`;
-const anonKey = makeJwt({ role: 'anon', iss: 'supabase-demo' });
-const token = makeJwt({ sub: BUSINESS, role: 'authenticated', exp: 4_102_444_800 });
-const user = { id: BUSINESS, email: 'commercial-business@example.test', role: 'authenticated', aud: 'authenticated' };
-
-// ---- SQL access. The application always acts as `authenticated`; only the test's own checks do not.
-function psql(sql) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(process.env.COMMERCIAL_PSQL || 'psql', [
-      '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-h', '127.0.0.1', '-p', process.env.PGPORT || '55457', '-U', 'postgres', '-d', database,
-    ], { windowsHide: true, encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PGCLIENTENCODING: 'UTF8' } },
-    (error, stdout, stderr) => {
-      if (!error) return resolve(stdout.trim());
-      const [, code, message] = stderr.match(/ERR\w*:\s+([0-9A-Z]{5}):\s+(.*)/) ?? [null, 'XX000', stderr || error.message];
-      reject(Object.assign(new Error(message.trim()), { code }));
-    });
-    child.stdin.end(sql);
-  });
-}
-const literal = (value) => `convert_from(decode('${Buffer.from(String(value)).toString('hex')}','hex'),'UTF8')`;
-const asActor = (actor, sql) => `set role authenticated; set request.jwt.claims='{"sub":"${actor}","role":"authenticated"}'; ${sql}`;
-const query = async (sql) => JSON.parse(await psql(sql) || 'null');
-
-const signatures = new Map();
-async function callRpc(name, args, actor = BUSINESS) {
-  assert(/^[a-z_]+$/.test(name));
-  const keys = Object.keys(args ?? {}).sort();
-  const cacheKey = `${name}(${keys})`;
-  if (!signatures.has(cacheKey)) {
-    const overloads = await query(`select coalesce(jsonb_agg(jsonb_build_object('set',p.proretset,'required',p.pronargs-p.pronargdefaults,'types',coalesce((
-        select jsonb_object_agg(a.name, format_type(a.type,null)) from unnest(p.proargnames[1:p.pronargs], p.proargtypes::oid[]) a(name,type)),'{}'))),'[]')
-      from pg_proc p where p.pronamespace='public'::regnamespace and p.proname='${name}';`);
-    const match = overloads.find(({ types, required }) => keys.every((key) => key in types) && keys.length >= required);
-    if (!match) throw Object.assign(new Error(`Could not find the function public.${name}(${keys})`), { code: 'PGRST202' });
-    signatures.set(cacheKey, match);
-  }
-  const { set, types } = signatures.get(cacheKey);
-  const values = keys.map((key) => {
-    const value = args[key];
-    return `${key} => ${value === null ? 'null' : literal(typeof value === 'object' ? JSON.stringify(value) : value)}::${types[key]}`;
-  }).join(', ');
-  return query(asActor(actor, set
-    ? `select coalesce(jsonb_agg(to_jsonb(r)),'[]') from public.${name}(${values}) r;`
-    : `select to_jsonb(public.${name}(${values}));`));
-}
-
-const TABLES = new Set(['projects', 'estimates', 'organizations', 'organization_members', 'project_refinements']);
-function restWhere(url) {
-  const clauses = [];
-  for (const [column, value] of url.searchParams) {
-    if (['select', 'order', 'limit', 'offset', 'columns'].includes(column)) continue;
-    assert(/^[a-z_]+$/.test(column) && value.startsWith('eq.'), `Unsupported filter ${column}=${value}`);
-    clauses.push(`${column}::text = ${literal(value.slice(3))}`);
-  }
-  return clauses.length ? `where ${clauses.join(' and ')}` : '';
-}
-
-const control = { failNextSave: false, requests: [], ai: [] };
-const cors = {
-  'access-control-allow-origin': appOrigin,
-  'access-control-allow-headers': 'accept, accept-profile, authorization, apikey, content-profile, content-type, prefer, range, range-unit, x-client-info, x-retry-count',
-  'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'access-control-expose-headers': 'content-range',
-};
-const bridge = http.createServer(async (request, response) => {
-  const send = (status, body) => {
-    response.writeHead(status, { ...cors, 'content-type': 'application/json' });
-    response.end(body === undefined ? '' : JSON.stringify(body));
-  };
-  if (request.method === 'OPTIONS') return send(204);
-  const url = new URL(request.url, apiOrigin);
-  const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
-  const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
-  control.requests.push(`${request.method} ${url.pathname}`);
-  try {
-    if (request.headers.authorization !== `Bearer ${token}`) return send(401, { message: 'invalid token' });
-    if (url.pathname === '/auth/v1/user') return send(200, user);
-    if (url.pathname === '/functions/v1/edit-estimate-command') {
-      control.ai.push(body);
-      return send(200, { ...cannedProposal, estimateId: body.estimateId, revision: body.revision });
-    }
-    if (url.pathname.startsWith('/rest/v1/rpc/')) return send(200, await callRpc(url.pathname.split('/').pop(), body ?? {}));
-    const table = url.pathname.split('/').pop();
-    if (!TABLES.has(table)) return send(200, []);
-    const single = String(request.headers.accept ?? '').includes('vnd.pgrst.object');
-    const columns = (url.searchParams.get('select') ?? '*').replace(/\s/g, '');
-    assert(/^(\*|[a-z_,]+)$/.test(columns), `Unsupported select ${columns}`);
-    let rows;
-    if (request.method === 'GET') {
-      rows = await query(asActor(BUSINESS, `select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select ${columns} from public.${table} ${restWhere(url)}) r;`));
-    } else if (request.method === 'PATCH') {
-      if (table === 'estimates' && control.failNextSave) {
-        control.failNextSave = false;
-        return send(400, { code: 'XX000', message: 'Service momentanément indisponible' });
-      }
-      const fields = Object.keys(body);
-      assert(fields.every((name) => /^[a-z_]+$/.test(name)));
-      rows = await query(asActor(BUSINESS, `with changed as (update public.${table} set (${fields}) =
-        (select ${fields} from jsonb_populate_record(null::public.${table}, ${literal(JSON.stringify(body))}::jsonb)) ${restWhere(url)} returning ${columns})
-        select coalesce(jsonb_agg(to_jsonb(changed)),'[]') from changed;`));
-    } else return send(405, { message: request.method });
-    if (!single) return send(200, rows);
-    return rows.length === 1 ? send(200, rows[0]) : send(406, { code: 'PGRST116', message: `${rows.length} rows` });
-  } catch (error) {
-    console.error(`Bridge ${request.method} ${url.pathname}: ${error.code ?? ''} ${error.message}`);
-    return send(error.code === '42501' ? 403 : error.code === 'PGRST202' ? 404 : 400, { code: error.code, message: error.message });
-  }
-});
 
 // ---- Synthetic PDF, same writer as quote-pdf-import.e2e.mjs, with a VAT column and two rates.
 const WIN_ANSI = { '€': 0x80, '’': 0x92, '–': 0x96 };
@@ -186,8 +71,22 @@ const cannedProposal = {
   ],
 };
 
+const control = { ai: [], commandAvailable: true };
+const owner = sessionOf(BUSINESS, 'commercial-business@example.test');
+const member = sessionOf(MEMBER, 'commercial-member@example.test');
+const bridge = createBridge({
+  database, appOrigin, apiPort, sessions: [owner, member],
+  functions: {
+    'edit-estimate-command': (method, body) => {
+      if (method === 'GET') return control.commandAvailable ? [200, { function: 'edit-estimate-command', contract: 'quote-command-v1', ready: true }] : [404, { code: 'NOT_FOUND' }];
+      control.ai.push(body);
+      return [200, { ...cannedProposal, estimateId: body.estimateId, revision: body.revision }];
+    },
+  },
+});
+const { apiOrigin, psql, asActor, query } = bridge;
+
 const plain = (text) => (text ?? '').replace(/[\u00a0\u202f]/g, ' ');
-const storedSession = { access_token: token, refresh_token: 'refresh', expires_in: 2_000_000_000, expires_at: 4_102_444_800, token_type: 'bearer', user };
 const readQuote = (id) => query(`select to_jsonb(r) from (select quote_status,is_active,revision,quote_title,client_name,project_address,project_id,
   total_ht,total_tva,total_ttc,total_amount,discount_percent,discount_amount,categories,
   (select (coalesce(sum(unit_cost_cents*quantity) filter (where category='material'),0)+coalesce(sum(hourly_cost_cents) filter (where category='labor'),0))/100.0 from public.quote_cost_items c where c.estimate_id=e.id) as planned_cost,
@@ -208,7 +107,7 @@ async function journey(width) {
   await context.addInitScript((value) => {
     localStorage.setItem('sb-127-auth-token', JSON.stringify(value));
     window.print = () => { window.printCalls = (window.printCalls ?? 0) + 1; };
-  }, storedSession);
+  }, owner);
   const page = await context.newPage();
   page.setDefaultTimeout(45_000);
   const pageErrors = [];
@@ -322,7 +221,7 @@ async function journey(width) {
   await page.locator('#estimate-discount').fill('5');
   await expectMargin('3 515,47 €', '2 340,00 €', '1 175,47 €', '33,4 %', '50,2 %', '185,03 €');
   await checkLayout('3-couts-et-marge');
-  control.failNextSave = true;
+  bridge.control.failNextSave = true;
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await page.getByText(/Erreur lors de la sauvegarde/).first().waitFor();
   assert.equal(await field('quantity', 1, 0).inputValue(), '30', `${width}px: a failed save must keep the input`);
@@ -398,6 +297,7 @@ async function journey(width) {
   await openQuote(project, quoteId);
   await page.getByRole('button', { name: 'Accepter et créer le chantier' }).click();
   await page.waitForURL(/\/dashboard\/jobs\//, { timeout: 60_000 });
+  const job = page.url().match(/jobs\/([0-9a-f-]{36})/)[1];
   const accepted = await readQuote(quoteId);
   checkTotals(accepted, finalTotals, 'accepted');
   assert.equal(accepted.quote_status, 'accepted');
@@ -412,6 +312,86 @@ async function journey(width) {
   await context.close();
   console.log(`OK ${width}px parcours complet en ${Math.round((Date.now() - started) / 1000)} s ; PDF ${pages} page(s)`
     + (small.size ? ` ; cibles < 44 px : ${[...small].map(([name, height]) => `${name} (${height})`).join(', ')}` : ''));
+  return { project, quoteId, target, copyId: copies[0], job };
+}
+
+// Internal costs and margins: what a member receives over the network and sees, before, during and
+// after a named access given by the owner. Then the AI command when its server function is absent.
+async function confidentialityJourney(width, { project, quoteId, target, copyId, job }) {
+  const open = async (session) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 1024 });
+    await context.addInitScript((value) => localStorage.setItem('sb-127-auth-token', JSON.stringify(value)), session);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    return page;
+  };
+  const shoot = async (page, stage) => {
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, `confidentialite-${width}-${stage}.png`), fullPage: true });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert(overflow <= width + 1, `${width}px ${stage}: horizontal overflow (${overflow})`);
+  };
+  const openQuote = async (page, projectId, estimateId) => {
+    await page.goto(`${appOrigin}/project/${projectId}?devis=${estimateId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Exporter PDF' }).waitFor({ timeout: 120_000 });
+  };
+  const count = (page, role, name) => page.getByRole(role, { name }).count();
+  const [ownerPage, memberPage] = [await open(owner), await open(member)];
+
+  const memberSees = async (allowed) => {
+    bridge.control.responses = [];
+    bridge.control.recordResponses = true;
+    await openQuote(memberPage, project, quoteId);
+    assert.equal(await count(memberPage, 'tab', 'Rentabilité'), allowed ? 1 : 0, `${width}px member, allowed=${allowed}: profitability tab`);
+    // An accepted quote opens on the client view, which never shows a margin.
+    await memberPage.getByRole('tab', { name: 'Chiffrage', exact: true }).last().click();
+    assert.equal(await count(memberPage, 'region', 'Marge prévisionnelle'), allowed ? 1 : 0, `${width}px member, allowed=${allowed}: margin panel`);
+    assert.equal(await count(memberPage, 'button', /^(Modifier|Devis figé)/), 0, `${width}px: a member never edits`);
+    await memberPage.goto(`${appOrigin}/dashboard/jobs?entreprise=${BUSINESS}`, { waitUntil: 'domcontentloaded' });
+    await memberPage.locator(`a[href="/dashboard/jobs/${job}"]`).waitFor({ timeout: 120_000 });
+    const card = plain(await memberPage.locator(`a[href="/dashboard/jobs/${job}"]`).textContent());
+    assert(card.includes('Vendu initial HT') && card.includes('Marge initiale') === allowed, `${width}px member card, allowed=${allowed}: ${card}`);
+    await shoot(memberPage, allowed ? '3-liste-autorise' : '1-liste-reserve');
+    await memberPage.goto(`${appOrigin}/dashboard/jobs/${job}`, { waitUntil: 'domcontentloaded' });
+    await memberPage.getByText(allowed ? /^Consultation seule/ : /données de rentabilité réservées/).waitFor({ timeout: 120_000 });
+    assert.equal(await count(memberPage, 'button', /Enregistrer/), 0, `${width}px: a member records nothing`);
+    await shoot(memberPage, allowed ? '4-chantier-autorise' : '2-chantier-reserve');
+    bridge.control.recordResponses = false;
+    const leaks = bridge.control.responses.filter(({ text }) => /materials_cost|labor_cost|cost_price|budget_cents|planned_margin|246273|2462\.73/.test(text));
+    assert.equal(leaks.length > 0, allowed, `${width}px member, allowed=${allowed}: internal data in ${leaks.map((leak) => leak.path)}`);
+  };
+  const setAccess = async (allowed) => {
+    await ownerPage.goto(`${appOrigin}/settings/parametres`, { waitUntil: 'domcontentloaded' });
+    await ownerPage.getByRole('button', { name: /^Sécurité/ }).click({ timeout: 120_000 });
+    const toggle = ownerPage.getByRole('switch', { name: /commercial-member@example\.test/ });
+    await toggle.click();
+    await ownerPage.getByText(allowed ? /^Accès accordé/ : /^Accès retiré/).waitFor();
+    assert.equal(await toggle.getAttribute('aria-checked'), String(allowed));
+    await shoot(ownerPage, allowed ? '5-droit-accorde' : '6-droit-retire');
+  };
+  await memberSees(false);
+  await setAccess(true);
+  await memberSees(true);
+  await setAccess(false);
+  await memberSees(false);
+
+  await ownerPage.goto(`${appOrigin}/dashboard/jobs/${job}`, { waitUntil: 'domcontentloaded' });
+  await ownerPage.getByText('Marge initiale').waitFor({ timeout: 120_000 });
+  assert(plain(await ownerPage.locator('main, body').first().textContent()).includes('1 175,79 €'), `${width}px: planned margin of the job`);
+  await ownerPage.getByRole('button', { name: 'Enregistrer le coût' }).waitFor();
+
+  // The AI command appears only when the published function has answered.
+  const aiCommand = ownerPage.getByRole('button', { name: 'Modifier avec l’IA' });
+  await openQuote(ownerPage, target, copyId);
+  await aiCommand.waitFor();
+  control.commandAvailable = false;
+  const probed = ownerPage.waitForResponse((response) => response.url().endsWith('/functions/v1/edit-estimate-command') && response.request().method() === 'GET');
+  await openQuote(ownerPage, target, copyId);
+  assert.equal((await probed).status(), 404);
+  await ownerPage.getByRole('button', { name: 'Modifier', exact: true }).waitFor();
+  assert.equal(await aiCommand.count(), 0, `${width}px: no AI command without its server function`);
+  control.commandAvailable = true;
+  await Promise.all([ownerPage.context().close(), memberPage.context().close()]);
+  console.log(`OK ${width}px confidentialité et disponibilité de la commande IA`);
 }
 
 const { getDocument } = await import(pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
@@ -425,7 +405,7 @@ async function readPdf(buffer) {
   return { pages: document.numPages, text: plain(text).replace(/ +/g, ' ') };
 }
 
-await new Promise((resolve, reject) => { bridge.once('error', reject); bridge.listen(apiPort, '127.0.0.1', resolve); });
+await bridge.listen();
 const next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--webpack', '-H', '127.0.0.1', '-p', String(appPort)], {
   cwd: root, env: { ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_SUPABASE_URL: apiOrigin, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey }, stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -434,17 +414,8 @@ for (const stream of [next.stdout, next.stderr]) stream.on('data', (chunk) => { 
 
 try {
   // The three features are opened for one organization with the audited commercial RPC.
-  const features = ['library_assemblies', 'quote_gap_review', 'quote_pdf_import'];
-  for (const change of [...features.map((feature) => ({ type: 'mode', feature_key: feature, mode: 'beta' })),
-    { type: 'override', organization_id: BUSINESS, feature_keys: features, effect: 'allow' }]) {
-    const { token: confirmation } = await callRpc('preview_commercial_change_admin', { p_change: change }, ADMIN);
-    await callRpc('apply_commercial_change_admin', { p_change: change, p_token: confirmation, p_reason: 'Parcours de consolidation V2.6' }, ADMIN);
-  }
-  const library = await callRpc('list_quote_assemblies', { p_organization_id: BUSINESS });
-  if (!library.some((item) => item.name === 'Peinture murs')) {
-    await callRpc('save_quote_assembly', { p_organization_id: BUSINESS, p_assembly_id: null, p_expected_version: null, p_name: 'Peinture murs', p_description: '', p_unit: 'm²',
-      p_unit_price_ht: 32, p_tva_percent: 10, p_material_cost: 8, p_labor_minutes: 20, p_hourly_cost: 36, p_price_source: null, p_price_observed_on: null });
-  }
+  await psql(`insert into public.organization_members(organization_id,user_id,role) values ('${BUSINESS}','${MEMBER}','member') on conflict do nothing;`);
+  await openPilotFeatures(bridge, 'Parcours de consolidation V2.6');
   const deadline = Date.now() + 240_000;
   for (;;) {
     if (next.exitCode !== null) throw new Error(`Next exited early (${next.exitCode})`);
@@ -454,9 +425,9 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined, headless: true });
-  for (const width of widths) await journey(width);
+  for (const width of widths) await confidentialityJourney(width, await journey(width));
   const counts = new Map();
-  for (const entry of control.requests) counts.set(entry, (counts.get(entry) ?? 0) + 1);
+  for (const entry of bridge.control.requests) counts.set(entry, (counts.get(entry) ?? 0) + 1);
   console.log(`Requêtes : ${[...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, count]) => `${name} ×${count}`).join(' | ')}`);
   assert.equal(control.ai.length, widths.length, 'One AI request per command');
   console.log('OK consolidation V2.6 e2e');
@@ -471,5 +442,4 @@ try {
   await browser?.close();
   next.kill();
   bridge.close();
-  bridge.closeAllConnections();
 }
