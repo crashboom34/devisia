@@ -104,6 +104,8 @@ jobs:
             sleep 1
           done
           python3 supabase/tests/commercial-rehearse.py --port 55457 --user postgres --with-browser --workspace
+          # Parcours V2.1 à V2.6 : démarre et arrête son propre serveur Next.
+          CONSOLIDATION_DB=devisia137_ci_consolidation PGPORT=55457 node tests/consolidation-v26.e2e.mjs
           next_log="$RUNNER_TEMP/beta-next.log"
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!
