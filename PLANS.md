@@ -2,11 +2,11 @@
 
 ## 22 décembre 2026 · Consolidation V2.1 à V2.6 · suite
 
-1. Sur accord, pousser la branche et ouvrir une PR vers `codex/v139-local-securise`. Attendre une CI verte.
-2. Relire le registre de l'isolat, établir son profil et le répéter en local.
-3. Sur accord, sauvegarder l'isolat, appliquer les migrations, publier `edit-estimate-command`, puis le Worker de qualification.
-4. Ouvrir à une seule entreprise de test, jouer le parcours métier, mesurer dix commandes IA réelles et vérifier sur un téléphone physique.
-5. Ensuite seulement, démarrer la vague 1B du cahier maître par les tâches issues d'un devis accepté, après arbitrage avec l'étude #44.
+1. Fait : branche publiée, PR #55 en brouillon, CI complète.
+2. Sur accord, suivre la [procédure de qualification privée](docs/operations/QUALIFICATION_PRIVEE_V26.md), étape par étape, en commençant par la lecture seule de l'isolat.
+3. En parallèle, faire valider la présentation de la TVA après remise par un expert-comptable.
+4. Après accord, développer les quotas dédiés de la commande IA, puis mesurer un échantillon payant borné.
+5. Ensuite seulement, démarrer les lots suivants dans l'[ordre proposé](docs/product/DEPENDANCES-PROCHAINS-LOTS.md), par les tâches issues d'un devis accepté.
 
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 

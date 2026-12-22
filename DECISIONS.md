@@ -9,6 +9,22 @@
 - **Fenêtres de saisie.** Un appui à côté ne ferme pas une fenêtre qui contient une saisie.
 - **Profil combiné.** `candidate_consolidation_v2_6` remplace les profils séparés V2.2 à V2.6 si les lots partent ensemble.
 
+Décisions du propriétaire, le même jour :
+
+- **Bibliothèque.** La PR #51 est retenue. La PR #43 reste une étude, sans reprise mécanique.
+- **Coûts variables.** Leur proportionnalité à la quantité est validée. Un coût fixe ne doit pas la suivre : le modèle ne sait pas encore le dire, l'évolution est proposée.
+- **Import PDF.** Il est déterministe et ne consomme aucun quota IA.
+- **Commandes IA.** Quotas configurables par abonnement et par fonctionnalité. Aucune valeur n'est fixée.
+- **Rentabilité.** Coûts, déboursés et marges sont réservés aux dirigeants et administrateurs, avec accord nominatif possible.
+
+Choix techniques qui en découlent :
+
+- **Confidentialité dans la base.** Une seule fonction décide, l'écran suit. Les colonnes qui contiennent des coûts ne sont plus lisibles directement. Un champ ajouté plus tard est masqué par défaut.
+- **Accord nominatif, en lecture.** Voir les coûts ne donne pas le droit de modifier.
+- **Budget d'un chantier.** Le budget enregistré n'est pas réécrit. Sa couverture est ajoutée, et une marge incomplète est « non calculable ».
+- **Disponibilité de la commande IA.** L'interface interroge la fonction publiée et reste fermée au moindre doute.
+- **Repli.** La base n'est jamais défaite. La CI rejoue l'interface servie en production, à actualiser à chaque publication.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 Le pincement s’applique uniquement à Déplacer et respecte les limites de zoom. Aucun assouplissement de l’antivirus. Une session de scanner terminée ne peut pas être réutilisée. Aucun changement de production.

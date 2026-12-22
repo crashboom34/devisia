@@ -1,6 +1,6 @@
-# Consolidation V2.1 à V2.6 — rapport de qualification locale
+# Consolidation V2.1 à V2.6 — rapport de qualification
 
-Daté du 22 décembre 2026. Branche locale `integration/v26-consolidation-qualification`, issue de `80a2740`, dans le worktree `D:\Devisia-integration-v26`. Rien n'est poussé, fusionné, déployé ni appliqué sur une base distante. Aucun appel IA payant. Données uniquement synthétiques.
+Daté du 22 décembre 2026. Branche `integration/v26-consolidation-qualification`, issue de `80a2740`, dans le worktree `D:\Devisia-integration-v26`. [PR #55](https://github.com/crashboom34/devisia/pull/55), en brouillon vers `codex/v139-local-securise`. Rien n'est fusionné, déployé ni appliqué sur une base distante. Aucun appel IA payant. Données uniquement synthétiques.
 
 ## 1. État initial vérifié
 
@@ -33,10 +33,11 @@ Ordre d'intégration, dans l'historique de la branche :
 | `52add57` | V2.6 |
 | `1002bf7` | V2.1 |
 | `265d94a` à `abde28e` | Corrections et tests de la consolidation |
+| après `f69c00a` | Préqualification : confidentialité, couverture des coûts, disponibilité de la commande IA, repli étendu |
 
 ## 3. Fonctions intégrées
 
-Un devis PDF importé peut être corrigé, complété depuis la bibliothèque, modifié par la commande IA, contrôlé (marge et radar), dupliqué vers un autre projet, puis exporté en PDF client. Ce parcours complet a été joué dans un vrai navigateur, relié à un vrai PostgreSQL 17 qui porte les 71 migrations de production et les quatre nouvelles. Seule la réponse du modèle d'IA est simulée.
+Un devis PDF importé peut être corrigé, complété depuis la bibliothèque, modifié par la commande IA, contrôlé (marge et radar), dupliqué vers un autre projet, puis exporté en PDF client. Ce parcours complet a été joué dans un vrai navigateur, relié à un vrai PostgreSQL 17 qui porte les 71 migrations de production et les six nouvelles. Seule la réponse du modèle d'IA est simulée.
 
 ## 4. Anomalies trouvées et corrigées
 
@@ -52,102 +53,101 @@ Un devis PDF importé peut être corrigé, complété depuis la bibliothèque, m
 
 Les contrôles des deux dernières corrections ont été vus en échec sur l'import avant d'être corrigés. L'appui extérieur est testé sur l'import et la commande IA, pas sur la fiche d'ouvrage.
 
+Ajoutées pendant la préqualification du 22 décembre :
+
+| Anomalie | Conséquence | Correction |
+| --- | --- | --- |
+| Coûts, budgets et marges accessibles à tout membre de l'entreprise | Données confidentielles exposées | Règle portée par la base, accord nominatif : [confidentialité](../architecture/CONFIDENTIALITE_RENTABILITE.md) |
+| À l'acceptation, un coût manquant comptait pour zéro dans le budget | Marge de chantier flatteuse | Couverture enregistrée avec le budget, marge « Non calculable » |
+| La génération IA écrivait 0 pour un coût inconnu | Coût faux pris pour une valeur | Le coût reste absent : [coûts et quantités](../metier/COUTS-ET-QUANTITES-V26.md) |
+| Bouton IA affiché même sans fonction serveur | Commande vouée à l'échec | Le bouton attend la réponse de la fonction publiée |
+| La CI répétait le repli vers `1c6dabe`, un frontend qui n'est plus servi | Preuve de repli sans valeur | Référence `80a2740`, avec parcours connectés |
+
 ## 5. Migrations nécessaires
 
 Profil de garde `candidate_consolidation_v2_6` : les 71 versions de production, puis dans cet ordre :
 
 | Version | SHA-256 | Effet |
 | --- | --- | --- |
-| `20261221120000` | `b3e475e9a22b…` | `duplicate_quote` accepte un projet cible. L'ancienne signature à trois arguments est conservée. |
-| `20261221130000` | `6ed95fdc63fd…` | Table et RPC de la bibliothèque |
-| `20261221140000` | `987b343e9f02…` | Entrée du radar attribuable, fermée |
-| `20261221150000` | `c1076b96fc9d…` | RPC d'import PDF, entrée attribuable et fermée |
+| `20261221120000` | `6411aa2ecc7b…` | `duplicate_quote` accepte un projet cible. L'ancienne signature à trois arguments est conservée. |
+| `20261221130000` | `95459d40fda4…` | Table et RPC de la bibliothèque |
+| `20261221140000` | `2e41c7695d20…` | Entrée du radar attribuable, fermée |
+| `20261221150000` | `681f0db3affe…` | RPC d'import PDF, entrée attribuable et fermée |
+| `20261222100000` | `67ce071b5fb4…` | Coûts internes réservés aux personnes autorisées |
+| `20261222110000` | `00c3ba11371a…` | Couverture des coûts des budgets de chantier |
 
-- **`20261221150000` diffère de celle de la PR #54** (`5e15b848ac62…`), à cause de la dernière correction du § 4. Il faut livrer celle-ci.
-- Les quatre migrations sont additives. Les empreintes des devis, abonnements, offres et plafonds existants sont inchangées après application.
+Empreintes du contenu Git, en LF. Les valeurs publiées auparavant dans ce tableau venaient d'une copie Windows en CRLF : elles ne doivent plus servir de référence.
+
+- **`20261221150000` diffère de celle de la PR #54** (`f0752156ea1e…`), à cause de la dernière correction du § 4. Il faut livrer celle-ci.
+- Les six migrations sont additives pour les données. `20261222100000` **retire** en revanche des droits de lecture aux simples membres, selon la décision du propriétaire. Les empreintes des devis, abonnements, offres et plafonds existants sont inchangées après application.
 - **Aucun droit n'est ouvert** par ces migrations.
-- **L'isolat n'est pas à 71** : le handoff y relève 72 versions, dont une migration du scanner et une migration enregistrée sous un autre horodatage. Il faut relire son registre avant toute application. Ce profil ne lui convient pas tel quel.
+- **L'isolat n'est pas à 71** : le handoff y relève 72 versions, dont une migration du scanner et une migration enregistrée sous un autre horodatage. Il faut relire son registre avant toute application. Ce profil ne lui convient pas tel quel. Voir la [procédure privée](QUALIFICATION_PRIVEE_V26.md).
 
 ## 6. Résultats des tests
 
+Résultats locaux du 22 décembre, après la préqualification. Ceux de la CI sont dans la [PR #55](https://github.com/crashboom34/devisia/pull/55).
+
 | Contrôle | Résultat |
 | --- | --- |
-| Tests unitaires et PGlite | 807 réussis sur 807, 99 fichiers |
-| Répétition SQL complète, PostgreSQL 17.12 | Réussie, 169 contrôles, dont 34 propres à la consolidation : isolation, rôles, anonyme, falsification de totaux, révision périmée, devis accepté, double envoi simultané, repli |
-| Arrondis navigateur et PostgreSQL | 288 680 lignes comparées, aucun écart |
-| Parcours complet | Réussi à 360, 390, 768 et 1 440 px, sans débordement horizontal de la page |
-| Parcours par fonction | Commande IA, duplication, bibliothèque et import PDF réussis |
+| Tests unitaires et PGlite | 834 réussis sur 834, 102 fichiers, avec les délais de la CI |
+| Répétition SQL complète, PostgreSQL 17 | 207 contrôles réussis : isolation, rôles, anonyme, confidentialité, couverture des coûts, falsification de totaux, révision périmée, devis accepté, envois simultanés |
+| Registre de l'isolat simulé en local | Les six migrations passent après la migration du scanner |
+| Arrondis navigateur et PostgreSQL | 288 680 lignes comparées avant la préqualification, aucun écart |
+| Parcours complet et confidentialité | Réussis à 360, 390, 768 et 1 440 px |
+| Repli étendu de l'interface | Candidat, `80a2740`, candidat : devis, projets, bibliothèque, import, document accepté, chantiers, membre |
+| Parcours par fonction | Commande IA (dont fonction indisponible), duplication, bibliothèque et import PDF réussis |
+| Diagnostic des anciens devis | 8 cas synthétiques classés comme prévu |
 | Typecheck et lint | Aucune erreur ; 4 anciens avertissements |
 | Fonctions Edge (Deno) | 97 tests réussis |
 | Garde des migrations | 33 tests réussis |
-| Dépendances | Aucune vulnérabilité signalée par npm ni Deno |
-| Build Next.js et Worker | Réussis. Worker de 10,18 Mio pour 64 autorisés, 175 fichiers statiques. Aucun secret trouvé dans le bundle. |
-| Repli du front | Candidat, retour à `80a2740`, puis retour au candidat : pages de connexion et d'administration servies à chaque étape. Ce contrôle ne joue pas de parcours connecté. |
 
 Contrôles non exécutés :
-- CI GitHub, faute de push. L'étape ajoutée au workflow n'a donc jamais tourné en CI.
-- Tests du scanner réservés à Linux : neuf du client ClamAV et un de la file.
-- Réponse d'un vrai modèle d'IA, dictée et téléphone physique.
+- Isolat distant, vrai modèle d'IA, dictée et téléphone physique.
+- Diagnostic sur les devis réels.
 
-Une exécution des tests en trois lots parallèles a échoué par manque de mémoire sur le poste : délais dépassés et processus interrompus, sans assertion fausse. Le passage unique à quatre processus (`npx vitest run --maxWorkers=4`) est la référence.
+Les navigateurs parlent à un vrai PostgreSQL par un pont de test, qui remplace l'authentification et l'API de Supabase. Seul l'isolat prouvera le comportement avec les vrais services.
 
 ## 7. Limites
 
 Comportements déjà présents avant la consolidation, non modifiés :
-- **PDF client** : la TVA et son détail sont affichés avant la remise, qui s'applique sur le TTC. La présentation est à valider avec un comptable.
+- **PDF client** : la TVA et son détail sont affichés avant la remise, qui s'applique sur le TTC. Voir le [diagnostic](../metier/TVA-REMISES-DIAGNOSTIC-V26.md).
 - **PDF client** : quantité affichée « 27.5 », et numéro de devis très long.
-- **Droits** : la vue « Rentabilité » et les coûts contenus dans les lignes sont lisibles par tout membre, même sans le droit `cost_engine_basic`. Seul le nouveau panneau de marge respecte ce droit.
-- **Base** : `sync_quote_cost_items_from_estimate` enregistre 0 pour un composant de coût absent.
-- **Anciens devis** : un devis enregistré avec un seul composant de coût peut porter un `cost_price` partiel, compté comme complet.
+- **Base** : `sync_quote_cost_items_from_estimate` enregistre 0 pour un composant de coût absent. La couverture enregistrée avec le budget empêche désormais de lire ce zéro comme un coût connu.
+- **Anciens devis** : certains ont des coûts partiels comptés comme complets. Un [diagnostic en lecture seule](../metier/COUTS-ET-QUANTITES-V26.md) les repère, il n'a pas été lancé sur les données réelles.
 
 Limites des nouvelles fonctions :
 - Les PDF scannés ne sont pas lus. Une remise lue sur le PDF est signalée, pas reprise.
 - Les décisions du radar restent sur l'appareil.
-- La commande IA n'a pas de quota mensuel dédié.
+- La commande IA n'a pas de quota mensuel dédié. Voir la [proposition](../ai/QUOTAS-COMMANDES-IA.md).
+- Un coût fixe augmente avec la quantité de sa ligne. L'isoler sur une ligne au forfait.
 - À 768 px, « Enregistrer », « Annuler » et « Accepter et créer le chantier » font 36 px de haut. Sur téléphone, seules la croix de fermeture et les cases à cocher restent sous 44 px.
 
 ## 8. Risques résiduels
 
-1. **Bouton IA visible dès la livraison du front.** Le droit `quote_review` est déjà ouvert dans les offres Starter, Business et Pro. Sans la fonction `edit-estimate-command`, chaque administrateur verrait un bouton en échec. Il faut publier la fonction avant le front, ou décider de fermer l'accès.
-2. **Coût IA réel inconnu.** Aucune mesure n'a été faite avec un vrai modèle.
-3. **Deux bibliothèques concurrentes.** Les PR #43 et #51 couvrent le même besoin.
-4. **Boutons agrandis.** La correction des 44 px touche aussi des écrans existants, comme prévu par leur code.
+1. **TVA affichée avant remise** sur le PDF client. Le total à payer est juste, la TVA imprimée ne l'est pas.
+2. **Coût IA réel inconnu.** Aucune mesure avec un vrai modèle, et aucun quota dédié.
+3. **Confidentialité non appliquée à distance.** Elle ne protège l'isolat et la production qu'après la migration `20261222100000`.
+4. **Simples membres.** Ils perdent la vue des coûts à la migration. À annoncer aux entreprises avant toute mise en production.
+5. **Anciens budgets.** Leur marge s'affichera « Non calculable » faute de couverture connue.
+6. **`main` en retard** sur la production. La base de travail reste `80a2740`.
 
-## 9. Procédure de qualification privée
+## 9. Qualification privée et repli
 
-Chaque étape demande l'accord du propriétaire.
+Voir la [procédure](QUALIFICATION_PRIVEE_V26.md) : empreintes, registre attendu, ordre, droits de l'entreprise pilote et retours arrière.
 
-1. Pousser la branche, ouvrir une PR vers `codex/v139-local-securise` et attendre une CI verte sur ce SHA.
-2. Relire le registre de l'isolat `vibvekzkhadsiabfvhkp`, puis établir et répéter en local le profil qui lui correspond.
-3. Sauvegarder l'isolat, appliquer les migrations manquantes dans l'ordre du § 5, puis vérifier que les trois droits sont fermés.
-4. Publier `edit-estimate-command`, puis le Worker de qualification.
-5. Ouvrir les fonctions à une seule entreprise de test, en **deux actions auditées** : passer chaque fonction en mode `beta`, puis accorder l'exception à l'entreprise. Une exception seule n'ouvre rien tant que le mode est `closed`.
-6. Jouer les dix étapes du parcours métier, puis dix commandes IA réelles avec mesure du coût.
-7. Vérifier sur un téléphone physique, dictée comprise.
+En production, l'interface de repli est le Worker `ebe5f5bf-8b48-4f68-8455-38e4217f95ad`, selon le handoff.
 
-**Critères de réussite :** aucun enregistrement sans confirmation, totaux identiques entre écran, base et PDF, aucun coût interne dans le PDF client, aucun accès depuis une autre entreprise.
+## 10. Prochains lots
 
-## 10. Procédure de repli
+Voir les [dépendances et l'ordre proposé](../product/DEPENDANCES-PROCHAINS-LOTS.md).
 
-Du plus léger au plus lourd :
-1. **Une entreprise** : exception `deny`, ou retrait de l'exception.
-2. **Une fonction, partout** : mode `closed`. L'arrêt est global et l'emporte sur toute exception. Il est testé pour la bibliothèque, le radar et l'import ; les devis et la bibliothèque sont conservés.
-3. **Le front** : rétablir le Worker précédent. En production, il s'agit de la version `ebe5f5bf-8b48-4f68-8455-38e4217f95ad`, selon le handoff. L'ancienne interface garde son appel de copie à trois arguments, testé sur la nouvelle base.
-4. **La base** : ne rien supprimer. Les migrations sont additives et les devis créés restent des devis normaux. Aucune restauration automatique de données.
-
-## 11. Prochaine priorité de la feuille de route
-
-- **Cahier maître, partie I § 8** : après la vague 1A (devis), la vague 1B, soit les tâches issues du devis accepté, les affectations, le pointage et la rentabilité par tâche.
-- **`AGENTS.md`** place avant elle l'analyse des factures fournisseurs (7) et l'historique des prix d'achat (8). Le cahier les met en vague 3.
-- **Recommandation** : commencer par la génération des tâches depuis un devis accepté (priorité 11). Elle réutilise les devis consolidés ici, et le pointage et la rentabilité en dépendent. Il faut d'abord choisir entre l'étude #44 et une reprise sur cette base.
-
-## 12. Avis
+## 11. Avis
 
 | Périmètre | Avis | Motif |
 | --- | --- | --- |
-| Consolidation locale | GO | Les contrôles du § 6 sont réussis |
-| Qualification privée | GO technique, accord requis | Commencer par la CI et le registre de l'isolat |
-| Production | NO GO | Ni CI, ni isolat, ni IA réelle, ni téléphone physique |
-| Ouverture commerciale | NO GO | Coût IA, quotas et présentation de la TVA après remise à trancher |
+| GitHub, PR en brouillon | GO | Branche publiée sans donnée sensible ni déploiement. La fusion reste interdite sans accord. |
+| Qualification privée | GO technique, accord requis | Commencer par la lecture seule de l'isolat |
+| Production | NO GO | Ni isolat, ni IA réelle, ni téléphone physique |
+| Ouverture commerciale | NO GO | TVA après remise, coût et quotas IA à trancher |
 
 Un avis technique favorable n'autorise aucun déploiement.

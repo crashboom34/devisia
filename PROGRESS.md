@@ -6,7 +6,9 @@
 - 807 tests sur 807, 97 tests Deno, 33 tests de garde, 169 contrôles SQL sur PostgreSQL 17.12. Typecheck, lint et builds réussis.
 - Parcours complet réussi à quatre largeurs avec une base réelle et une réponse IA simulée.
 - Repli du front vers `80a2740` et retour réussis en local, sur les pages de connexion et d'administration.
-- Non exécutés : CI, isolat, vrai modèle d'IA, téléphone physique.
+- Préqualification du même jour : branche publiée, PR #55 en brouillon, six migrations, confidentialité des coûts, couverture des budgets, disponibilité de la commande IA, repli étendu.
+- Preuves de la préqualification : 834 tests unitaires, 97 tests Deno, 33 tests de garde, 207 contrôles SQL sur PostgreSQL 17, parcours à quatre largeurs, repli en trois phases.
+- Non exécutés : isolat, vrai modèle d'IA, téléphone physique, diagnostic des devis réels.
 
 Détail et limites : [rapport de consolidation](docs/operations/CONSOLIDATION_V21_V26.md).
 

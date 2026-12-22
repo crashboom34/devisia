@@ -4,7 +4,7 @@ Priorité 1 de la feuille de route (AGENTS.md) et cahier maître, partie I § 3.
 
 ## Parcours
 
-1. Sur un devis **brouillon**, un administrateur de l'entreprise ouvre « Modifier avec l'IA ». L'entrée n'apparaît qu'avec ce rôle et le droit commercial `quote_review`, les deux conditions que le serveur vérifie.
+1. Sur un devis **brouillon**, un administrateur de l'entreprise ouvre « Modifier avec l'IA ». L'entrée n'apparaît qu'avec ce rôle, le droit commercial `quote_review`, et une réponse favorable de la fonction publiée (`GET`, sans appel au modèle). Fonction absente, ancienne ou fermée : l'entrée reste masquée.
 2. Il écrit ou dicte une instruction, éventuellement multi-opérations. Exemple : « Ajoute 25 m² de peinture à 32 € HT, retire la fourniture du carrelage, augmente la pose de 8 % et applique 5 % de remise ».
 3. Un seul appel IA est fait par validation de la commande, jamais à la frappe.
 4. L'écran affiche les opérations proposées, une par une, chacune décochable. Il montre l'avant/après de chaque ligne, les totaux HT, TVA et TTC avant/après et la remise. Il affiche aussi les questions de l'IA et les opérations refusées par la validation, avec leur motif.
@@ -28,7 +28,7 @@ Priorité 1 de la feuille de route (AGENTS.md) et cahier maître, partie I § 3.
 
 - **Route.** Tâche `quote_review` et `featureKey` `quote_review`, comme l'affinage : droit commercial, plafond par requête et réservation budgétaire du Centre IA, sans nouvelle règle en base. Complexité 1, donc modèle économique selon les politiques actuelles. Plafond de sortie : 1 500 jetons. Une seule tentative applicative ; le repli entre modèles reste celui de la passerelle. Consignes propres versionnées dans le code (`QUOTE_COMMAND_PROMPT_VERSION`, `quote-command-v1`) : le modèle `quote-review` en base interdit de proposer un prix ou de modifier un montant, il n'est donc pas réutilisé. Rendre ces consignes administrables demandera une ligne `prompt_templates` dédiée, donc une migration.
 - **Journal.** Jetons, modèle et coût sont journalisés par la passerelle existante.
-- **Quotas.** Hypothèses du cahier : Starter 20, Business 100, Pro 300 modifications par mois. Ils demandent une clé de fonctionnalité dédiée, avec ses droits et un compteur, donc une migration. Ce point est reporté à un lot distinct soumis à accord. En attendant, les plafonds budgétaires existants s'appliquent.
+- **Quotas.** Voir la [proposition](QUOTAS-COMMANDES-IA.md). Hypothèses du cahier : Starter 20, Business 100, Pro 300 modifications par mois. Ils demandent une clé de fonctionnalité dédiée, avec ses droits et un compteur, donc une migration. Ce point est reporté à un lot distinct soumis à accord. En attendant, les plafonds budgétaires existants s'appliquent.
 
 ## Hors périmètre
 

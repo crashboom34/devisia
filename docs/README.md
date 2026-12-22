@@ -5,6 +5,9 @@ Réorganisation effectuée en Wave 1 (Phase 0 de l'audit) : aucun contenu n'a é
 ## `architecture/`
 Documents décrivant la conception du backend, de l'IA et des abonnements. **À lire avec prudence** : l'audit Phase 0 a mis en évidence des écarts entre plusieurs de ces documents et le code réellement déployé (routage de modèle IA, coefficients de scénario, régénération de devis). Se référer en priorité au rapport d'audit avant de s'appuyer sur ces fichiers pour une décision technique.
 
+## `metier/`
+Diagnostics métier datés : TVA et remises, coûts et quantités, bibliothèque, estimation tous corps d'état.
+
 ## `product/`
 Guides utilisateurs et notes d'évolution produit.
 

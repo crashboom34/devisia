@@ -1,28 +1,49 @@
 # Devisia — handoff opérationnel
 
-## 22 décembre 2026 · Consolidation V2.1 à V2.6 · qualifiée en local
+## 22 décembre 2026 · V2.6 consolidée · publiée sur GitHub, préqualifiée
 
-**Commencer ici.** Le [rapport de consolidation](docs/operations/CONSOLIDATION_V21_V26.md) contient les références Git, les migrations, les preuves, les limites et les procédures.
+**Commencer ici.** [PR #55](https://github.com/crashboom34/devisia/pull/55), en brouillon vers `codex/v139-local-securise`. Le SHA final et les résultats de CI font foi dans la PR.
 
-- **Où** : branche locale `integration/v26-consolidation-qualification`, worktree `D:\Devisia-integration-v26`, issue de `80a2740`. **Non poussée.** Aucune action distante.
-- **Contenu** : les PR #49 à #54 réunies, sept anomalies corrigées, un profil combiné `candidate_consolidation_v2_6` à 75 versions.
-- **Preuves** : 807 tests sur 807, 169 contrôles SQL sur PostgreSQL 17, parcours complet du PDF importé au PDF client à 360, 390, 768 et 1 440 px, builds Next.js et Worker, repli du front.
+- **Où** : branche `integration/v26-consolidation-qualification`, worktree `D:\Devisia-integration-v26`, issue de `80a2740`. Rien n'est fusionné, déployé ni appliqué à distance.
+- **Contenu** : les PR #49 à #54 réunies, les anomalies corrigées, **six migrations**, profil `candidate_consolidation_v2_6` à **77 versions**.
+- **Ajouts du jour** :
+  - coûts et marges réservés aux dirigeants, administrateurs et personnes nommément autorisées, par une règle en base ;
+  - budget de chantier avec couverture des coûts, un coût inconnu n'est plus compté comme zéro ;
+  - bouton IA masqué tant que la fonction serveur publiée n'a pas répondu ;
+  - repli rejoué sur devis, projets, bibliothèque, import, documents acceptés et chantiers, vers l'interface réellement servie.
 - **Attention** :
   - La migration `20261221150000` de cette branche remplace celle de la PR #54.
-  - Une fonction en mode `closed` reste fermée même avec une exception d'entreprise. L'ouverture demande deux actions : mode `beta`, puis exception.
-  - `quote_review` est déjà ouvert dans les trois offres : publier `edit-estimate-command` avant le front.
-  - L'isolat compte 72 versions, dont deux propres à lui. Relire son registre avant d'y appliquer ce profil.
+  - Les empreintes de migrations se calculent sur le contenu Git en LF, jamais sur la copie Windows.
+  - Ordre impératif : migrations, puis `edit-estimate-command` et `generate-estimate`, puis interface.
+  - L'isolat compte 72 versions, dont deux propres à lui. Pas de `supabase db push`.
+  - Après repli de l'interface, la liste des chantiers est vide pour les simples membres.
 
-**Avis** : consolidation locale GO ; qualification privée GO technique, accord requis ; production et ouverture commerciale NO GO.
+| Sujet | Document |
+| --- | --- |
+| Rapport et preuves | [Consolidation](docs/operations/CONSOLIDATION_V21_V26.md) |
+| Qualification privée | [Procédure](docs/operations/QUALIFICATION_PRIVEE_V26.md) |
+| Données de rentabilité | [Confidentialité](docs/architecture/CONFIDENTIALITE_RENTABILITE.md) |
+| TVA et remises | [Diagnostic](docs/metier/TVA-REMISES-DIAGNOSTIC-V26.md) |
+| Coûts fixes, variables, inconnus | [Coûts et quantités](docs/metier/COUTS-ET-QUANTITES-V26.md) |
+| Bibliothèque #43 et #51 | [Comparaison](docs/metier/BIBLIOTHEQUE-PR43-PR51.md) |
+| Quotas de la commande IA | [Proposition](docs/ai/QUOTAS-COMMANDES-IA.md) |
+| BTP Estimator FR | [Diagnostic](docs/metier/BTP-ESTIMATOR-TCE.md) |
+| Prochains lots | [Dépendances](docs/product/DEPENDANCES-PROCHAINS-LOTS.md) |
 
-**Prochaine action** : le propriétaire autorise le push de la branche et l'ouverture d'une PR vers `codex/v139-local-securise`. Critère de réussite : CI verte sur le SHA poussé. La qualification privée vient ensuite, étape par étape, selon le § 9 du rapport.
+**Avis** : GitHub GO en brouillon ; qualification privée GO technique, accord requis ; production NO GO ; ouverture commerciale NO GO.
 
-**Décisions attendues du propriétaire** :
-1. Choisir entre #43 et #51 pour la bibliothèque.
-2. Choisir entre #41, #44 et une reprise sur cette base pour les priorités 7 à 14.
-3. Valider la présentation de la TVA après remise dans le PDF client, avec un comptable.
-4. Dire si l'import PDF compte dans le quota mensuel, et fixer les quotas de la commande IA.
-5. Dire si la vue « Rentabilité » doit être réservée aux entreprises qui ont le droit `cost_engine_basic`.
+**Décidé par le propriétaire le 22 décembre** : #51 retenue pour la bibliothèque ; coûts variables proportionnels à la quantité ; import PDF sans quota IA ; quotas IA configurables par offre et par fonctionnalité ; rentabilité confidentielle par défaut.
+
+**Prochaine action** : le propriétaire autorise la lecture seule de l'isolat (étape 1 de la procédure). Préalable : CI verte sur le SHA final. Critère de réussite : 72 versions lues, avec les deux seuls écarts connus.
+
+**Accords et réponses attendus** :
+1. Chaque étape de la qualification privée, séparément.
+2. Validation de la présentation de la TVA après remise par un expert-comptable, puis accord pour la corriger sur les nouveaux brouillons.
+3. Fichier `Devisia-BTP-TCE-1.3.0.patch`, introuvable sur le poste.
+4. Principe d'une part fixe de coût par ligne.
+5. Clé dédiée, budget de mesure et quotas de la commande IA.
+6. Lancement du diagnostic des anciens devis réels, en lecture seule.
+7. Ordre des lots suivants, et sort des études #41 et #44.
 
 ## 22 décembre 2026 (nuit) · priorité 6 en PR brouillon · recoupement avec d'anciennes études
 

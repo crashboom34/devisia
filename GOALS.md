@@ -2,7 +2,7 @@
 
 ## 22 décembre 2026 · Consolidation V2.1 à V2.6
 
-Obtenir une version unique des lots V2.1 à V2.6, cohérente du devis PDF importé au PDF client, sans coût inconnu présenté comme nul, sans coût interne visible du client et sans modification d'un devis accepté. Objectif atteint en local. La CI, l'isolat, un vrai modèle d'IA et un téléphone physique restent à qualifier. Aucune nouvelle fonctionnalité avant cette étape.
+Obtenir une version unique des lots V2.1 à V2.6, cohérente du devis PDF importé au PDF client, sans coût inconnu présenté comme nul, sans coût interne visible du client et sans modification d'un devis accepté. Objectif atteint en local. La branche est publiée en PR brouillon avec une CI complète. L'isolat, un vrai modèle d'IA et un téléphone physique restent à qualifier. Aucune nouvelle fonctionnalité avant cette étape.
 
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
