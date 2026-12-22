@@ -1,8 +1,10 @@
-// "Modifier avec l'IA" (V2.1): pure, dependency-free contract shared by the Edge
+// "Modifier avec l'IA" (V2.1): pure contract without external dependency, shared by the Edge
 // function and the browser. The model proposes typed operations; this module
 // validates them strictly and applies them deterministically. It never computes
 // quote totals: callers recalculate with lib/pricing/engine after applying.
 // Specification: docs/ai/COMMANDE-IA-DEVIS-V21.md
+
+import { costBasisOf, scaleLineCosts } from './quote-line-costs.ts';
 
 export const QUOTE_COMMAND_MAX_CHARS = 1_000;
 export const QUOTE_COMMAND_MAX_OPERATIONS = 25;
@@ -525,6 +527,7 @@ export function applyQuoteOperations(
       case 'update_line': {
         const entry = resolve(operation.line);
         const before = snapshot(entry.item, entry.category.name);
+        const costBasis = costBasisOf(entry.item);
         const { changes: fields } = operation;
         if (fields.poste !== undefined) entry.item.poste = fields.poste;
         if (fields.description !== undefined) entry.item.description = fields.description;
@@ -533,6 +536,8 @@ export function applyQuoteOperations(
         if (fields.unitPriceHt !== undefined) entry.item.unit_price_ht = fields.unitPriceHt;
         if (fields.tvaPercent !== undefined) entry.item.tva_percent = fields.tvaPercent;
         if (fields.quantity !== undefined || fields.unitPriceHt !== undefined) syncSellPrice(entry.item);
+        // A larger quantity at an unchanged cost would show a flattering margin.
+        if (costBasis && fields.quantity !== undefined) Object.assign(entry.item, scaleLineCosts(costBasis, fields.quantity));
         changes.push({
           type: 'update_line', ref: operation.line, category: entry.category.name, before,
           after: snapshot(entry.item, entry.category.name),

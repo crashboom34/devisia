@@ -157,10 +157,10 @@ describe('applyQuoteOperations', () => {
     expect(recalculateEstimateTotals(result.categories).total_ht).toBe(48.6 * 20 + 480 + 25 * 32);
   });
 
-  it('flags internal costs to review when a quantity changes', () => {
+  it('scales internal costs with the quantity and still flags them for review', () => {
     const result = apply([{ type: 'update_line', line: 'L1.2', changes: { quantity: 30 }, reason: '' }]);
     expect(result.changes[0]).toMatchObject({ type: 'update_line', ref: 'L1.2', internalCostsToReview: true });
-    expect(result.categories[0].items[1].labor_cost).toBe(600);
+    expect(result.categories[0].items[1].labor_cost).toBe(900);
   });
 
   it('keeps a stored sell price aligned with the new amount, like the manual editor', () => {

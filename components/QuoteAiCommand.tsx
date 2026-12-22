@@ -357,7 +357,7 @@ export default function QuoteAiCommand({ estimate, showMargin, onApply, classNam
                         <p className="font-medium text-white">{changeTitle(change)}</p>
                         {change.before && <p className="text-gray-500 line-through">{lineLabel(change.before)}</p>}
                         {change.after && <p>{lineLabel(change.after)}</p>}
-                        {change.internalCostsToReview && <p className="text-amber-300">Coûts internes de cette ligne à revoir.</p>}
+                        {change.internalCostsToReview && <p className="text-amber-300">Coûts internes de cette ligne recalculés selon la quantité, à revoir.</p>}
                       </li>
                     ))}
                   </ul>
