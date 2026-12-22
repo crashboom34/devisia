@@ -53,7 +53,7 @@ jobs:
       - run: python3 -m unittest discover -s tests/backup -p test_migration_guard.py
       - run: python3 -m unittest discover -s tests/plans -p test_scan_queue_worker.py
       - run: python3 -m unittest discover -s scripts/plans -p test_clamd_scanner.py
-      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,get-user-ai-model,analyze-plan-page,analyze-plan-visual,validate-plan-upload,process-plan-scan-job,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate,finalize-estimate}/index.ts
+      - run: deno check --no-config --node-modules-dir=none --frozen --lock=deno.lock supabase/functions/{admin-ai-control,get-user-ai-model,analyze-plan-page,analyze-plan-visual,validate-plan-upload,process-plan-scan-job,manage-plan-measurement,manage-plan-storage,reconcile-plan-storage,generate-estimate,refine-project,regenerate-estimate,finalize-estimate,edit-estimate-command}/index.ts
       - run: deno test --no-config --node-modules-dir=none --frozen --lock=deno.lock --allow-env --allow-read=public/plans-corpus supabase/functions/_tests/ supabase/functions/get-user-ai-model/handler.test.ts supabase/functions/admin-ai-control/inspect-catalog.test.ts
       - run: deno check --no-config scripts/release/edge-maintenance/index.ts
       - run: node scripts/ai-finops-commercial-v1-1.mjs > "$RUNNER_TEMP/finops.json"

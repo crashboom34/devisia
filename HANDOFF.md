@@ -1,5 +1,108 @@
 # Devisia — handoff opérationnel
 
+## 22 décembre 2026 (nuit) · priorité 6 en PR brouillon · recoupement avec d'anciennes études
+
+Aucune action de production, sur l'isolat ou sur les données réelles.
+
+**Priorité 6, import d'anciens devis PDF.** [PR #54](https://github.com/crashboom34/devisia/pull/54), en brouillon, sur `codex/v26-import-devis-pdf` (f776e64), cible `codex/v139-local-securise`.
+- **Fonctionnement** : le texte du PDF est lu dans le navigateur, sans IA et sans envoi du fichier. L'analyse est déterministe et l'utilisateur relit chaque ligne. La RPC `import_pdf_quote` recalcule tous les montants côté serveur et crée un brouillon inactif, sans coût interne. Spécification : `docs/quotes/IMPORT-DEVIS-PDF-V26.md`.
+- **Base de données** : migration additive `20261221150000`, appliquée nulle part. Le droit `quote_pdf_import` devient attribuable mais reste **fermé**. Profil `candidate_quote_pdf_import_v2_6` à 72 versions, distinct des 72ᵉ versions de #50 et #51.
+- **Validations** : 694/694 tests ; analyse 49/49 ; PGlite 24/24 ; garde 29/29 ; typecheck, lint (0 erreur) et build réussis ; e2e bureau et mobile réussi sur PDF synthétiques. La CI « Qualification Devizia » est lancée à la main, comme pour #50 à #53.
+- **Limites** : PDF scannés non pris en charge. L'import ne consomme pas le quota mensuel de devis ; le compter ou non relève du propriétaire.
+
+**Recoupement à arbitrer.** D'anciennes études Codex, toutes en brouillon sur la pile `codex/v138-atelier`, couvrent des priorités voisines :
+- **#43 (V1.8, `work_library`)** recoupe la bibliothèque d'ouvrages de **#51 (`library_assemblies`)**. Il faut en garder une seule source de vérité avant toute fusion.
+- **#41 (V1.7)** compare les offres et rapproche les factures fournisseurs, ce qui touche les priorités 7 et 8.
+- **#44 (V2.0)** couvre planning, pointage, stock et clôture de chantier, soit les priorités 9 et 11 à 14.
+- **Prochaine action** : le propriétaire choisit, priorité par priorité, entre l'étude existante et une reprise sur la base actuelle. Je ne lance pas ces priorités sans cette décision.
+
+## 21 décembre 2026 (soir) · scanner de production relancé · accès commerciaux corrigés
+
+**Incident du scanner de documents de production.**
+- Le PC a redémarré à 18:55.
+- La tâche `Devisia-Scanner-Production`, déclenchée à l'ouverture de session, a tourné à 19:00 puis s'est arrêtée avec `0xC000013A` (processus interrompu).
+- Le superviseur et ClamAV sont restés arrêtés jusqu'à 22:13. Aucun fichier du kit n'a été écrit entre 18:52 et 22:13.
+- Relance par cette même tâche, avec l'accord du propriétaire. État ensuite : `READY`, `clamd_ready`, `worker_running`, file `idle`.
+- **Cause inconnue.** Lancé par la tâche, le superviseur n'écrit aucun journal, et le journal opérationnel du planificateur est désactivé.
+- **Prochaine action** : après chaque redémarrage du PC, vérifier avec `Scanner-Documents.ps1 -Action Status -Profile Production`. Envisager de rediriger la sortie de la tâche vers un journal. Toute modification de la tâche demande l'accord du propriétaire.
+
+**Accès commerciaux.** Deux fonctions s'affichaient alors que le catalogue les réserve :
+- **#52** : la marge exige désormais `cost_engine_basic`, comme la RLS de `quote_cost_items` (commit 7f2a3bf).
+- **#53** : le radar exige désormais `quote_gap_review`, qui reste fermé (commit 91b0257).
+  - La migration `20261221140000` rend l'entrée disponible et modifiable, sans l'ouvrir.
+  - Le profil `candidate_quote_gap_review_v2_5` compte 73 versions.
+
+**Priorité 8, historique des prix d'achat : non commencée, décision attendue.** `job_cost_entries` n'a ni unité ni article. Le module 11 interdit d'assimiler deux produits parce que leurs noms se ressemblent. Il faut donc une table d'articles, avec un rattachement des achats validé par un utilisateur, derrière l'entrée `supplier_catalog`, qui est fermée.
+
+## 21 décembre 2026 (après-midi) · essai isolat bloqué · priorités 2 et 3 en PR brouillon
+
+Aucune action de production. Le Worker, les fonctions et le registre 71 de production sont inchangés. L'empreinte du secret OpenAI de production est inchangée.
+
+**Priorité 1, essai sur l'isolat `vibvekzkhadsiabfvhkp`.** Publication autorisée par le propriétaire.
+- **État** : `edit-estimate-command` (commit 5597fc5) y est publiée. Un appel sans jeton renvoie 401. Le devis brouillon synthétique de quatre catégories est créé dans le projet `47134db5…`.
+- **Blocage** : l'isolat n'a **pas de secret `OPENAI_API_KEY`**. Le pré-essai renvoie `502 ai_unavailable`, sans aucun appel facturé. Malgré deux annonces « clé posée », le secret reste absent des listes.
+- **Prochaine action** : le propriétaire relance le script de pose fourni et transmet sa sortie, jamais la clé.
+- **Ensuite** :
+  1. Activer le fournisseur et lever `emergency_stop`, sur l'isolat seulement.
+  2. Lancer les 10 commandes.
+  3. Rétablir `emergency_stop` et désactiver le fournisseur.
+  4. **Retirer la clé**, comme le propriétaire l'a demandé.
+  5. Rapporter tokens, coût et taux d'opérations rejetées.
+- **Critère de réussite** : celui de la section suivante.
+
+**Priorité 2, duplication intelligente.** [PR #50](https://github.com/crashboom34/devisia/pull/50), en brouillon, sur `codex/v22-duplication-projet` (3b80fa2), cible #48.
+- Contenu : copie d'un devis, même accepté, vers un **autre projet de la même entreprise**, avec le client et l'adresse du chantier du projet cible. La spécification est `docs/quotes/DUPLICATION-VERS-PROJET-V22.md`.
+- Migration additive `20261221120000`, profil `candidate_quote_duplication_v2_2` à 72 versions.
+- La CI 50843377092 est réussie.
+
+**Priorité 3, bibliothèque d'ouvrages.** [PR #51](https://github.com/crashboom34/devisia/pull/51), en brouillon, sur `codex/v23-bibliotheque-ouvrages` (67c5efd), cible #48.
+- Contenu : ouvrages par entreprise, avec coûts internes par unité (NULL = inconnu). Insertion dans un devis brouillon par copie, page `/dashboard/bibliotheque`. La spécification est `docs/quotes/BIBLIOTHEQUE-OUVRAGES-V23.md`.
+- Migration additive `20261221130000`, profil `candidate_library_assemblies_v2_3` à 72 versions.
+- Le droit `library_assemblies` reste **fermé** : aucune entreprise n'y accède sans ouverture commerciale.
+- Validations : 660/660 tests, PGlite 6/6, e2e bureau et mobile.
+
+**Priorité 4, marge en temps réel.** [PR #52](https://github.com/crashboom34/devisia/pull/52), en brouillon, sur `codex/v24-marge-temps-reel` (fde658c), **empilée sur #51**.
+- Contenu : panneau de marge prévisionnelle après remise, avec taux de marque et taux de marge séparés. Statut « non calculable » si une ligne n'a pas de coût. Mis à jour pendant la modification, jamais en vue client. La spécification est `docs/quotes/MARGE-TEMPS-REEL-V24.md`.
+- Sans migration. La CI 50851630663 est réussie.
+
+**Priorité 5, radar anti-oubli (partie déterministe).** [PR #53](https://github.com/crashboom34/devisia/pull/53), en brouillon, sur `codex/v25-radar-anti-oubli` (3d452f1), **empilée sur #52**.
+- Contenu : 16 règles, des points marqués « traité » ou « non applicable », un cache par révision et par empreinte. La spécification est `docs/quotes/RADAR-ANTI-OUBLI-V25.md`.
+- Sans migration ni IA.
+- `btp-quote-auditor` n'est qu'un rôle d'affinage : les recommandations IA attendent la mesure de #49.
+
+**Instabilité de test.** `admin-plan-neutralization-db` échoue parfois quand toute la suite tourne, et passe seul. `plan-dossier` a échoué une fois de la même manière.
+
+**Accords attendus.** Relecture des PR #49 à #53. #52 et #53 se fusionnent après #51. Migrations sur l'isolat puis en production. Profil combiné si #50 et #51 partent ensemble, car chacune ajoute une 72ᵉ version distincte.
+
+## 21 décembre 2026 · V1.3.9 A en production · priorité 1 en PR brouillon
+
+**Production (fenêtre « livrer sans moi » du 21 décembre).** Le commit 80a2740 (`codex/v139-local-securise`, PR #48) est publié :
+- `refine-project` v15 active, `verify_jwt` actif, empreinte ezbr `95a495ed…3d12`. Les 13 fichiers téléchargés sont identiques à 80a2740. Les 11 autres fonctions sont inchangées.
+- Worker `devisia` : version `ebe5f5bf-8b48-4f68-8455-38e4217f95ad` à 100 %, déploiement `4001c7c5…`, artefact `33ab2d25…48f2`.
+- Contrôles : routes publiques vérifiées, aucune exception ni dépassement CPU observé après la bascule. Le scanner a été redémarré et est prêt.
+- Aucune migration : registre 71, empreinte de gel `070cd348…f6` inchangée pendant la fenêtre.
+- Replis : Worker `e16cf0e4-0033-4ab7-96ae-a84a675b340e`, et `refine-project` v14 scellée.
+- Le dossier de livraison privé `LIVRAISON-PROD-V139A-20261220.md` § 7 fait foi.
+
+**À faire par le propriétaire :**
+- rouvrir les saisies ;
+- surveiller les erreurs de `refine-project` et l'indicateur `exceededCpu` ;
+- garder en tête que Miniflare local (workerd 1.20261207.1) échoue au démarrage de l'application en module principal, y compris sur l'artefact V1.3.8, et qu'un vérificateur à chargement différé a servi de contournement.
+
+**Priorité 1, modifier un devis par l'IA à l'écrit puis à la voix.** [PR #49](https://github.com/crashboom34/devisia/pull/49), en brouillon, sur `codex/v21-commande-ia-devis`, cible #48 :
+- Contenu : fonction Edge `edit-estimate-command` en lecture seule, module pur `quote-command`, composant `QuoteAiCommand`. Spécification : `docs/ai/COMMANDE-IA-DEVIS-V21.md`.
+- L'IA ne propose que des opérations typées. Les totaux sont recalculés par le moteur. L'enregistrement reste l'update gardé par révision, après confirmation de l'auteur.
+- Pas de migration. Les consignes sont versionnées dans le code (`quote-command-v1`), car le modèle `quote-review` en base interdit de modifier un montant.
+- Validations : tests unitaires, typecheck, lint, build, `deno check`, et e2e Playwright bureau et mobile contre un faux Supabase.
+- Non fait : publication de la fonction (accord requis), essai d'un vrai modèle sur l'isolat avec mesure du coût, dictée sur téléphone, quotas par plan (migration séparée).
+
+**Prochaine action.** Le propriétaire relit #49.
+- Si elle est acceptée, essayer sur l'isolat : publier `edit-estimate-command` et lancer 10 commandes réelles, en mesurant tokens, coût et taux d'opérations rejetées.
+- Critère de réussite : aucune modification enregistrée sans confirmation, aucun total produit par le modèle, propositions exploitables sur les commandes usuelles.
+- Accords requis : publication sur l'isolat, puis en production.
+
+**Écart documentaire.** `AGENTS.md` désigne `https://devisia.vercel.app` comme production. La production servie est le Worker Cloudflare `devisia.piecolorama.workers.dev`. Le propriétaire doit corriger cette référence.
+
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
 La PR #48 poursuit ec7c4eb, sans changement SQL, Edge, droits ou IA. Le lecteur accepte deux doigts en mode Déplacer. Isolat à 72, cible à 71. La qualification privée de la toiture a été interrompue avant import, le relais initial est rétabli. Aucun feu vert de production.
