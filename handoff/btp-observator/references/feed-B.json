@@ -1,0 +1,24 @@
+[
+  {
+    "org": "TEST",
+    "site": "S1",
+    "unit": "u",
+    "terms": "livre-30j",
+    "spec": "interrupteur-encastre-A",
+    "supplier": "B",
+    "source": "B1",
+    "date": "2026-12-18",
+    "pack": 1,
+    "pack_price": 5.04,
+    "discount_pct": 0,
+    "freight": 4.92,
+    "fees": 0,
+    "minimum": 0,
+    "approved": true,
+    "basis": "HT",
+    "currency": "EUR",
+    "valid_until": "2026-12-28",
+    "delivery": "2026-12-24",
+    "available": true
+  }
+]

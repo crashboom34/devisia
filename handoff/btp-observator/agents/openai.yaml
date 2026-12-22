@@ -1,4 +1,14 @@
 interface:
-  display_name: "BTP Observator"
-  short_description: "Suivre les prix BTP et comparer les offres rendues chantier"
-  default_prompt: "Utilise $btp-observator pour comparer les offres et expliquer les variations de prix."
+  display_name: BTP Observator
+  short_description: Comparer les achats BTP, suivre les prix et les marges
+  default_prompt: Utilise $btp-observator pour comparer les offres et expliquer les
+    variations de prix.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

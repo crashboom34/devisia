@@ -1,0 +1,34 @@
+[
+  {
+    "org": "TEST",
+    "supplier": "A",
+    "file": "references/feed-A.json",
+    "format": "json",
+    "every_hours": 24,
+    "trusted": true,
+    "approved_keys": [
+      [
+        "S1",
+        "interrupteur-encastre-A",
+        "u",
+        "livre-30j"
+      ]
+    ]
+  },
+  {
+    "org": "TEST",
+    "supplier": "B",
+    "file": "references/feed-B.json",
+    "format": "json",
+    "every_hours": 24,
+    "trusted": true,
+    "approved_keys": [
+      [
+        "S1",
+        "interrupteur-encastre-A",
+        "u",
+        "livre-30j"
+      ]
+    ]
+  }
+]

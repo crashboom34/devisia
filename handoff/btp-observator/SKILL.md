@@ -3,9 +3,18 @@ name: btp-observator
 description: Suivre les variations des prix de matériaux BTP, comparer des fournisseurs et leurs offres HT rendues chantier, détecter les hausses et préparer les révisions de coûts matière pour Devisia ou BTP Estimator FR.
 ---
 
-# BTP Observator 1.0
+# BTP Observator 2.0
 
 Donner en premier le fournisseur admissible le moins cher pour le besoin, le montant livré, le surplus et l'écart avec l'offre suivante. Signaler une égalité et les exclusions. Si la couverture est incomplète, dire ce qui manque avant de conseiller un achat. Ne jamais passer de commande.
+
+## Six modules
+
+- Connecteurs. Choisir une source autorisée, vérifier son périmètre et sa dernière réussite avant de qualifier un prix d’actuel.
+- Import. Normaliser JSON, CSV ou XLSX. Les factures et PDF restent des pièces à relire.
+- Historique. Comparer les relevés à conditions égales sur 7, 30, 90 et 365 jours. Citer les dates de référence.
+- Comparaison. Classer au coût total livré en indiquant le surplus et les offres écartées.
+- Panier. Comparer plusieurs affectations de lignes à des fournisseurs, port et franco compris.
+- Marge. Mesurer le surcoût des achats restants et la variation de marge. Proposer une révision, jamais une écriture automatique.
 
 ## Collecte et validation
 
@@ -22,10 +31,10 @@ Depuis le dossier du skill, utiliser Python 3.10+ sans dépendance. Exemple synt
     python scripts/observe.py references/demo.json
     python -m unittest discover -s scripts
 
-Copier le format du fichier de démonstration dans un emplacement privé. Voir [contrat et transfert](references/devisia.md). Un calcul correspond à un matériau, un site et un besoin. Le moteur ne collecte aucune donnée en ligne.
+Copier le format du fichier de démonstration dans un emplacement privé. Voir [contrat et transfert](references/devisia.md). Un calcul correspond à un matériau, un site et un besoin. Le comparateur fonctionne hors ligne. Pour la synchronisation, les paniers et les marges, consulter [le guide V2](references/v2.md). Ne jamais exécuter un connecteur externe sans autorisation et configuration fournisseur vérifiée.
 
 ## Suivi et décision
 
 À chaque relevé, ajouter les observations datées sans réécrire les anciennes. Comparer à besoin constant. Rapporter date, fournisseur, ancien et nouveau coût livré, écart en euros et pourcentage, source et conséquence sur achats ouverts. Distinguer hausse matière, transport, remise et effet de conditionnement. Une variation sur deux relevés ne prouve pas une tendance générale. Ne présenter que les nouvelles alertes depuis le dernier relevé communiqué.
 
-Sur un panier multi-lignes, redemander les conditions au niveau de la commande et vérifier le port et le franco avant de sommer. Ne pas revendiquer un optimum panier avec ce moteur mono-référence. Présenter les économies par rapport à une offre disponible comparable. Pour une révision, chiffrer l'effet sur la marge à prix de vente constant. Proposer une validation humaine avant tout changement. Ne jamais actualiser un devis accepté.
+Sur un panier multi-lignes, redemander les conditions au niveau de la commande et vérifier le port et le franco avant de sommer. Utiliser basket pour les paniers dans les limites du guide V2. Présenter les économies par rapport à une offre disponible comparable. Pour une révision, chiffrer l'effet sur la marge à prix de vente constant. Proposer une validation humaine avant tout changement. Ne jamais actualiser un devis accepté.

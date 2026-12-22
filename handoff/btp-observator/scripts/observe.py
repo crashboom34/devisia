@@ -1,4 +1,4 @@
-"""BTP Observator 1.0 — comparaison locale de tarifs HT en euros."""
+"""BTP Observator 2.0 — comparaison locale de tarifs HT en euros."""
 from decimal import getcontext, Decimal as D, ROUND_HALF_UP, ROUND_CEILING
 from datetime import date
 import sys, json
@@ -46,7 +46,7 @@ def compare(data):
         total=money(count*net)+money(freight)+money(fees)
         if not total:
             raise ValueError("montant nul")
-        item=dict(supplier=r['supplier'],source=ref,date=r['date'],packs=int(count),
+        item=dict(goods_ht=str(money(count*net)),supplier=r['supplier'],source=ref,date=r['date'],packs=int(count),
                   purchased=str(pack*count),surplus=str(pack*count-qty),
                   total_ht=str(total),effective_unit_ht=str((total/qty).quantize(D('0.0001'),rounding=ROUND_HALF_UP)))
         history.setdefault(r['supplier'],[]).append((d,total,item,r))
@@ -76,7 +76,7 @@ def compare(data):
     offers.sort(key=lambda x:(D(x['total_ht']),x['supplier']))
     for i in offers:
         i['gap_ht']=str(D(i['total_ht'])-D(offers[0]['total_ht']))
-    return dict(version='1.0',as_of=q['as_of'],currency='EUR',ranking=offers,excluded=excluded,history=series,alerts=alerts)
+    return dict(version='2.0',as_of=q['as_of'],currency='EUR',ranking=offers,excluded=excluded,history=series,alerts=alerts)
 
 if __name__=='__main__':
     with open(sys.argv[1],encoding='utf-8-sig') as f:
