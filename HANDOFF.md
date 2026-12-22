@@ -1,5 +1,21 @@
 # Devisia — handoff opérationnel
 
+## 22 décembre 2026 (nuit) · priorité 6 en PR brouillon · recoupement avec d'anciennes études
+
+Aucune action de production, sur l'isolat ou sur les données réelles.
+
+**Priorité 6, import d'anciens devis PDF.** [PR #54](https://github.com/crashboom34/devisia/pull/54), en brouillon, sur `codex/v26-import-devis-pdf` (f776e64), cible `codex/v139-local-securise`.
+- **Fonctionnement** : le texte du PDF est lu dans le navigateur, sans IA et sans envoi du fichier. L'analyse est déterministe et l'utilisateur relit chaque ligne. La RPC `import_pdf_quote` recalcule tous les montants côté serveur et crée un brouillon inactif, sans coût interne. Spécification : `docs/quotes/IMPORT-DEVIS-PDF-V26.md`.
+- **Base de données** : migration additive `20261221150000`, appliquée nulle part. Le droit `quote_pdf_import` devient attribuable mais reste **fermé**. Profil `candidate_quote_pdf_import_v2_6` à 72 versions, distinct des 72ᵉ versions de #50 et #51.
+- **Validations** : 694/694 tests ; analyse 49/49 ; PGlite 24/24 ; garde 29/29 ; typecheck, lint (0 erreur) et build réussis ; e2e bureau et mobile réussi sur PDF synthétiques. La CI « Qualification Devizia » est lancée à la main, comme pour #50 à #53.
+- **Limites** : PDF scannés non pris en charge. L'import ne consomme pas le quota mensuel de devis ; le compter ou non relève du propriétaire.
+
+**Recoupement à arbitrer.** D'anciennes études Codex, toutes en brouillon sur la pile `codex/v138-atelier`, couvrent des priorités voisines :
+- **#43 (V1.8, `work_library`)** recoupe la bibliothèque d'ouvrages de **#51 (`library_assemblies`)**. Il faut en garder une seule source de vérité avant toute fusion.
+- **#41 (V1.7)** compare les offres et rapproche les factures fournisseurs, ce qui touche les priorités 7 et 8.
+- **#44 (V2.0)** couvre planning, pointage, stock et clôture de chantier, soit les priorités 9 et 11 à 14.
+- **Prochaine action** : le propriétaire choisit, priorité par priorité, entre l'étude existante et une reprise sur la base actuelle. Je ne lance pas ces priorités sans cette décision.
+
 ## 21 décembre 2026 (soir) · scanner de production relancé · accès commerciaux corrigés
 
 **Incident du scanner de documents de production.**
