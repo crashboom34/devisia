@@ -3,7 +3,8 @@ import { supabase } from './supabase';
 export type FeatureKey =
   | 'auto_classification' | 'cost_engine_basic' | 'job_management'
   | 'team_management' | 'time_tracking' | 'purchase_tracking'
-  | 'advanced_ai' | 'job_profitability' | 'historical_cost_learning';
+  | 'advanced_ai' | 'job_profitability' | 'historical_cost_learning'
+  | 'library_assemblies';
 
 export interface Entitlement { feature_key: FeatureKey; enabled: boolean; limits?: Record<string, unknown> }
 export interface OrganizationEntitlementRow {
