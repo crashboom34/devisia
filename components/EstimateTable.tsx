@@ -69,6 +69,7 @@ interface EstimateTableProps {
   projectId: string;
   projectClientName?: string | null;
   canDuplicateQuote?: boolean;
+  canUseAiCommand?: boolean;
   projectDescription?: string;
   onRegenerate?: () => void;
   canCreateJob?: boolean;
@@ -99,7 +100,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, canUseRadar = false }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, canUseAiCommand = false, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, canUseRadar = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -526,7 +527,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
             )}
             {!isEditing ? (
               <>
-                {estimate.quote_status === 'draft' && !documentSettingsLoading && (
+                {canUseAiCommand && estimate.quote_status === 'draft' && !documentSettingsLoading && (
                   <QuoteAiCommand
                     estimate={{
                       id: estimate.id,

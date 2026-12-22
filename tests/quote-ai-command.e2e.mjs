@@ -29,6 +29,8 @@ const REVISION = 7;
 const commandRequests = [];
 const estimatePatches = [];
 let commandMode = 'proposal';
+let memberRole = 'owner';
+let aiRight = true;
 
 function makeJwt(payload) {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -122,10 +124,13 @@ const mockApi = http.createServer(async (request, response) => {
   }
   if (url.pathname === '/rest/v1/rpc/get_project_estimates_for_client') return json(response, 200, [estimate]);
   if (url.pathname === '/rest/v1/rpc/get_organization_entitlements') {
-    return json(response, 200, [{ tier: 'business', feature_key: 'cost_engine_basic', enabled: true, limits: null }]);
+    return json(response, 200, [
+      { tier: 'business', feature_key: 'cost_engine_basic', enabled: true, limits: null },
+      { tier: 'business', feature_key: 'quote_review', enabled: aiRight, limits: null },
+    ]);
   }
   if (url.pathname === '/rest/v1/rpc/get_ai_client_settings') return json(response, 200, { show_model_names: false });
-  if (url.pathname === '/rest/v1/organization_members') return json(response, 200, [{ role: 'owner' }]);
+  if (url.pathname === '/rest/v1/organization_members') return json(response, 200, [{ role: memberRole }]);
   if (url.pathname === '/rest/v1/organizations') return json(response, 200, [{ name: 'Entreprise Test' }]);
   if (url.pathname === '/rest/v1/estimates' && request.method === 'PATCH') {
     estimatePatches.push({ search: url.search, body: await readBody(request) });
@@ -264,6 +269,19 @@ try {
   assert(estimatePatches.length === 1, 'A refused command must not save anything.');
   assert(mobile.pageErrors.length === 0, `Page errors: ${mobile.pageErrors.join(' | ')}`);
   await mobile.context.close();
+
+  // The server refuses ordinary members and organizations without the AI right: the entry is not shown.
+  for (const [role, right] of [['member', true], ['owner', false]]) {
+    memberRole = role;
+    aiRight = right;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((value) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(value)); }, storedSession);
+    const page = await context.newPage();
+    await page.goto(`${appOrigin}/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Modifier' && !button.disabled), null, { timeout: 60_000 });
+    assert(await page.getByRole('button', { name: 'Modifier avec l’IA' }).count() === 0, `AI entry shown for role ${role}, right ${right}`);
+    await context.close();
+  }
 
   console.log('quote-ai-command e2e: OK');
 } catch (error) {

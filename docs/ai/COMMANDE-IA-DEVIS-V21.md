@@ -4,7 +4,7 @@ Priorité 1 de la feuille de route (AGENTS.md) et cahier maître, partie I § 3.
 
 ## Parcours
 
-1. Sur un devis **brouillon**, un administrateur de l'entreprise ouvre « Modifier avec l'IA ».
+1. Sur un devis **brouillon**, un administrateur de l'entreprise ouvre « Modifier avec l'IA ». L'entrée n'apparaît qu'avec ce rôle et le droit commercial `quote_review`, les deux conditions que le serveur vérifie.
 2. Il écrit ou dicte une instruction, éventuellement multi-opérations. Exemple : « Ajoute 25 m² de peinture à 32 € HT, retire la fourniture du carrelage, augmente la pose de 8 % et applique 5 % de remise ».
 3. Un seul appel IA est fait par validation de la commande, jamais à la frappe.
 4. L'écran affiche les opérations proposées, une par une, chacune décochable. Il montre l'avant/après de chaque ligne, les totaux HT, TVA et TTC avant/après et la remise. Il affiche aussi les questions de l'IA et les opérations refusées par la validation, avec leur motif.

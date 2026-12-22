@@ -98,6 +98,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
   const [isSaving, setIsSaving] = useState(false);
   const [canCreateJob, setCanCreateJob] = useState(false);
   const [canDuplicateQuote, setCanDuplicateQuote] = useState(false);
+  const [canUseAiCommand, setCanUseAiCommand] = useState(false);
   const [canUseLibrary, setCanUseLibrary] = useState(false);
   const [canSeeMargins, setCanSeeMargins] = useState(false);
   const [canUseRadar, setCanUseRadar] = useState(false);
@@ -170,6 +171,8 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
       setCanCreateJob(hasEntitlement(access.entitlements, 'job_management'));
       const isAdmin = !membership.error && ['owner', 'admin'].includes(membership.data?.role);
       setCanDuplicateQuote(isAdmin);
+      // Same two conditions as the edit-estimate-command function and its AI route.
+      setCanUseAiCommand(isAdmin && hasEntitlement(access.entitlements, 'quote_review'));
       setCanUseLibrary(isAdmin && hasEntitlement(access.entitlements, 'library_assemblies'));
       setCanSeeMargins(hasEntitlement(access.entitlements, 'cost_engine_basic'));
       setCanUseRadar(hasEntitlement(access.entitlements, 'quote_gap_review'));
@@ -603,6 +606,7 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                             projectId={project.id}
                             projectClientName={project.client_name}
                             canDuplicateQuote={canDuplicateQuote}
+                            canUseAiCommand={canUseAiCommand}
                             organizationId={project.organization_id}
                             canUseLibrary={canUseLibrary}
                             canSeeMargins={canSeeMargins}
