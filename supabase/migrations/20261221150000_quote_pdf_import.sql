@@ -48,6 +48,7 @@ declare
   v_page_count numeric;
   v_sha256 text;
   v_document_total numeric;
+  v_request_sha256 text := encode(sha256(convert_to(coalesce(p_categories::text, '') || coalesce(p_source::text, ''), 'UTF8')), 'hex');
 begin
   if v_user_id is null then
     raise exception using errcode = '42501', message = 'Authentication required';
@@ -66,14 +67,16 @@ begin
     raise exception using errcode = '42501', message = 'PDF quote import access denied';
   end if;
 
-  -- Un rejeu de la même demande renvoie le même devis.
+  -- Un rejeu de la même demande renvoie le même devis. Des lignes corrigées
+  -- depuis sont une autre demande : l'ancien devis n'est pas rendu à leur place.
   perform pg_advisory_xact_lock(hashtextextended(p_import_id::text, 0));
   select id, project_id, user_id, organization_id, quote_title, estimate_data into v_existing
   from public.estimates where id = p_import_id;
   if found then
     if v_existing.user_id = v_user_id and v_existing.project_id = p_project_id
        and v_existing.organization_id = v_project.organization_id
-       and v_existing.estimate_data->>'origin' = 'pdf_import' and v_existing.quote_title = v_title then
+       and v_existing.estimate_data->>'origin' = 'pdf_import' and v_existing.quote_title = v_title
+       and v_existing.estimate_data->>'requestSha256' = v_request_sha256 then
       return p_import_id;
     end if;
     raise exception using errcode = '23505', message = 'PDF quote import request already used';
@@ -180,6 +183,7 @@ begin
     nullif(v_project.client_name, ''), nullif(v_project.client_address, ''),
     jsonb_build_object(
       'origin', 'pdf_import', 'importId', p_import_id, 'importedAt', statement_timestamp(),
+      'requestSha256', v_request_sha256,
       'source', jsonb_build_object('fileName', v_file_name, 'pageCount', v_page_count,
         'sha256', v_sha256, 'documentTotalHt', v_document_total)
     )

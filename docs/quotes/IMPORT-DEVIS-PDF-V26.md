@@ -40,7 +40,7 @@ Migration additive `20261221150000_quote_pdf_import.sql` :
 - **Catalogue** : l’entrée `quote_pdf_import` devient `available` et `editable`, mais **reste en mode `closed`**. Son coût IA est retiré, car l’import n’en a pas.
 - **RPC** : `public.import_pdf_quote(p_project_id, p_import_id, p_title, p_categories, p_source)`, en `SECURITY DEFINER` avec `search_path` vide.
   - **Accès** : administrateur de l’entreprise du projet et droit `quote_pdf_import` ouvert. Sinon, ou pour le projet d’une autre entreprise, l’appel est refusé avec `42501`.
-  - **Idempotence** : `p_import_id` devient l’identifiant du devis. Un rejeu identique renvoie le même devis ; une réutilisation différente est refusée avec `23505`.
+  - **Idempotence** : `p_import_id` devient l’identifiant du devis. Un rejeu identique renvoie le même devis. Une réutilisation avec un autre titre, d’autres lignes ou une autre source est refusée avec `23505` : l’empreinte du contenu est gardée dans `estimate_data.requestSha256`.
   - **Validation stricte** (`22023`) :
     - de 1 à 40 lots, de 1 à 300 lignes par lot, 500 lignes au plus ;
     - textes bornés ;

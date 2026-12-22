@@ -94,7 +94,8 @@ select pg_temp.ok((select quote_status = 'draft' and not is_active and total_ht 
   'import : brouillon inactif, montants du serveur, TVA mixte, coûts reçus ignorés');
 :import_command;
 select pg_temp.ok((select count(*) = 1 from public.estimates where id = :'import_id')
-  and pg_temp.expect_state(replace(:'import_command', 'Reprise PDF', 'Autre titre'), '23505'), 'import : rejeu sans doublon, réemploi refusé');
+  and pg_temp.expect_state(replace(:'import_command', 'Reprise PDF', 'Autre titre'), '23505')
+  and pg_temp.expect_state(replace(:'import_command', '"quantity":25', '"quantity":26'), '23505'), 'import : rejeu sans doublon, réemploi ou lignes corrigées refusés');
 select pg_temp.ok(pg_temp.expect_state(replace(:'import_command', :'project', :'foreign_project'), '42501'), 'import : projet d’une autre entreprise refusé');
 reset role;
 select pg_temp.ok((select count(*) = 2 and bool_and(source = 'estimate-unallocated') from public.quote_cost_items where estimate_id = :'import_id'),

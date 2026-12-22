@@ -164,6 +164,9 @@ describe('import de devis PDF (base)', () => {
       expect((await importQuote(project, id)).rows).toEqual([{ id }]);
       expect((await importQuote(project, id)).rows).toEqual([{ id }]);
       await expect(importQuote(project, id, 'Autre titre')).rejects.toMatchObject({ code: '23505' });
+      // Same request id with corrected lines: the old quote must not be returned as a success.
+      const corrected = categories([{ poste: 'Dépose carrelage', quantity: 25, unit: 'm²', unit_price_ht: 16, tva_percent: 10 }]);
+      await expect(importQuote(project, id, undefined, corrected)).rejects.toMatchObject({ code: '23505' });
     });
     const { rows } = await db.query('select count(*)::int as count from estimates where id = $1', [id]);
     expect(rows).toEqual([{ count: 1 }]);

@@ -458,7 +458,7 @@ export class PdfImportError extends Error {}
 export function pdfImportErrorMessage(code: string | undefined, message: string | undefined): string {
   switch (code) {
     case '42501': return 'Vous n’avez pas accès à l’import de devis PDF pour ce projet.';
-    case '23505': return 'Cet import a déjà été utilisé pour un autre devis. Relancez l’import.';
+    case '23505': return 'Cet import a déjà créé un devis. Vérifiez la liste des devis du projet avant de recommencer.';
     case '22023':
     case '23514': return 'Le devis importé contient une donnée refusée. Vérifiez les lignes puis réessayez.';
     default: return message?.includes('Failed to fetch') ? 'Connexion impossible. Vérifiez le réseau puis réessayez.' : 'L’import n’a pas pu être enregistré.';
