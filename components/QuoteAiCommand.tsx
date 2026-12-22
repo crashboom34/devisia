@@ -334,7 +334,7 @@ export default function QuoteAiCommand({ estimate, showMargin, onApply, classNam
                             <div><Label htmlFor={`${id}-vat`} className="text-xs text-amber-300">TVA à compléter (%)</Label>
                               <select id={`${id}-vat`} value={values[index]?.tvaPercent ?? ''}
                                 onChange={(event) => setValues((current) => ({ ...current, [index]: { ...current[index], tvaPercent: event.target.value } }))}
-                                className="h-10 w-full rounded-md border border-gray-700 bg-brand-dark px-2 text-sm text-white">
+                                className="h-11 w-full rounded-md border border-gray-700 bg-brand-dark px-2 text-sm text-white">
                                 <option value="">Choisir</option>
                                 {QUOTE_COMMAND_VAT_RATES.map((rate) => <option key={rate} value={String(rate)}>{rate} %</option>)}
                               </select></div>
