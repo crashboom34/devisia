@@ -22,6 +22,7 @@ from migration_guard import (  # noqa: E402
 
 
 PROFILES = ROOT / "scripts" / "backup" / "migration_profiles.json"
+ISOLATE_PROFILES = ROOT / "scripts" / "backup" / "migration_profiles_isolat.json"
 
 
 class MigrationGuardTests(unittest.TestCase):
@@ -203,6 +204,44 @@ class MigrationGuardTests(unittest.TestCase):
                 validate_migration_state(
                     project=candidate.project, identity=identity, versions=other.versions, profile=candidate,
                 )
+
+    def test_isolate_profiles_differ_from_production_by_the_two_known_gaps_only(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        before = load_profile(ISOLATE_PROFILES, "isolat_before_v2_6")
+        after = load_profile(ISOLATE_PROFILES, "isolat_after_v2_6")
+        self.assertEqual((len(before.versions), len(after.versions)), (72, 78))
+        self.assertEqual(set(production.versions) - set(before.versions), {"20261212165529"})
+        self.assertEqual(set(before.versions) - set(production.versions), {"20261212171405", "20261215100000"})
+        # The same six migrations, in the same order, as the production candidate.
+        self.assertEqual(after.versions, (*before.versions, *candidate.versions[71:]))
+
+    def test_isolate_and_production_profiles_never_replace_each_other(self):
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        before = load_profile(ISOLATE_PROFILES, "isolat_before_v2_6")
+        after = load_profile(ISOLATE_PROFILES, "isolat_after_v2_6")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        self.assertEqual((before.project, after.project), ("vibvekzkhadsiabfvhkp",) * 2)
+
+        def verify(profile, versions, project=None):
+            return validate_migration_state(
+                project=project or profile.project, identity=identity, versions=versions, profile=profile,
+            )
+
+        self.assertEqual(verify(before, before.versions)["count"], 72)
+        self.assertEqual(verify(after, after.versions)["count"], 78)
+        for profile, versions, project in (
+            (before, before.versions, "fwuwzoxanrmsobwfnbxe"), (after, after.versions, "fwuwzoxanrmsobwfnbxe"),
+            (candidate, candidate.versions, "vibvekzkhadsiabfvhkp"),
+            (after, candidate.versions, None), (candidate, after.versions, None),
+            (before, after.versions, None), (after, before.versions, None), (after, after.versions[:-1], None),
+        ):
+            with self.subTest(profile=profile.name, count=len(versions)), self.assertRaises(MigrationGuardError):
+                verify(profile, versions, project)
+        # `supabase db push` would replay the quote document correction under its repository number.
+        replayed = sorted({*before.versions, "20261212165529"})
+        with self.assertRaisesRegex(MigrationGuardError, "forbidden"):
+            verify(before, replayed)
 
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)

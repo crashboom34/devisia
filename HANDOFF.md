@@ -16,12 +16,14 @@
   - Les empreintes de migrations se calculent sur le contenu Git en LF, jamais sur la copie Windows.
   - Ordre impératif : migrations, puis `edit-estimate-command` et `generate-estimate`, puis interface.
   - L'isolat compte 72 versions, dont deux propres à lui. Pas de `supabase db push`.
-  - Après repli de l'interface, la liste des chantiers est vide pour les simples membres.
+  - Le point de retour de l'interface est `80a2740` **adapté sur une page**, pas la version servie telle quelle. Sans cette adaptation, un simple membre voit une liste de chantiers vide. Publier l'adaptation **avant** les migrations.
 
 | Sujet | Document |
 | --- | --- |
 | Rapport et preuves | [Consolidation](docs/operations/CONSOLIDATION_V21_V26.md) |
 | Qualification privée | [Procédure](docs/operations/QUALIFICATION_PRIVEE_V26.md) |
+| Repli de l'interface | [Adaptation et preuve](docs/operations/REPLI_INTERFACE_V26.md) |
+| Compétences des agents | [Installation et rôles](docs/operations/COMPETENCES-AGENTS.md) |
 | Données de rentabilité | [Confidentialité](docs/architecture/CONFIDENTIALITE_RENTABILITE.md) |
 | TVA et remises | [Diagnostic](docs/metier/TVA-REMISES-DIAGNOSTIC-V26.md) |
 | Coûts fixes, variables, inconnus | [Coûts et quantités](docs/metier/COUTS-ET-QUANTITES-V26.md) |
@@ -34,12 +36,16 @@
 
 **Décidé par le propriétaire le 22 décembre** : #51 retenue pour la bibliothèque ; coûts variables proportionnels à la quantité ; import PDF sans quota IA ; quotas IA configurables par offre et par fonctionnalité ; rentabilité confidentielle par défaut.
 
-**Prochaine action** : le propriétaire autorise la lecture seule de l'isolat (étape 1 de la procédure). Préalable : CI verte sur le SHA final. Critère de réussite : 72 versions lues, avec les deux seuls écarts connus.
+**Isolat lu le 22 décembre, en lecture seule** : 72 versions, les deux écarts connus et aucun autre, aucune des six migrations présente. Profils `isolat_before_v2_6` (72) et `isolat_after_v2_6` (78) créés. Les six migrations sont rejouées en local sur une base au registre et aux colonnes de l'isolat.
+
+**Travaux expérimentaux, locaux, non publiés et absents de la V2.6** : `experiment/tva-remises`, `experiment/btp-cost-model`, `experiment/btp-estimator-tce-130`, `experiment/btp-observator-v2`, `experiment/btp-engines-integration`. Chaque branche porte son propre document de suivi.
+
+**Prochaine action** : le propriétaire autorise la sauvegarde de l'isolat, puis l'application des six migrations. Préalable : CI verte sur le SHA final et archive restaurée une fois. Critère de réussite : 78 versions, trois nouvelles fonctions fermées, devis et chantiers inchangés.
 
 **Accords et réponses attendus** :
 1. Chaque étape de la qualification privée, séparément.
 2. Validation de la présentation de la TVA après remise par un expert-comptable, puis accord pour la corriger sur les nouveaux brouillons.
-3. Fichier `Devisia-BTP-TCE-1.3.0.patch`, introuvable sur le poste.
+3. Publication de l'interface de repli adaptée avant les migrations.
 4. Principe d'une part fixe de coût par ligne.
 5. Clé dédiée, budget de mesure et quotas de la commande IA.
 6. Lancement du diagnostic des anciens devis réels, en lecture seule.

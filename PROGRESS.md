@@ -1,5 +1,13 @@
 # Avancement et preuves
 
+## 22 décembre 2026 (soir) · Repli, isolat, compétences
+
+- Repli de l'interface rejoué en quatre étapes : production avant migration, candidat, production adaptée, candidat. L'ancien essai ouvrait la liste du membre sur sa propre entreprise et ne voyait donc pas la liste vide. L'entreprise est maintenant nommée.
+- Isolat lu en lecture seule : 72 versions, deux écarts connus. Profils 72 et 78, outil de préparation hors ligne, 35 tests de garde.
+- 18 compétences d'agents installées localement, hors de Git.
+- Contrôles locaux : 834 tests unitaires, 97 tests Deno, 35 tests de garde, typecheck et lint sans erreur. Aucun code de l'application n'a changé.
+- Une panne du serveur de développement pendant l'essai de repli venait d'un cache Next laissé par un arrêt brutal. L'essai repart maintenant d'un cache vide à chaque étape.
+
 ## 22 décembre 2026 · Consolidation V2.1 à V2.6
 
 - Six branches intégrées sur `80a2740`, sans commit repris deux fois. Sept anomalies corrigées.

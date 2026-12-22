@@ -84,6 +84,9 @@ jobs:
           ref: 80a2740b08de37fa683e1c03380baac499d3d1b4
           path: .rollback-baseline
           persist-credentials: false
+      # Seul écart avec la production : la liste des chantiers reste visible des membres simples.
+      - name: Adapter le frontend de repli à la confidentialité des coûts
+        run: git -C .rollback-baseline apply "$GITHUB_WORKSPACE/scripts/release/rollback/80a2740-jobs-list.patch"
       - name: Installer le frontend de repli avec son lockfile
         working-directory: .rollback-baseline
         run: npm ci
@@ -116,8 +119,8 @@ jobs:
           python3 supabase/tests/commercial-rehearse.py --port 55457 --user postgres --with-browser --workspace
           # Parcours V2.1 à V2.6 : démarre et arrête son propre serveur Next.
           CONSOLIDATION_DB=devisia137_ci_consolidation PGPORT=55457 node tests/consolidation-v26.e2e.mjs
-          # Repli de l'interface sur la base migrée : devis, projets, bibliothèque, import, documents, chantiers.
-          CONSOLIDATION_DB=devisia137_ci_consolidation PGPORT=55457 node tests/rollback-journeys.e2e.mjs .rollback-baseline .
+          # Production avant migration, candidat, production, candidat : devis, projets, bibliothèque, import, documents, chantiers, droits.
+          ROLLBACK_WORKSPACE_DB=devisia137_ci_workspace CONSOLIDATION_DB=devisia137_ci_repli_consolidation PGPORT=55457 node tests/rollback-journeys.e2e.mjs .rollback-baseline .
           next_log="$RUNNER_TEMP/beta-next.log"
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3114 > "$next_log" 2>&1 &
           next_pid=$!

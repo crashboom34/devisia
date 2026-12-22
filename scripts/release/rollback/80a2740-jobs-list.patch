@@ -1,0 +1,39 @@
+diff --git a/app/dashboard/jobs/page.tsx b/app/dashboard/jobs/page.tsx
+index 2743f70..4ffbbdd 100644
+--- a/app/dashboard/jobs/page.tsx
++++ b/app/dashboard/jobs/page.tsx
+@@ -21,6 +21,8 @@ interface JobRow {
+   sold_total_ht_cents: number;
+   initial_budget_cents: number;
+   created_at: string;
++  /** The database withholds the budget of this job from the current user. */
++  budget_withheld?: boolean;
+   job_budget_snapshots: Array<{
+     sold_total_ht_cents: number;
+     material_cents: number;
+@@ -52,6 +54,15 @@ export default function JobsPage() {
+       const canUseJobs = scope.enabled.includes('job_management');
+       setAllowed(canUseJobs);
+       if (!canUseJobs) return;
++      // Once internal costs are confidential, only this function lists jobs to every member, without
++      // any budget. Before that migration it does not exist (PGRST202): the query below still applies.
++      const listed = await supabase.rpc('list_organization_jobs', { p_organization_id: scope.org }).abortSignal(signal);
++      if (listed.error && listed.error.code !== 'PGRST202') throw listed.error;
++      const members = (listed.data || []) as Array<Omit<JobRow, 'job_budget_snapshots'> & { internal_costs_visible: boolean }>;
++      if (!listed.error && !members.some((job) => job.internal_costs_visible)) {
++        if (!signal.aborted) setJobs(members.map((job) => ({ ...job, budget_withheld: true, job_budget_snapshots: [] })));
++        return;
++      }
+       const result = await supabase.from('jobs')
+         .select('id, name, client_name, status, sold_total_ht_cents, initial_budget_cents, created_at, job_budget_snapshots(sold_total_ht_cents, material_cents, labor_cents, subcontract_cents, equipment_cents, other_cents)')
+         .eq('organization_id', scope.org).eq('job_budget_snapshots.version', 1)
+@@ -104,7 +115,8 @@ export default function JobsPage() {
+                         </div>
+                         <span className="text-[11px] rounded-full bg-cyan-500/10 text-cyan-300 px-2 py-1">{job.status}</span>
+                       </div>
+-                      {plannedMargin === null ? <p className="text-sm text-amber-300">Référence budgétaire indisponible.</p> : <div className="grid grid-cols-2 gap-3 text-sm">
++                      {job.budget_withheld ? <div className="text-sm"><p className="text-slate-500 text-xs">Vendu initial HT</p><p className="text-white font-semibold">{formatCurrencyEUR(job.sold_total_ht_cents / 100)}</p></div>
++                        : plannedMargin === null ? <p className="text-sm text-amber-300">Référence budgétaire indisponible.</p> : <div className="grid grid-cols-2 gap-3 text-sm">
+                         <div><p className="text-slate-500 text-xs">Vendu initial HT</p><p className="text-white font-semibold">{formatCurrencyEUR(budget.sold_total_ht_cents / 100)}</p></div>
+                         <div><p className="text-slate-500 text-xs">Marge initiale</p><p className={plannedMargin >= 0 ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>{formatCurrencyEUR(plannedMargin / 100)}</p></div>
+                       </div>}

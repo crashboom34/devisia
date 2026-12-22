@@ -32,5 +32,7 @@ export default defineConfig([
     'build/**',
     'next-env.d.ts',
     'supabase/functions/**',
+    // Agent skills installed locally, never part of the application.
+    '.claude/**',
   ]),
 ]);

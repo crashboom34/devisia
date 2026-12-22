@@ -37,12 +37,12 @@ La règle est portée par une seule fonction de base, `private.can_view_internal
 
 - `supabase/tests/confidentiality-v26.sql` : dirigeant, administrateur, membre, membre autorisé puis retiré, autre entreprise, anonyme. Le test échoue sans la migration.
 - `tests/consolidation-v26.e2e.mjs` : dans un navigateur, toutes les réponses réseau reçues par un collaborateur sont enregistrées puis fouillées, avant, pendant et après l'accord du droit.
-- `tests/rollback-journeys.e2e.mjs` : même contrôle avec l'ancienne interface servie sur la nouvelle base.
+- `tests/rollback-journeys.e2e.mjs` : production avant migration, candidat, production, candidat. Dirigeant, membre simple, membre habilité puis retiré, autre entreprise.
 
 ## Limites
 
 - **Colonnes futures.** Une colonne ajoutée à `estimates` ou `time_entries` doit recevoir un `grant select` explicite, sinon l'interface ne peut pas la lire. C'est voulu : l'oubli ferme au lieu d'ouvrir.
-- **Repli de l'interface.** Avec l'ancienne interface, un collaborateur voit une liste de chantiers vide. Les dirigeants et administrateurs ne sont pas concernés.
+- **Repli de l'interface.** L'interface servie aujourd'hui (`80a2740`) lit le budget dans la même requête que la liste des chantiers. Sur la base migrée, un simple collaborateur y verrait une liste vide. Le repli se fait donc avec cette interface **adaptée sur une seule page**. Voir [le repli de l'interface](../operations/REPLI_INTERFACE_V26.md). Sans l'adaptation, l'écran est dégradé, mais aucun coût n'est envoyé.
 - **Droits de production inchangés.** Les bases distantes gardent leurs règles actuelles jusqu'à l'application autorisée de la migration.
 - **Prix de vente visibles.** Le prix vendu reste visible des membres, comme le devis lui-même. Restreindre aussi la vente serait une autre décision.
 - **Bibliothèque.** Ses fiches portent des coûts : elle reste réservée aux dirigeants et administrateurs, sans exception nominative.

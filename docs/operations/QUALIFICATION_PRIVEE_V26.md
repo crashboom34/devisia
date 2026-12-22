@@ -39,14 +39,52 @@ Datée du 22 décembre 2026. **Aucune étape de cette page n'a été exécutée.
 L'isolat a deux particularités, à conserver :
 
 1. `20261212171405` au lieu de `20261212165529` : même script de duplication des documents, autre horodatage.
-2. Une migration du scanner, absente de la production. D'après le dépôt, il s'agit de `20261215100000_plan_scan_incident_visibility`. **À confirmer** par lecture du registre.
+2. `20261215100000_plan_scan_incident_visibility`, migration du scanner absente de la production.
 
-**Compatibilité vérifiée en local** : sur PostgreSQL 17, les six migrations ont été appliquées après cette migration du scanner. Les 68 contrôles SQL de la consolidation passent. L'écart d'horodatage est sans effet, car le script est le même.
+**Lecture du 22 décembre 2026**, en lecture seule, sur les métadonnées uniquement (aucune donnée d'entreprise) :
+
+- 72 versions, avec ces deux écarts et aucun autre. Aucune des six migrations candidates n'est présente, y compris l'ancienne version de l'import PDF.
+- PostgreSQL 17.12, base de 22 Mo, 52 tables publiques, toutes sous RLS.
+- Les 80 fonctions privées sont identiques à celles d'une base locale construite depuis le dépôt. Côté public, seules 8 fonctions diffèrent. Elles viennent du socle d'origine, antérieur aux migrations rejouées en local, et aucune migration candidate ne les modifie.
+- La table `estimates` n'a pas quatre anciennes colonnes présentes dans le socle local (`ai_model`, `tokens_used`, `transcript`, `voice_input_url`). Aucune migration candidate ne les lit.
+
+**Compatibilité vérifiée en local** : sur une base PostgreSQL 17 au registre et aux colonnes de l'isolat, les six migrations passent et les 68 contrôles SQL de la consolidation aussi. L'écart d'horodatage est sans effet, car le script est le même.
 
 **Conséquences :**
-- Ne pas utiliser `supabase db push` : l'outil tenterait d'appliquer `20261212165529`. Appliquer les six fichiers un par un, chacun dans une transaction, avec son enregistrement au registre.
-- Le profil `candidate_consolidation_v2_6` (77) décrit la production, pas l'isolat. Créer le profil de l'isolat à partir du registre réellement lu.
+- Ne pas utiliser `supabase db push` : l'outil tenterait d'appliquer `20261212165529`. Appliquer les six fichiers un par un, chacun dans une transaction, avec son enregistrement au registre. Section 2 bis.
+- Le profil `candidate_consolidation_v2_6` (77) décrit la production, pas l'isolat. L'isolat a ses profils : `isolat_before_v2_6` (72) et `isolat_after_v2_6` (78), dans `scripts/backup/migration_profiles_isolat.json`. Ils sont liés à son identifiant et refusent la production.
 - Tout autre écart arrête la procédure.
+
+## 2 bis. Sauvegarder, appliquer, contrôler
+
+**Rien ici n'est automatique.** Le propriétaire donne son accord, puis l'opérateur saisit lui-même le mot de passe de la base.
+
+**Sauvegarde.** D'après le dernier relevé, l'isolat est sur l'offre gratuite : ne compter sur aucune sauvegarde gérée. Faire une archive avant toute écriture, hors du dépôt :
+
+```sh
+# PGHOST, PGUSER=postgres.vibvekzkhadsiabfvhkp, PGDATABASE=postgres, PGSSLMODE=verify-full et PGSSLROOTCERT définis,
+# mot de passe saisi à l'invite (jamais dans la commande).
+PGOPTIONS='-c default_transaction_read_only=on' pg_dump -Fc --no-owner --file "$SAUVEGARDE/isolat-avant-v26.dump"
+sha256sum "$SAUVEGARDE/isolat-avant-v26.dump"
+```
+
+L'archive ne vaut que **restaurée une fois** sur une base PostgreSQL 17 locale, avec 72 versions au registre. Noter aussi la version des fonctions serveur et du Worker. Les fichiers déposés dans Storage ne sont pas dans cette archive.
+
+**Préparation des six fichiers**, sans connexion :
+
+```sh
+python scripts/release/prepare_isolate_migrations.py --commit <SHA qualifié> --output <dossier neuf>
+```
+
+Chaque fichier vérifie l'empreinte de la migration, puis forme une seule transaction : contrôle du registre exact, migration, enregistrement. Un mauvais projet, un fichier sauté ou un rejeu s'arrêtent avant toute modification.
+
+**Application**, un fichier à la fois : `psql -X -f 1_….sql`, puis lecture du résultat avant le suivant.
+
+**Contrôles après chaque fichier :** le registre compte une version de plus. **Après le sixième :** profil `isolat_after_v2_6` conforme (78), trois nouvelles fonctions fermées, nombre et empreintes des devis et des chantiers identiques à la sauvegarde.
+
+**En cas d'erreur :** la transaction s'annule seule, la base reste à l'étape précédente. S'arrêter et diagnostiquer. Ne jamais corriger le registre à la main ni utiliser `migration repair`. La restauration de l'archive est le dernier recours, car elle efface toute saisie postérieure.
+
+Répétition locale du 22 décembre 2026 : registre de 72 à 78, fichier sauté refusé, rejeu refusé, empreintes enregistrées identiques à celles du tableau, 68 contrôles SQL réussis.
 
 ## 3. Fonctions serveur
 
@@ -104,11 +142,11 @@ Du plus léger au plus lourd :
 | Une entreprise | Retirer l'exception | Fonction fermée pour elle, données conservées |
 | Une fonction | Mode `closed` | Fermeture pour tous |
 | Commande IA | Arrêt d'urgence IA | Bouton masqué au prochain chargement. **Attention : arrête aussi les autres fonctions IA.** |
-| Interface | Rétablir le Worker précédent | Voir ci-dessous |
+| Interface | Publier l'interface précédente **adaptée** | Voir ci-dessous et [REPLI_INTERFACE_V26](REPLI_INTERFACE_V26.md) |
 | Fonctions serveur | Republier la version précédente | L'ancienne `edit-estimate-command` masque le bouton |
 | Base | **Ne pas défaire.** Migration corrective si besoin. | Aucune perte de devis |
 
-**Interface précédente sur la nouvelle base.** `tests/rollback-journeys.e2e.mjs` joue, dans un navigateur et sur PostgreSQL, le candidat, puis l'interface servie en production (`80a2740`), puis de nouveau le candidat, sur les mêmes données :
+**Interface précédente sur la nouvelle base.** `tests/rollback-journeys.e2e.mjs` joue, dans un navigateur et sur PostgreSQL, l'interface servie en production (`80a2740`) avant migration, puis les migrations, le candidat, l'interface précédente adaptée et de nouveau le candidat, sur les mêmes données :
 
 | Parcours | Interface précédente |
 | --- | --- |
@@ -116,12 +154,12 @@ Du plus léger au plus lourd :
 | Devis importés | Restent des devis normaux, lisibles et modifiables |
 | Devis acceptés | Lisibles, figés, empreinte identique |
 | Bibliothèque et import | Écrans absents, données conservées, retrouvées au retour |
-| Chantiers | Inchangés pour les dirigeants et administrateurs. **Liste vide pour les simples membres.** |
+| Chantiers | Inchangés pour les dirigeants et administrateurs. Les simples membres gardent la liste, sans budget ni marge. **Sans l'adaptation, leur liste serait vide.** |
 | Coûts internes | Toujours protégés : la règle est dans la base |
 
 ## 8. Accords nécessaires
 
-1. Lecture de l'isolat (étape 1).
+1. Lecture de l'isolat (étape 1) : faite le 22 décembre 2026, à refaire juste avant l'application.
 2. Sauvegarde, puis application des six migrations.
 3. Publication des deux fonctions serveur.
 4. Publication du Worker de qualification.

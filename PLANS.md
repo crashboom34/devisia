@@ -3,7 +3,7 @@
 ## 22 décembre 2026 · Consolidation V2.1 à V2.6 · suite
 
 1. Fait : branche publiée, PR #55 en brouillon, CI complète.
-2. Sur accord, suivre la [procédure de qualification privée](docs/operations/QUALIFICATION_PRIVEE_V26.md), étape par étape, en commençant par la lecture seule de l'isolat.
+2. Fait : isolat lu en lecture seule. Sur accord, suivre la suite de la [procédure de qualification privée](docs/operations/QUALIFICATION_PRIVEE_V26.md), étape par étape, en commençant par l'[interface de repli adaptée](docs/operations/REPLI_INTERFACE_V26.md) et la sauvegarde.
 3. En parallèle, faire valider la présentation de la TVA après remise par un expert-comptable.
 4. Après accord, développer les quotas dédiés de la commande IA, puis mesurer un échantillon payant borné.
 5. Ensuite seulement, démarrer les lots suivants dans l'[ordre proposé](docs/product/DEPENDANCES-PROCHAINS-LOTS.md), par les tâches issues d'un devis accepté.

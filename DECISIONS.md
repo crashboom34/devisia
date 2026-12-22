@@ -24,6 +24,8 @@ Choix techniques qui en découlent :
 - **Budget d'un chantier.** Le budget enregistré n'est pas réécrit. Sa couverture est ajoutée, et une marge incomplète est « non calculable ».
 - **Disponibilité de la commande IA.** L'interface interroge la fonction publiée et reste fermée au moindre doute.
 - **Repli.** La base n'est jamais défaite. La CI rejoue l'interface servie en production, à actualiser à chaque publication.
+- **Liste des chantiers après repli.** Corrigée dans l'interface de repli, sur une page, et non dans la base. Rouvrir la table aux membres rendrait le budget lisible ; déplacer le budget toucherait quatre fonctions comptables.
+- **Isolat.** Il a son propre fichier de profils, lié à son identifiant. Les migrations s'y appliquent une par une, avec contrôle du registre dans la même transaction.
 
 ## 17 décembre 2026 · A · Qualification 71 et toiture
 
