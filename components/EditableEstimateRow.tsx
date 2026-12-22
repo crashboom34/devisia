@@ -53,6 +53,8 @@ export default function EditableEstimateRow({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const margin = viewMode === 'internal' ? calculateMargin(item) : null;
 
+  const lineNumber = `${categoryIndex + 1}.${itemIndex + 1}`;
+
   const handleChange = (field: keyof EstimateItem, value: string) => {
     // An emptied internal cost is unknown, not free.
     if ((field === 'materials_cost' || field === 'labor_cost') && value === '') return onItemChange(categoryIndex, itemIndex, field, undefined);
@@ -102,6 +104,8 @@ export default function EditableEstimateRow({
             {isEditing ? (
               <Input
                 type="number"
+                inputMode="decimal"
+                aria-label={`Quantité, ligne ${lineNumber}`}
                 value={item.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
                 className="h-8 text-sm w-20 bg-brand-darkLight border-gray-700 text-white"
@@ -115,6 +119,7 @@ export default function EditableEstimateRow({
           <td className="w-20 p-3 text-center text-xs text-gray-300">
             {isEditing ? (
               <Input
+                aria-label={`Unité, ligne ${lineNumber}`}
                 value={item.unit}
                 onChange={(e) => handleChange('unit', e.target.value)}
                 className="h-8 text-xs w-20 bg-brand-darkLight border-gray-700 text-white"
@@ -127,6 +132,8 @@ export default function EditableEstimateRow({
             {isEditing ? (
               <Input
                 type="number"
+                inputMode="decimal"
+                aria-label={`Prix unitaire HT, ligne ${lineNumber}`}
                 value={item.unit_price_ht}
                 onChange={(e) => handleChange('unit_price_ht', e.target.value)}
                 className="h-8 text-sm w-28 bg-brand-darkLight border-gray-700 text-white"
@@ -142,6 +149,8 @@ export default function EditableEstimateRow({
             {isEditing ? (
               <Input
                 type="number"
+                inputMode="decimal"
+                aria-label={`TVA (%), ligne ${lineNumber}`}
                 value={item.tva_percent}
                 onChange={(e) => handleChange('tva_percent', e.target.value)}
                 className="h-8 text-xs w-16 bg-brand-darkLight border-gray-700 text-white"
@@ -160,10 +169,10 @@ export default function EditableEstimateRow({
       {viewMode === 'internal' && (
         <>
           <td className="p-3 text-right text-sm text-gray-300">
-            {isEditing ? <Input type="number" inputMode="decimal" aria-label="Coût matériaux" placeholder="Inconnu" value={item.materials_cost ?? ''} onChange={(e) => handleChange('materials_cost', e.target.value)} className="h-8 w-24 bg-brand-darkLight border-gray-700 text-white" min="0" step="0.01" /> : (typeof item.materials_cost === 'number' ? formatCurrency(item.materials_cost) : '—')}
+            {isEditing ? <Input type="number" inputMode="decimal" aria-label={`Coût matériaux, ligne ${lineNumber}`} placeholder="Inconnu" value={item.materials_cost ?? ''} onChange={(e) => handleChange('materials_cost', e.target.value)} className="h-8 w-24 bg-brand-darkLight border-gray-700 text-white" min="0" step="0.01" /> : (typeof item.materials_cost === 'number' ? formatCurrency(item.materials_cost) : '—')}
           </td>
           <td className="p-3 text-right text-sm text-gray-300">
-            {isEditing ? <Input type="number" inputMode="decimal" aria-label="Coût main-d’œuvre" placeholder="Inconnu" value={item.labor_cost ?? ''} onChange={(e) => handleChange('labor_cost', e.target.value)} className="h-8 w-24 bg-brand-darkLight border-gray-700 text-white" min="0" step="0.01" /> : (typeof item.labor_cost === 'number' ? formatCurrency(item.labor_cost) : '—')}
+            {isEditing ? <Input type="number" inputMode="decimal" aria-label={`Coût main-d’œuvre, ligne ${lineNumber}`} placeholder="Inconnu" value={item.labor_cost ?? ''} onChange={(e) => handleChange('labor_cost', e.target.value)} className="h-8 w-24 bg-brand-darkLight border-gray-700 text-white" min="0" step="0.01" /> : (typeof item.labor_cost === 'number' ? formatCurrency(item.labor_cost) : '—')}
           </td>
           <td className="p-3 text-right text-brand-green font-semibold text-sm">
             {margin ? formatCurrency(margin.margin) : '—'}
@@ -184,6 +193,7 @@ export default function EditableEstimateRow({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label="Supprimer la ligne"
                 className="h-8 w-8 p-0 text-red-400 hover:text-red-300 hover:bg-red-500/10"
               >
                 <Trash2 className="h-4 w-4" />
