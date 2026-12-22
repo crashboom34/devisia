@@ -277,6 +277,7 @@ async function journey(width) {
   await dialog.getByLabel('Quantité, lot 1, ligne 1').fill('27,5');
   await dialog.getByLabel('Prix unitaire HT, lot 2, ligne 2').fill('9,55');
   await dialog.getByText(/^Écart de/).waitFor();
+  await dialog.getByText(/Corrigée par vous : 412,50.€ · le PDF indique 375,00.€/).waitFor();
   assert(plain(await dialog.getByText(/^Total recalculé/).textContent()).includes('2 134,40 € HT · 2 390,03 € TTC'), `${width}px: import total`);
   await checkLayout('1-import');
   await dialog.getByRole('button', { name: 'Créer le devis brouillon' }).dblclick();

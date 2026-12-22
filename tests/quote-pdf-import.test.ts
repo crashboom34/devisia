@@ -3,10 +3,12 @@ import {
   analyzeQuoteRows,
   buildImportPayload,
   groupPdfRows,
+  importLineCheck,
   parseFrenchAmount,
   parseItemRow,
   reconcileImportTotal,
   type ImportCategory,
+  type ImportLine,
   type PdfRow,
 } from '../lib/quote-pdf-import';
 
@@ -288,5 +290,27 @@ describe('rapprochement avec le total imprimé', () => {
     [2096, null, 'absent', null],
   ] as const)('%d contre %s : %s', (computed, printed, status, difference) => {
     expect(reconcileImportTotal(computed, printed)).toEqual({ status, difference });
+  });
+});
+
+describe('contrôle affiché après correction', () => {
+  const line = (patch: Partial<ImportLine>): ImportLine => ({
+    key: 'k', included: true, poste: 'Dépose', description: '', quantity: 25, unit: 'm²', unitPriceHt: 15,
+    readTotalHt: 375, vatPercent: null, status: 'verifiee', page: 1, ...patch,
+  });
+
+  it('garde le constat de lecture tant que rien n’est corrigé', () => {
+    expect(importLineCheck(line({}))).toBe('verifiee');
+    expect(importLineCheck(line({ status: 'deduite' }))).toBe('deduite');
+    expect(importLineCheck(line({ status: 'ecart', quantity: 18 }))).toBe('ecart');
+  });
+
+  it('ne présente plus comme contrôlée une ligne dont le montant a changé', () => {
+    expect(importLineCheck(line({ quantity: 27.5, edited: true }))).toBe('modifiee');
+    expect(importLineCheck(line({ quantity: Number.NaN, edited: true }))).toBe('modifiee');
+  });
+
+  it('reconnaît une correction qui redonne le total imprimé', () => {
+    expect(importLineCheck(line({ status: 'ecart', quantity: 18, unitPriceHt: 9.7222, readTotalHt: 175, edited: true }))).toBe('verifiee');
   });
 });

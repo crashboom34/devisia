@@ -1,14 +1,14 @@
 'use client';
 
 import { useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, CheckCircle2, FileUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileUp, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatCurrencyEUR } from '@/lib/pricing/engine';
+import { formatCurrencyEUR, roundCents } from '@/lib/pricing/engine';
 import {
-  analyzeQuoteRows, buildImportPayload, createImportedQuote, groupPdfRows, PdfImportError, reconcileImportTotal, VAT_RATES,
+  analyzeQuoteRows, buildImportPayload, createImportedQuote, groupPdfRows, importLineCheck, PdfImportError, reconcileImportTotal, VAT_RATES,
   type ImportCategory, type ImportLine, type ImportSource,
 } from '@/lib/quote-pdf-import';
 
@@ -46,7 +46,7 @@ export default function PdfQuoteImportDialog({ projectId, onImported }: Props) {
   const payload = useMemo(() => buildImportPayload(categories, defaultVat), [categories, defaultVat]);
   const lines = categories.flatMap((category) => category.lines);
   const included = lines.filter((line) => line.included);
-  const toCheck = included.filter((line) => line.status !== 'verifiee').length;
+  const toCheck = included.filter((line) => ['deduite', 'ecart'].includes(importLineCheck(line))).length;
   const needsDefaultVat = included.some((line) => line.vatPercent === null);
   const reconciliation = reconcileImportTotal(payload.totals.ht, source?.documentTotalHt ?? null);
   const titleError = title.trim() === '' ? 'Le titre est obligatoire.' : title.trim().length > 160 ? 'Le titre dépasse 160 caractères.' : null;
@@ -110,7 +110,7 @@ export default function PdfQuoteImportDialog({ projectId, onImported }: Props) {
 
   function updateNumber(key: string, field: NumericField, value: string) {
     setDrafts((current) => ({ ...current, [`${key}:${field}`]: value }));
-    updateLine(key, { [field]: parseNumber(value) } as Partial<ImportLine>);
+    updateLine(key, { [field]: parseNumber(value), edited: true } as Partial<ImportLine>);
   }
 
   async function submit() {
@@ -283,10 +283,15 @@ export default function PdfQuoteImportDialog({ projectId, onImported }: Props) {
 }
 
 function LineStatus({ line }: { line: ImportLine }) {
-  if (line.status === 'verifiee') {
+  const check = importLineCheck(line);
+  if (check === 'modifiee') {
+    const amount = line.quantity * line.unitPriceHt;
+    return <p className="flex items-center gap-1 text-xs text-cyan-200"><Pencil className="h-3 w-3" aria-hidden="true" />Corrigée par vous{Number.isFinite(amount) ? ` : ${formatCurrencyEUR(roundCents(amount))}` : ''} · le PDF indique {formatCurrencyEUR(line.readTotalHt)}.</p>;
+  }
+  if (check === 'verifiee') {
     return <p className="flex items-center gap-1 text-xs text-emerald-300"><CheckCircle2 className="h-3 w-3" aria-hidden="true" />Contrôlée : quantité × prix = {formatCurrencyEUR(line.readTotalHt)}</p>;
   }
-  if (line.status === 'deduite') {
+  if (check === 'deduite') {
     return <p className="flex items-center gap-1 text-xs text-amber-300"><AlertTriangle className="h-3 w-3" aria-hidden="true" />À vérifier : seul le montant {formatCurrencyEUR(line.readTotalHt)} est imprimé, quantité supposée à 1.</p>;
   }
   return <p className="flex items-center gap-1 text-xs text-amber-300"><AlertTriangle className="h-3 w-3" aria-hidden="true" />À vérifier : le PDF indique {formatCurrencyEUR(line.readTotalHt)}, quantité × prix ne donne pas ce total.</p>;

@@ -37,6 +37,8 @@ export interface ImportLine {
   readTotalHt: number;
   vatPercent: number | null;
   status: ImportLineStatus;
+  /** Quantité ou prix corrigé pendant la relecture. */
+  edited?: boolean;
   page: number;
 }
 
@@ -430,6 +432,12 @@ export function buildImportPayload(categories: ImportCategory[], defaultVat: num
   });
   if (lineCount > IMPORT_LIMITS.lines) errors.push(`Un devis importé compte au plus ${IMPORT_LIMITS.lines} lignes.`);
   return { categories: errors.length ? [] : payload, totals, errors };
+}
+
+/** Constat à afficher : celui de la lecture, ou celui de la correction si la ligne a changé. */
+export function importLineCheck(line: Pick<ImportLine, 'status' | 'edited' | 'quantity' | 'unitPriceHt' | 'readTotalHt'>): ImportLineStatus | 'modifiee' {
+  if (!line.edited) return line.status;
+  return Math.abs(line.quantity * line.unitPriceHt - line.readTotalHt) < 0.011 ? 'verifiee' : 'modifiee';
 }
 
 export type ImportReconciliation =
