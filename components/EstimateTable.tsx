@@ -81,6 +81,10 @@ interface EstimateTableProps {
   canUseLibrary?: boolean;
   /** Commercial right to internal quote costs (`cost_engine_basic`), as required by quote_cost_items RLS. */
   canSeeMargins?: boolean;
+  /** Right of this person to internal costs. Without it the server has already removed them from the quote. */
+  internalCostsVisible?: boolean;
+  /** Owners and administrators only, as required by the update policy on quotes. */
+  canEdit?: boolean;
   /** Commercial right to the deterministic radar anti-oubli (`quote_gap_review`). */
   canUseRadar?: boolean;
 }
@@ -100,7 +104,7 @@ interface QuoteDocumentSettings {
   project_address?: string;
 }
 
-export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, canUseAiCommand = false, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, canUseRadar = false }: EstimateTableProps) {
+export default function EstimateTable({ estimate, projectTitle, projectId, projectClientName, canDuplicateQuote, canUseAiCommand = false, projectDescription, onRegenerate, canCreateJob = false, showAiModelName = false, initialView = 'detailed', organizationId, canUseLibrary = false, canSeeMargins = false, internalCostsVisible = false, canEdit = false, canUseRadar = false }: EstimateTableProps) {
   const router = useRouter();
   const normalizedEstimate = useMemo(() => {
     const canDeriveTotals = estimate.categories.every((category) => category.items.every((item) =>
@@ -544,7 +548,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                     className="text-xs sm:text-sm"
                   />
                 )}
-                <Button
+                {canEdit && internalCostsVisible && <Button
                   variant="outline"
                   size="sm"
                   onClick={() => startEditing()}
@@ -553,7 +557,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
                 >
                   <Edit2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
                   {estimate.quote_status === 'draft' ? 'Modifier' : 'Devis figé'}
-                </Button>
+                </Button>}
               </>
             ) : (
               <>
@@ -618,10 +622,10 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
 
         <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)} className="w-full">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <TabsList className="grid w-full sm:w-auto grid-cols-3 sm:grid-cols-3 bg-brand-darkLight border-gray-800">
+            <TabsList className={`grid w-full sm:w-auto ${internalCostsVisible ? 'grid-cols-3' : 'grid-cols-2'} bg-brand-darkLight border-gray-800`}>
               <TabsTrigger value="client" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Devis client</TabsTrigger>
               <TabsTrigger value="detailed" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Chiffrage</TabsTrigger>
-              <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>
+              {internalCostsVisible && <TabsTrigger value="internal" className="text-xs sm:text-sm data-[state=active]:bg-brand-green data-[state=active]:text-white">Rentabilité</TabsTrigger>}
             </TabsList>
             <Button type="button" variant="outline" size="sm" disabled={isEditing || isPrinting || documentSettingsLoading} onClick={() => { if (isLegacyAcceptedQuote) toast.warning('Copie historique reconstituée : elle ne remplace pas l’original signé.'); else if (clientExport.missingInformation.length) toast.warning('Le document contient des informations à compléter avant envoi.'); setIsPrinting(true); }} className="w-full sm:w-auto text-xs sm:text-sm border-gray-700 text-gray-300 hover:bg-brand-darkLight">
               <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
@@ -777,7 +781,7 @@ export default function EstimateTable({ estimate, projectTitle, projectId, proje
 
                           {isEditing && <div className="grid grid-cols-4 gap-2"><Button type="button" variant="outline" size="sm" aria-label="Monter la ligne" disabled={itemIndex === 0} onClick={() => moveItem(catIndex, itemIndex, -1)} className="min-h-11"><ArrowUp className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Descendre la ligne" disabled={itemIndex === category.items.length - 1} onClick={() => moveItem(catIndex, itemIndex, 1)} className="min-h-11"><ArrowDown className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Dupliquer la ligne" onClick={() => duplicateItem(catIndex, itemIndex)} className="min-h-11"><Copy className="h-4 w-4" /></Button><Button type="button" variant="outline" size="sm" aria-label="Supprimer la ligne" onClick={() => handleDeleteItem(catIndex, itemIndex)} className="min-h-11 text-red-300"><Trash2 className="h-4 w-4" /></Button></div>}
 
-                          {viewMode === 'detailed' && !isEditing && (typeof item.materials_cost === 'number' || typeof item.labor_cost === 'number') && (
+                          {internalCostsVisible && viewMode === 'detailed' && !isEditing && (typeof item.materials_cost === 'number' || typeof item.labor_cost === 'number') && (
                             <div className="text-xs text-gray-500 pt-2 border-t border-gray-800 space-y-1">
                               {typeof item.materials_cost === 'number' && (
                                 <div className="text-gray-400">Matériaux: {formatCurrency(item.materials_cost)}</div>

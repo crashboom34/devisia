@@ -3,23 +3,25 @@
 // Specification: docs/ai/COMMANDE-IA-DEVIS-V21.md
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 import { executeAiRequest } from '../_shared/ai-gateway.ts';
+import { isProviderConfigured } from '../_shared/ai-provider.ts';
 import { selectAiRoute } from '../_shared/ai-router.ts';
 import {
   proposeQuoteCommand,
   QuoteCommandHttpError,
   toSafeQuoteCommandError,
 } from '../_shared/quote-command-handler.ts';
+import { quoteCommandStatus } from '../_shared/quote-command-status.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
   'Access-Control-Expose-Headers': 'X-Correlation-Id',
 };
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: corsHeaders });
-  if (req.method !== 'POST') return new Response(null, { status: 405, headers: corsHeaders });
+  if (req.method !== 'POST' && req.method !== 'GET') return new Response(null, { status: 405, headers: corsHeaders });
   const correlationId = crypto.randomUUID();
 
   try {
@@ -33,6 +35,18 @@ Deno.serve(async (req: Request) => {
     if (!authHeader?.startsWith('Bearer ')) throw new QuoteCommandHttpError(401, 'unauthorized', 'Authentification requise.');
     const { data: { user }, error: authError } = await supabase.auth.getUser(authHeader.slice('Bearer '.length));
     if (authError || !user) throw new QuoteCommandHttpError(401, 'unauthorized', 'Authentification requise.');
+    if (req.method === 'GET') {
+      const status = await quoteCommandStatus({
+        providerConfigured: () => isProviderConfigured('openai') || isProviderConfigured('openrouter'),
+        async emergencyStop() {
+          const { data, error } = await supabase.from('ai_system_settings').select('emergency_stop').eq('id', true).maybeSingle();
+          return error || typeof data?.emergency_stop !== 'boolean' ? null : data.emergency_stop;
+        },
+      });
+      return new Response(JSON.stringify(status), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Correlation-Id': correlationId },
+      });
+    }
     const body = await req.json().catch(() => null);
 
     const proposal = await proposeQuoteCommand({

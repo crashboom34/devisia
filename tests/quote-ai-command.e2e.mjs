@@ -31,6 +31,7 @@ const estimatePatches = [];
 let commandMode = 'proposal';
 let memberRole = 'owner';
 let aiRight = true;
+let commandReady = true;
 
 function makeJwt(payload) {
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -113,6 +114,8 @@ const mockApi = http.createServer(async (request, response) => {
   }
   if (url.pathname === '/functions/v1/edit-estimate-command') {
     if (!authorized) return json(response, 401, { success: false, error: 'Session expirée.' });
+    // Availability probe: the button is shown only once the published function has answered.
+    if (request.method === 'GET') return json(response, 200, { function: 'edit-estimate-command', contract: 'quote-command-v1', ready: commandReady });
     commandRequests.push(await readBody(request));
     if (commandMode === 'stale') {
       return json(response, 409, { success: false, code: 'stale_revision', error: 'Ce devis a changé depuis son affichage. Rechargez la page. Votre devis n’a pas été modifié.', correlationId: 'corr-e2e-2' });
@@ -275,16 +278,22 @@ try {
   assert(mobile.pageErrors.length === 0, `Page errors: ${mobile.pageErrors.join(' | ')}`);
   await mobile.context.close();
 
-  // The server refuses ordinary members and organizations without the AI right: the entry is not shown.
-  for (const [role, right] of [['member', true], ['owner', false]]) {
+  // Ordinary members, organizations without the AI right, function closed on the server: the entry is not shown.
+  for (const [role, right, ready] of [['member', true, true], ['owner', false, true], ['owner', true, false]]) {
     memberRole = role;
     aiRight = right;
+    commandReady = ready;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.addInitScript((value) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(value)); }, storedSession);
     const page = await context.newPage();
+    const probe = role === 'owner' && right
+      ? page.waitForResponse((response) => response.url().endsWith('/functions/v1/edit-estimate-command') && response.request().method() === 'GET') : null;
     await page.goto(`${appOrigin}/project/${PROJECT_ID}?devis=${ESTIMATE_ID}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Modifier' && !button.disabled), null, { timeout: 60_000 });
-    assert(await page.getByRole('button', { name: 'Modifier avec l’IA' }).count() === 0, `AI entry shown for role ${role}, right ${right}`);
+    await page.getByRole('button', { name: 'Exporter PDF' }).waitFor({ timeout: 60_000 });
+    await probe;
+    await page.waitForTimeout(300);
+    assert(await page.getByRole('button', { name: 'Modifier', exact: true }).count() === (role === 'owner' ? 1 : 0), `Manual edition for role ${role}`);
+    assert(await page.getByRole('button', { name: 'Modifier avec l’IA' }).count() === 0, `AI entry shown for role ${role}, right ${right}, ready ${ready}`);
     await context.close();
   }
 

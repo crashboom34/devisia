@@ -43,6 +43,8 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { toast } from 'sonner';
 import ProjectRefinement from '@/components/ProjectRefinement';
 import PreliminaryEstimateCard from '@/components/PreliminaryEstimateCard';
+import { fetchQuoteCommandReady } from '@/lib/quote-command-status';
+import { internalCostsVisible } from '@/lib/internal-costs';
 import { getOrganizationEntitlements, hasEntitlement } from '@/lib/entitlements';
 import { estimateTtcAfterDiscount } from '@/lib/manual-estimate';
 import { cn } from '@/lib/utils';
@@ -141,6 +143,12 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
     };
   }, [authLoading, projectId, user]);
 
+  const probeAiCommand = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    setCanUseAiCommand(Boolean(session && url) && await fetchQuoteCommandReady({ url: url!, token: session!.access_token }));
+  };
+
   const loadProject = async () => {
     if (!user) return;
     try {
@@ -172,7 +180,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
       const isAdmin = !membership.error && ['owner', 'admin'].includes(membership.data?.role);
       setCanDuplicateQuote(isAdmin);
       // Same two conditions as the edit-estimate-command function and its AI route.
-      setCanUseAiCommand(isAdmin && hasEntitlement(access.entitlements, 'quote_review'));
+      // Shown only once the published function has confirmed it is available.
+      if (isAdmin && hasEntitlement(access.entitlements, 'quote_review')) void probeAiCommand();
+      else setCanUseAiCommand(false);
       setCanUseLibrary(isAdmin && hasEntitlement(access.entitlements, 'library_assemblies'));
       setCanSeeMargins(hasEntitlement(access.entitlements, 'cost_engine_basic'));
       setCanUseRadar(hasEntitlement(access.entitlements, 'quote_gap_review'));
@@ -609,7 +619,9 @@ export default function ProjectDetailClient({ projectId, focusedQuoteId, intent 
                             canUseAiCommand={canUseAiCommand}
                             organizationId={project.organization_id}
                             canUseLibrary={canUseLibrary}
-                            canSeeMargins={canSeeMargins}
+                            canSeeMargins={canSeeMargins && internalCostsVisible(estimate, canDuplicateQuote)}
+                            internalCostsVisible={internalCostsVisible(estimate, canDuplicateQuote)}
+                            canEdit={canDuplicateQuote}
                             canUseRadar={canUseRadar}
                             projectDescription={project.description}
                             onRegenerate={() => user && loadProject()}

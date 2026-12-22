@@ -89,9 +89,12 @@ update public.projects set client_name = 'Client source', client_address = '1 ru
 set role authenticated;
 select pg_temp.ok((:'import_command') is not null, 'commande préparée');
 :import_command;
+-- The lines of a quote are read through the RPC only; the checks below read them as the database owner.
+reset role;
 select pg_temp.ok((select quote_status = 'draft' and not is_active and total_ht = 406.01 and total_tva = 43.70 and total_ttc = 449.71
     and client_name = 'Client source' and categories::text not like '%materials_cost%' from public.estimates where id = :'import_id'),
   'import : brouillon inactif, montants du serveur, TVA mixte, coûts reçus ignorés');
+set role authenticated;
 :import_command;
 select pg_temp.ok((select count(*) = 1 from public.estimates where id = :'import_id')
   and pg_temp.expect_state(replace(:'import_command', 'Reprise PDF', 'Autre titre'), '23505')
@@ -105,11 +108,13 @@ select pg_temp.ok((select count(*) = 2 and bool_and(source = 'estimate-unallocat
 set role authenticated;
 select (public.save_quote_assembly(:'business', null, null, 'Peinture murs', '', 'm²', 32, 10, 8, 20, 36, 'Tarif 2026', current_date))->>'id' as assembly_id \gset
 select pg_temp.ok(jsonb_array_length(public.list_quote_assemblies(:'business', 'PEINTURE')) = 1, 'bibliothèque : ouvrage enregistré et retrouvé');
+reset role;
 select pg_temp.priced(jsonb_build_array(
     (categories->0->'items'->0) || '{"quantity":30}',
     categories->1->'items'->0,
     '{"cost_line_key":"new-26000000-0000-4000-8000-0000000000aa","poste":"Peinture murs","description":"","quantity":25,"unit":"m²","unit_price_ht":32,"tva_percent":10,"materials_cost":200,"labor_cost":300,"cost_price":500}'::jsonb
   )) as edited, revision as revision from public.estimates where id = :'import_id' \gset
+set role authenticated;
 update public.estimates set categories = :'edited', total_ht = 1281.01, total_tva = 131.20, total_ttc = 1412.21, total_amount = 1412.21,
   discount_percent = 5, discount_amount = 70.61 where id = :'import_id' and quote_status = 'draft' and revision = :revision;
 select pg_temp.ok((select total_ht = 1281.01 and discount_amount = 70.61 and revision > :revision from public.estimates where id = :'import_id'),
@@ -127,11 +132,13 @@ select pg_temp.ok((select sum(unit_cost_cents) filter (where category = 'materia
 set role authenticated;
 select public.duplicate_quote(:'import_id', 'Copie cible', :'copy_id', :'target') is not null;
 select public.duplicate_quote(:'import_id', 'Copie cible', :'copy_id', :'target') is not null;
+reset role;
 select pg_temp.ok((select count(*) = 1 and bool_and(e.project_id = :'target' and e.quote_status = 'draft' and not e.is_active and e.client_name = 'Client cible'
     and e.project_address = '4 rue Cible' and e.total_ttc = 1412.21 and e.discount_amount = 70.61 and e.estimate_data->>'origin' is null)
   from public.estimates e where e.id = :'copy_id'), 'copie : une seule, client du projet cible, montants et remise identiques, provenance PDF non reprise');
 select pg_temp.ok((select count(*) = 0 from public.estimates a, public.estimates b, jsonb_path_query(a.categories, '$[*].items[*].cost_line_key') x,
     jsonb_path_query(b.categories, '$[*].items[*].cost_line_key') y where a.id = :'import_id' and b.id = :'copy_id' and x = y), 'copie : nouvelles clés de ligne');
+set role authenticated;
 select public.duplicate_quote(:'import_id', 'Copie même projet', :'same_copy') is not null;
 select pg_temp.ok((select project_id = :'project' and client_name = 'Client source' from public.estimates where id = :'same_copy'),
   'copie : ancienne signature à trois arguments compatible avec l’interface déjà en production');
@@ -144,14 +151,16 @@ select pg_temp.ok((select sum(unit_cost_cents) filter (where category = 'materia
 -- 6. Acceptance freezes the quote; it can still be a model for a new draft.
 set role authenticated;
 select public.accept_estimate_and_create_job(:'copy_id') is not null;
+reset role;
 select md5(to_jsonb(e)::text) as accepted_state from public.estimates e where id = :'copy_id' \gset
+set role authenticated;
 with frozen as (update public.estimates set quote_title = 'Modifié après accord' where id = :'copy_id' returning 1)
 select pg_temp.ok((select count(*) = 0 from frozen), 'devis accepté : aucune ligne modifiable par l’administrateur');
 select public.duplicate_quote(:'copy_id', 'Nouveau brouillon', :'second_copy', :'project') is not null;
+reset role;
 select pg_temp.ok((select quote_status = 'draft' and not is_active from public.estimates where id = :'second_copy')
   and not exists (select from public.jobs where source_estimate_id = :'second_copy')
   and (select md5(to_jsonb(e)::text) = :'accepted_state' from public.estimates e where id = :'copy_id'), 'devis accepté : copie en brouillon, original inchangé');
-reset role;
 
 -- 7. Tenant isolation, ordinary members and anonymous callers.
 select pg_temp.as_actor(:'starter');

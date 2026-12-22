@@ -19,6 +19,7 @@ import { estimatedCostAtCompletion, validateDailyMinutes, type ActualCostLine, t
 import type { ChangeOrderStatus } from '@/lib/job-intelligence';
 import { normalizeJobCostCatalogKey } from '@/lib/job-cost-catalog';
 import { formatCurrencyEUR } from '@/lib/pricing/engine';
+import { costCoverageNotice, reliableMarginCents, type CostCoverage } from '@/lib/internal-costs';
 
 type CostCategory = ActualCostLine['category'];
 
@@ -41,6 +42,7 @@ interface FinancialSummary {
   current_margin_cents: number;
   planned_by_category: Record<BudgetCategory, number>;
   actual_by_category: Record<BudgetCategory, number>;
+  cost_coverage?: CostCoverage | null;
 }
 interface CostRow { id: string; category: CostCategory; description: string; amount_ht_cents: number; incurred_on: string }
 interface CatalogRow { id: string; category: CostCategory; description: string; description_key: string; amount_ht_cents: number; use_count: number }
@@ -93,6 +95,7 @@ export default function JobDetailPage() {
   const [historicalReferences, setHistoricalReferences] = useState<PerformanceSnapshotRow[]>([]);
   const [projectType, setProjectType] = useState<string | null>(null);
   const [canUseHistory, setCanUseHistory] = useState(false);
+  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [costCategory, setCostCategory] = useState<CostCategory>('material');
   const [costDescription, setCostDescription] = useState('');
@@ -116,15 +119,16 @@ export default function JobDetailPage() {
     const loadedJob = jobResult.data as Job;
     const access = await getOrganizationEntitlements(loadedJob.organization_id);
     const historyEnabled = hasEntitlement(access.entitlements, 'historical_cost_learning');
-    const [summaryResult, costsResult, timeResult, employeesResult, changeOrdersResult, classificationResult] = await Promise.all([
+    const [summaryResult, costsResult, timeResult, employeesResult, changeOrdersResult, classificationResult, membershipResult] = await Promise.all([
       supabase.rpc('get_job_financial_summary', { p_job_id: params.id }),
       supabase.from('job_cost_entries').select('id, category, description, amount_ht_cents, incurred_on').eq('job_id', params.id).order('incurred_on', { ascending: false }).order('id', { ascending: false }).limit(8),
       supabase.from('time_entries').select('id, minutes, work_date, employees(first_name,last_name)').eq('job_id', params.id).order('work_date', { ascending: false }).order('id', { ascending: false }).limit(8),
       supabase.from('employees').select('id, first_name, last_name, direct_hourly_cost_cents, employer_monthly_cost_cents, contracted_weekly_minutes').eq('organization_id', loadedJob.organization_id).eq('status', 'active').order('last_name'),
       supabase.from('job_change_orders').select('id, title, description, status, sold_delta_cents, planned_cost_delta_cents, cost_category, approved_on, created_at').eq('job_id', params.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(6),
       supabase.from('quote_classifications').select('project_type').eq('project_id', loadedJob.source_project_id).maybeSingle(),
+      supabase.from('organization_members').select('role').eq('organization_id', loadedJob.organization_id).eq('user_id', user.id).maybeSingle(),
     ]);
-    const firstError = [summaryResult, costsResult, timeResult, employeesResult, changeOrdersResult, classificationResult]
+    const firstError = [summaryResult, costsResult, timeResult, employeesResult, changeOrdersResult, classificationResult, membershipResult]
       .find((result) => result.error)?.error;
     if (firstError) throw firstError;
     let loadedSnapshots: PerformanceSnapshotRow[] = [];
@@ -158,6 +162,7 @@ export default function JobDetailPage() {
     setEmployees((employeesResult.data || []) as Employee[]);
     setChangeOrders((changeOrdersResult.data || []) as ChangeOrderRow[]);
     setCanUseHistory(historyEnabled);
+    setCanManage(['owner', 'admin'].includes(membershipResult.data?.role));
     setSnapshots(loadedSnapshots);
     const loadedProjectType = classificationResult.data?.project_type || null;
     setProjectType(loadedProjectType);
@@ -296,7 +301,7 @@ export default function JobDetailPage() {
 
   if (loading || authLoading || !user) return <DashboardLayout><div className="py-20 text-center text-slate-400">Chargement…</div></DashboardLayout>;
   if (loadError) return <DashboardLayout><div role="alert" className="py-20 text-center text-slate-400">Les données financières sont indisponibles. <button type="button" className="text-cyan-400 underline" onClick={() => void refresh()}>Réessayer</button></div></DashboardLayout>;
-  if (!job || job.id !== params.id || !summary) return <DashboardLayout><div className="py-20 text-center text-slate-400">Chantier introuvable ou non accessible.</div></DashboardLayout>;
+  if (!job || job.id !== params.id || !summary) return <DashboardLayout><div className="py-20 text-center text-slate-400">Chantier introuvable, ou données de rentabilité réservées aux dirigeants et aux personnes habilitées.</div></DashboardLayout>;
   let forecastCostCents: number | null = null;
   let forecastTooLarge = false;
   try {
@@ -305,8 +310,11 @@ export default function JobDetailPage() {
     if (!(error instanceof Error)) throw error;
     forecastTooLarge = true;
   }
+  const initialMarginCents = reliableMarginCents(summary.initial_sold_total_ht_cents - summary.initial_budget_cents, summary.cost_coverage);
+  const plannedMarginCents = reliableMarginCents(summary.planned_margin_cents, summary.cost_coverage);
+  const coverageNotice = costCoverageNotice(summary.cost_coverage);
   const projectedMarginCents = forecastCostCents === null ? null : summary.revised_sold_total_ht_cents - forecastCostCents;
-  const projectedVarianceCents = forecastCostCents === null ? null : summary.revised_budget_cents - forecastCostCents;
+  const projectedVarianceCents = forecastCostCents === null || plannedMarginCents === null ? null : summary.revised_budget_cents - forecastCostCents;
   const actualVarianceCents = summary.actual_cost_cents - summary.revised_budget_cents;
   const metrics = [
     { label: summary.approved_change_order_count ? 'Vendu révisé' : 'Vendu HT', value: summary.revised_sold_total_ht_cents, icon: Euro, color: 'text-cyan-400' },
@@ -331,9 +339,12 @@ export default function JobDetailPage() {
 
         {summary.approved_change_order_count > 0 && <div className="flex gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-sm text-cyan-100"><CheckCircle2 className="h-5 w-5 shrink-0" /><span>{summary.approved_change_order_count} avenant{summary.approved_change_order_count > 1 ? 's' : ''} accepté{summary.approved_change_order_count > 1 ? 's' : ''} : vendu {formatCurrencyEUR(summary.initial_sold_total_ht_cents / 100)} → {formatCurrencyEUR(summary.revised_sold_total_ht_cents / 100)}, budget {formatCurrencyEUR(summary.initial_budget_cents / 100)} → {formatCurrencyEUR(summary.revised_budget_cents / 100)}.</span></div>}
 
-        {summary.actual_cost_cents > summary.revised_budget_cents && <div className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200"><AlertTriangle className="h-5 w-5 shrink-0" /><span>Les coûts réels dépassent le budget de référence de {formatCurrencyEUR(actualVarianceCents / 100)}.</span></div>}
+        {coverageNotice && <div role="note" className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200"><AlertTriangle className="h-5 w-5 shrink-0" /><span>{coverageNotice}</span></div>}
 
-        <div className="grid lg:grid-cols-2 gap-5">
+        {plannedMarginCents !== null && summary.actual_cost_cents > summary.revised_budget_cents && <div className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200"><AlertTriangle className="h-5 w-5 shrink-0" /><span>Les coûts réels dépassent le budget de référence de {formatCurrencyEUR(actualVarianceCents / 100)}.</span></div>}
+
+        {!canManage && <p className="text-sm text-slate-400">Consultation seule : les dépenses, heures et avenants sont saisis par un dirigeant ou un administrateur.</p>}
+        {canManage && <div className="grid lg:grid-cols-2 gap-5">
           <Card className="bg-slate-800/40 border-slate-700/40">
             <CardHeader><CardTitle className="text-white text-base">Ajouter un coût réel</CardTitle></CardHeader>
             <CardContent><form onSubmit={addCost} className="space-y-3">
@@ -360,13 +371,13 @@ export default function JobDetailPage() {
               <Button type="submit" variant="primary" className="w-full"><Clock3 className="h-4 w-4 mr-2" />Enregistrer le temps</Button>
             </form> : <p className="text-sm text-slate-400">Ajoutez d’abord un salarié dans Équipe. Cette fonction est réservée à Pro.</p>}</CardContent>
           </Card>
-        </div>
+        </div>}
 
         <div className="grid lg:grid-cols-2 gap-5">
           <Card className="bg-slate-800/40 border-slate-700/40">
             <CardHeader><CardTitle className="text-white text-base flex items-center gap-2"><FilePlus2 className="h-4 w-4 text-cyan-400" />Avenants</CardTitle></CardHeader>
             <CardContent className="space-y-5">
-              <form onSubmit={addChangeOrder} className="space-y-3">
+              {canManage && <form onSubmit={addChangeOrder} className="space-y-3">
                 <div><Label htmlFor="change-order-title">Objet de l’avenant</Label><Input id="change-order-title" value={changeOrderTitle} onChange={(event) => setChangeOrderTitle(event.target.value)} maxLength={160} placeholder="Ex. Remplacement du receveur" required /></div>
                 <div><Label htmlFor="change-order-description">Précision facultative</Label><Input id="change-order-description" value={changeOrderDescription} onChange={(event) => setChangeOrderDescription(event.target.value)} maxLength={1000} /></div>
                 <div className="grid grid-cols-2 gap-3">
@@ -379,7 +390,7 @@ export default function JobDetailPage() {
                 </div>
                 <p className="text-xs text-slate-500">Une valeur négative représente une réduction. Seuls les avenants acceptés modifient les indicateurs.</p>
                 <Button type="submit" variant="primary" className="w-full">Enregistrer l’avenant</Button>
-              </form>
+              </form>}
               <div className="space-y-2">
                 {changeOrders.length ? changeOrders.map((entry) => <div key={entry.id} className="rounded-lg border border-slate-700/50 p-3 text-sm"><div className="flex items-start justify-between gap-3"><div><p className="font-medium text-white">{entry.title}</p><p className="text-xs text-slate-500">{entry.status === 'approved' ? 'Accepté' : entry.status === 'draft' ? 'À valider' : 'Rejeté'} · {categoryLabels[entry.cost_category]}</p></div><span className={entry.status === 'approved' ? 'text-cyan-300' : 'text-slate-400'}>{entry.sold_delta_cents >= 0 ? '+' : ''}{formatCurrencyEUR(entry.sold_delta_cents / 100)}</span></div><p className="mt-1 text-xs text-slate-400">Impact budget : {entry.planned_cost_delta_cents >= 0 ? '+' : ''}{formatCurrencyEUR(entry.planned_cost_delta_cents / 100)}</p></div>) : <p className="text-sm text-slate-500">Aucun avenant enregistré.</p>}
               </div>
@@ -390,14 +401,14 @@ export default function JobDetailPage() {
             <CardHeader><CardTitle className="text-white text-base flex items-center gap-2"><BarChart3 className="h-4 w-4 text-amber-400" />Analyse des écarts</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               {categoryVariances.length ? categoryVariances.map(({ category, plannedCents, actualCents, varianceCents }) => <div key={category} className="rounded-lg border border-slate-700/50 p-3"><div className="flex items-center justify-between gap-3 text-sm"><span className="font-medium text-slate-200">{categoryLabels[category]}</span><span className={varianceCents > 0 ? 'text-red-300' : varianceCents < 0 ? 'text-emerald-300' : 'text-slate-400'}>{varianceCents > 0 ? '+' : ''}{formatCurrencyEUR(varianceCents / 100)}</span></div><div className="mt-1 flex justify-between text-xs text-slate-500"><span>Prévu {formatCurrencyEUR(plannedCents / 100)}</span><span>Réel {formatCurrencyEUR(actualCents / 100)}</span></div></div>) : <p className="text-sm text-slate-500">Les écarts apparaîtront dès que le budget ou le réel sera renseigné.</p>}
-              <div className="border-t border-slate-700/50 pt-3 text-sm"><div className="flex justify-between"><span className="text-slate-400">Marge initiale</span><span className="font-semibold text-white">{formatCurrencyEUR((summary.initial_sold_total_ht_cents - summary.initial_budget_cents) / 100)}</span></div><div className="mt-2 flex justify-between"><span className="text-slate-400">Marge prévue révisée</span><span className="font-semibold text-white">{formatCurrencyEUR(summary.planned_margin_cents / 100)}</span></div>{projectedMarginCents !== null && projectedVarianceCents !== null && <><div className="mt-2 flex justify-between"><span className="text-slate-400">Marge finale estimée</span><span className={projectedMarginCents >= 0 ? 'font-semibold text-emerald-300' : 'font-semibold text-red-300'}>{formatCurrencyEUR(projectedMarginCents / 100)}</span></div><div className="mt-2 flex justify-between"><span className="text-slate-400">Écart de marge projeté</span><span className={projectedVarianceCents >= 0 ? 'text-emerald-300' : 'text-red-300'}>{projectedVarianceCents > 0 ? '+' : ''}{formatCurrencyEUR(projectedVarianceCents / 100)}</span></div></>}</div>
+              <div className="border-t border-slate-700/50 pt-3 text-sm"><div className="flex justify-between"><span className="text-slate-400">Marge initiale</span><span className="font-semibold text-white">{initialMarginCents === null ? 'Non calculable' : formatCurrencyEUR(initialMarginCents / 100)}</span></div><div className="mt-2 flex justify-between"><span className="text-slate-400">Marge prévue révisée</span><span className="font-semibold text-white">{plannedMarginCents === null ? 'Non calculable' : formatCurrencyEUR(plannedMarginCents / 100)}</span></div>{projectedMarginCents !== null && <><div className="mt-2 flex justify-between"><span className="text-slate-400">Marge finale estimée</span><span className={projectedMarginCents >= 0 ? 'font-semibold text-emerald-300' : 'font-semibold text-red-300'}>{formatCurrencyEUR(projectedMarginCents / 100)}</span></div>{projectedVarianceCents !== null && <div className="mt-2 flex justify-between"><span className="text-slate-400">Écart de marge projeté</span><span className={projectedVarianceCents >= 0 ? 'text-emerald-300' : 'text-red-300'}>{projectedVarianceCents > 0 ? '+' : ''}{formatCurrencyEUR(projectedVarianceCents / 100)}</span></div>}</>}</div>
             </CardContent>
           </Card>
         </div>
 
         <Card className="bg-slate-800/40 border-slate-700/40">
           <CardHeader><CardTitle className="text-white text-base">Projection fin de chantier</CardTitle></CardHeader>
-          <CardContent className="space-y-4"><div className="grid sm:grid-cols-[1fr_auto] gap-4 items-end"><div><Label htmlFor="progress">Avancement physique (%)</Label><Input id="progress" inputMode="decimal" value={progress} onChange={(event) => setProgress(event.target.value)} placeholder="Ex. 70" /></div><div className="min-w-52"><p className="text-xs text-slate-500">Coût estimé à terminaison</p><p className="text-xl font-bold text-white">{forecastCostCents === null ? '—' : formatCurrencyEUR(forecastCostCents / 100)}</p>{forecastTooLarge && <p role="alert" className="text-xs text-amber-300">La projection dépasse le montant calculable.</p>}</div></div>{canUseHistory ? <><div className="flex flex-col sm:flex-row gap-3"><Button type="button" variant="outline" className="flex-1" disabled={savingSnapshot || forecastCostCents === null} onClick={() => captureSnapshot(false)}><History className="mr-2 h-4 w-4" />Archiver cet état</Button>{Number(progress.replace(',', '.')) === 100 && job.status !== 'completed' && <Button type="button" variant="primary" className="flex-1" disabled={savingSnapshot} onClick={() => captureSnapshot(true)}><CheckCircle2 className="mr-2 h-4 w-4" />Clôturer le chantier</Button>}</div>{snapshots[0] && <p className="text-xs text-slate-500">Dernier état archivé : version {snapshots[0].version}, {Number(snapshots[0].progress_percent).toLocaleString('fr-FR')} % le {new Date(snapshots[0].captured_at).toLocaleDateString('fr-FR')}.</p>}</> : <p className="text-xs text-slate-500">L’archivage des états et l’apprentissage historique sont disponibles avec l’offre Pro.</p>}</CardContent>
+          <CardContent className="space-y-4"><div className="grid sm:grid-cols-[1fr_auto] gap-4 items-end"><div><Label htmlFor="progress">Avancement physique (%)</Label><Input id="progress" inputMode="decimal" value={progress} onChange={(event) => setProgress(event.target.value)} placeholder="Ex. 70" /></div><div className="min-w-52"><p className="text-xs text-slate-500">Coût estimé à terminaison</p><p className="text-xl font-bold text-white">{forecastCostCents === null ? '—' : formatCurrencyEUR(forecastCostCents / 100)}</p>{forecastTooLarge && <p role="alert" className="text-xs text-amber-300">La projection dépasse le montant calculable.</p>}</div></div>{canUseHistory ? <>{canManage && <div className="flex flex-col sm:flex-row gap-3"><Button type="button" variant="outline" className="flex-1" disabled={savingSnapshot || forecastCostCents === null} onClick={() => captureSnapshot(false)}><History className="mr-2 h-4 w-4" />Archiver cet état</Button>{Number(progress.replace(',', '.')) === 100 && job.status !== 'completed' && <Button type="button" variant="primary" className="flex-1" disabled={savingSnapshot} onClick={() => captureSnapshot(true)}><CheckCircle2 className="mr-2 h-4 w-4" />Clôturer le chantier</Button>}</div>}{snapshots[0] && <p className="text-xs text-slate-500">Dernier état archivé : version {snapshots[0].version}, {Number(snapshots[0].progress_percent).toLocaleString('fr-FR')} % le {new Date(snapshots[0].captured_at).toLocaleDateString('fr-FR')}.</p>}</> : <p className="text-xs text-slate-500">L’archivage des états et l’apprentissage historique sont disponibles avec l’offre Pro.</p>}</CardContent>
         </Card>
 
         {canUseHistory && <Card className="bg-slate-800/40 border-slate-700/40">

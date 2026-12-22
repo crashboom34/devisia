@@ -19,7 +19,8 @@ BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
 WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000',
                       '20261214103000', '20261214110000', '20261214113000']
-CONSOLIDATION_VERSIONS = ['20261221120000', '20261221130000', '20261221140000', '20261221150000']
+CONSOLIDATION_VERSIONS = ['20261221120000', '20261221130000', '20261221140000', '20261221150000',
+                          '20261222100000', '20261222110000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -188,7 +189,8 @@ def rehearse_workspace(pg, database, sources):
 
 
 def rehearse_consolidation(pg, database, sources):
-    """V2.1 to V2.6 together: the four quote migrations on the real 71-version chain."""
+    """V2.1 to V2.6 together: the four quote migrations, then the two that protect
+    internal costs, on the real 71-version chain."""
     profiles = json.loads((REPO / 'scripts/backup/migration_profiles.json').read_text(encoding='utf-8'))['profiles']
     if (profiles['candidate_consolidation_v2_6']['versions']
             != profiles['candidate_workspace_v1_3_8_quota_separated']['versions'] + CONSOLIDATION_VERSIONS):
@@ -201,9 +203,11 @@ def rehearse_consolidation(pg, database, sources):
         print(f'Applied {version} SHA-256 {hashlib.sha256(sources[version].read_bytes()).hexdigest()}', flush=True)
     if historical_fingerprints(pg, consolidation) != before:
         raise RuntimeError('The consolidation changed historical quotes, subscriptions, tiers or budget limits')
-    print('OK V2.6 Four additive migrations preserve historical rows.', flush=True)
-    pg.run(consolidation, path=TESTS / 'consolidation-v26.sql')
+    print('OK V2.6 Six migrations preserve historical rows.', flush=True)
+    for checks in ('consolidation-v26.sql', 'confidentiality-v26.sql', 'cost-coverage-v26.sql'):
+        pg.run(consolidation, path=TESTS / checks)
     runpy.run_path(str(TESTS / 'consolidation-concurrency.py'))['run'](pg, consolidation)
+    runpy.run_path(str(TESTS / 'quote_cost_diagnostic.py'))['run'](pg, consolidation)
 
 
 def main():

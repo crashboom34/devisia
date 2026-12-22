@@ -191,7 +191,9 @@ class MigrationGuardTests(unittest.TestCase):
             "candidate_quote_duplication_v2_2", "candidate_library_assemblies_v2_3",
             "candidate_quote_gap_review_v2_5", "candidate_quote_pdf_import_v2_6")]
         added = sorted({version for part in parts for version in part.versions} - set(production.versions))
-        self.assertEqual(len(candidate.versions), 75)
+        # Written on the consolidation itself: confidentiality of internal costs, then their coverage.
+        added += ["20261222100000", "20261222110000"]
+        self.assertEqual(len(candidate.versions), 77)
         self.assertEqual(candidate.versions, (*production.versions, *added))
         self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
         identity = parse_identity("postgres|postgres|t|t|t\n")
