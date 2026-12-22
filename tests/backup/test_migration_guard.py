@@ -146,6 +146,25 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertEqual(result["count"], 72)
         self.assertEqual(result["last"], version)
 
+    def test_quote_gap_review_candidate_stacks_on_the_library(self):
+        library = load_profile(PROFILES, "candidate_library_assemblies_v2_3")
+        candidate = load_profile(PROFILES, "candidate_quote_gap_review_v2_5")
+        version = "20261221140000"
+        self.assertEqual(len(candidate.versions), 73)
+        self.assertEqual(candidate.versions, (*library.versions, version))
+        self.assertEqual(candidate.forbidden_versions, library.forbidden_versions)
+        self.assertEqual(len(list((ROOT / "supabase" / "migrations").glob(f"{version}_*.sql"))), 1)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        with self.assertRaises(MigrationGuardError):
+            validate_migration_state(
+                project=candidate.project, identity=identity, versions=library.versions, profile=candidate,
+            )
+        result = validate_migration_state(
+            project=candidate.project, identity=identity, versions=candidate.versions, profile=candidate,
+        )
+        self.assertEqual(result["count"], 73)
+        self.assertEqual(result["last"], version)
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(
