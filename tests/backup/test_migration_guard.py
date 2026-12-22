@@ -184,6 +184,24 @@ class MigrationGuardTests(unittest.TestCase):
         self.assertEqual(result["count"], 73)
         self.assertEqual(result["last"], version)
 
+    def test_consolidation_v2_6_is_exactly_the_union_of_the_candidates(self):
+        production = load_profile(PROFILES, "candidate_workspace_v1_3_8_quota_separated")
+        candidate = load_profile(PROFILES, "candidate_consolidation_v2_6")
+        parts = [load_profile(PROFILES, name) for name in (
+            "candidate_quote_duplication_v2_2", "candidate_library_assemblies_v2_3",
+            "candidate_quote_gap_review_v2_5", "candidate_quote_pdf_import_v2_6")]
+        added = sorted({version for part in parts for version in part.versions} - set(production.versions))
+        self.assertEqual(len(candidate.versions), 75)
+        self.assertEqual(candidate.versions, (*production.versions, *added))
+        self.assertEqual(candidate.forbidden_versions, production.forbidden_versions)
+        identity = parse_identity("postgres|postgres|t|t|t\n")
+        # Neither production nor any partial candidate passes for the consolidation.
+        for other in (production, *parts):
+            with self.subTest(other=other.name), self.assertRaises(MigrationGuardError):
+                validate_migration_state(
+                    project=candidate.project, identity=identity, versions=other.versions, profile=candidate,
+                )
+
     def test_production_profile_requires_the_exact_42_version_sequence(self):
         actual = list(self.production.versions)
         result = validate_migration_state(

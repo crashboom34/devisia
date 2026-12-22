@@ -19,6 +19,7 @@ BASE_REPLACEMENT = ['20260207110130', '20260207110206']
 CANDIDATE_VERSIONS = ['20261213130000', '20261213131000', '20261213160000']
 WORKSPACE_VERSIONS = ['20261214080000', '20261214081000', '20261214092000', '20261214100000',
                       '20261214103000', '20261214110000', '20261214113000']
+CONSOLIDATION_VERSIONS = ['20261221120000', '20261221130000', '20261221140000', '20261221150000']
 EXCLUDED = ['20261123140000', '20261212171405']
 SUPER_ADMIN_FIXTURE = """
 alter function public.is_super_admin(uuid) rename to fixture_old_is_super_admin;
@@ -186,6 +187,24 @@ def rehearse_workspace(pg, database, sources):
     print('OK V1.3.8 Scanner queue, ownership, leases, quarantine and heartbeat.', flush=True)
 
 
+def rehearse_consolidation(pg, database, sources):
+    """V2.1 to V2.6 together: the four quote migrations on the real 71-version chain."""
+    profiles = json.loads((REPO / 'scripts/backup/migration_profiles.json').read_text(encoding='utf-8'))['profiles']
+    if (profiles['candidate_consolidation_v2_6']['versions']
+            != profiles['candidate_workspace_v1_3_8_quota_separated']['versions'] + CONSOLIDATION_VERSIONS):
+        raise RuntimeError('Unexpected V2.6 consolidation profile')
+    consolidation = database + '_consolidation'
+    pg.clone(consolidation, database + '_workspace')
+    before = historical_fingerprints(pg, consolidation)
+    for version in CONSOLIDATION_VERSIONS:
+        pg.run(consolidation, path=sources[version])
+        print(f'Applied {version} SHA-256 {hashlib.sha256(sources[version].read_bytes()).hexdigest()}', flush=True)
+    if historical_fingerprints(pg, consolidation) != before:
+        raise RuntimeError('The consolidation changed historical quotes, subscriptions, tiers or budget limits')
+    print('OK V2.6 Four additive migrations preserve historical rows.', flush=True)
+    pg.run(consolidation, path=TESTS / 'consolidation-v26.sql')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
@@ -241,6 +260,7 @@ def main():
 
     if options.workspace:
         rehearse_workspace(pg, options.name, sources)
+        rehearse_consolidation(pg, options.name, sources)
 
     if options.with_browser:
         for browser_db in browser_databases:
