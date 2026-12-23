@@ -1,0 +1,38 @@
+{
+  "sale": 85000,
+  "budget": 68000,
+  "min_margin_pct": 20,
+  "tasks": [
+    {
+      "id": "A",
+      "org": "DEMO",
+      "actual": 20000,
+      "ordered": 30000,
+      "billed_on_order": 10000,
+      "uncommitted": 28000,
+      "risk": 1500,
+      "budget": 68000
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "discount",
+      "org": "DEMO",
+      "discount_pct": 8,
+      "savings": 0
+    },
+    {
+      "id": "optimized",
+      "org": "DEMO",
+      "discount_pct": 8,
+      "savings": 3500
+    },
+    {
+      "id": "counter",
+      "org": "DEMO",
+      "discount_pct": 4,
+      "savings": 3500
+    }
+  ],
+  "org": "DEMO"
+}
