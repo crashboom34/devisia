@@ -1,9 +1,11 @@
 ---
 name: btp-observator
-description: Suivre les variations des prix de matériaux BTP, comparer des fournisseurs et leurs offres HT rendues chantier, détecter les hausses et préparer les révisions de coûts matière pour Devisia ou BTP Estimator FR.
+description: Relever les fichiers tarifaires avec Devisia Connect, suivre les variations des prix de matériaux BTP, comparer des fournisseurs et leurs offres HT rendues chantier, détecter les hausses et préparer les révisions de coûts matière pour Devisia ou BTP Estimator FR.
 ---
 
-# BTP Observator 2.0
+# BTP Observator 2.1 — Devisia Connect
+
+Pour importer des prix nets depuis un dossier ou un flux HTTPS autorisé, suivre [Devisia Connect](references/connect.md). Conserver le statut à relire tant que les unités, les conditions, la date et le périmètre ne sont pas validés.
 
 Donner en premier le fournisseur admissible le moins cher pour le besoin, le montant livré, le surplus et l'écart avec l'offre suivante. Signaler une égalité et les exclusions. Si la couverture est incomplète, dire ce qui manque avant de conseiller un achat. Ne jamais passer de commande.
 

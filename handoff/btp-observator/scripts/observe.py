@@ -1,4 +1,4 @@
-"""BTP Observator 2.0 — comparaison locale de tarifs HT en euros."""
+"""BTP Observator 2.1 — comparaison locale de tarifs HT en euros."""
 from decimal import getcontext, Decimal as D, ROUND_HALF_UP, ROUND_CEILING
 from datetime import date
 import sys, json
@@ -76,7 +76,7 @@ def compare(data):
     offers.sort(key=lambda x:(D(x['total_ht']),x['supplier']))
     for i in offers:
         i['gap_ht']=str(D(i['total_ht'])-D(offers[0]['total_ht']))
-    return dict(version='2.0',as_of=q['as_of'],currency='EUR',ranking=offers,excluded=excluded,history=series,alerts=alerts)
+    return dict(version="2.1",as_of=q['as_of'],currency='EUR',ranking=offers,excluded=excluded,history=series,alerts=alerts)
 
 if __name__=='__main__':
     with open(sys.argv[1],encoding='utf-8-sig') as f:

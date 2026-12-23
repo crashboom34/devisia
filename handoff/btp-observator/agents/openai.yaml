@@ -1,6 +1,6 @@
 interface:
   display_name: BTP Observator
-  short_description: Comparer les achats BTP, suivre les prix et les marges
+  short_description: Devisia Connect · imports, prix BTP et marges
   default_prompt: Utilise $btp-observator pour comparer les offres et expliquer les
     variations de prix.
   icon_small: assets/icon.svg

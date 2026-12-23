@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Devisia Connect — BTP Observator",
+  "description": "Transfère les exports de prix d’un dossier fournisseur vers une boîte de réception locale dédiée.",
+  "version": "2.1.0",
+  "action": {"default_title":"Ouvrir Devisia Connect"},
+  "background": {"service_worker":"worker.js"}
+}

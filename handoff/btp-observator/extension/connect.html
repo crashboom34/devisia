@@ -1,0 +1,18 @@
+<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devisia Connect</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header>DEVISIA &nbsp; / &nbsp; ACHATS <span>LOCAL · 2.1</span></header>
+<h1>Relever les tarifs</h1>
+<p>Une agence par dossier. Téléchargez les exports officiels dans un dossier dédié et gardez cet onglet ouvert pour les relever.</p>
+<section>
+<label>1 · Dossier des exports <button id="input">Choisir les exports</button></label>
+<label>2 · Boîte locale de l’agence <button id="output">Choisir la destination</button></label>
+<label>3 · Début du nom de fichier <input id="prefix" placeholder="ex. TarifAgence-" maxlength="80"></label>
+<p>CSV, XLSX et JSON · 5 Mo maximum. Les fichiers existants correspondant au préfixe seront également transférés. Ne sélectionnez pas tout votre dossier Téléchargements.</p>
+<button id="start" disabled>Démarrer le relevé</button> <button id="stop" disabled>Arrêter</button>
+</section>
+<p id="status" role="status">En attente de configuration</p>
+<small>Contrôle toutes les 30 secondes environ. L’agent local traite les fichiers déposés. Aucune donnée envoyée sur Internet par cette extension.</small>
+</main><script type="module" src="connect.mjs"></script></html>

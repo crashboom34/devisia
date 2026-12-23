@@ -1,0 +1,9 @@
+[{
+  "org": "DEMO",
+  "agency": "AGENCE-A",
+  "inbox": "./inbox-demo",
+  "currency": "EUR",
+  "basis": "NET_HT",
+  "eco": "excluded",
+  "columns": {"sku":"Code","unit":"Unité","net":"Net HT","date":"Effet"}
+}]
