@@ -1,0 +1,55 @@
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.005s
+
+OK
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.002s
+
+OK
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 0.009s
+
+OK
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.010s
+
+OK
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.006s
+
+OK
+OK review gate
+OK normalized trend
+OK wall cost
+OK quote margin
+OK no double counting
+OK downside threshold
+OK separate simulation leaves input unchanged
+✔ Identification, achat, chiffrage, audit, marge et révision distincte (63.484418ms)
+✔ Hausses et économies non cumulables (15.991915ms)
+✔ Marge après remise et contre-offre (3.129262ms)
+✔ Prix inconnu, liste vide ou transport manquant (5.910844ms)
+✔ Mauvaise entreprise rejetée par chaque moteur (9.556543ms)
+✔ Décimaux exacts et refus des flottants ou valeurs non finies (1.739547ms)
+✔ Remise sûre après arrondi, y compris si le seuil est inaccessible (44.839252ms)
+✔ Coût fixe invariant, hausse des coûts sans amélioration de marge (31.476219ms)
+✔ Facture partielle à prix différent, puis solde et avoir (4.587414ms)
+✔ Blocage du double import sous un nouvel identifiant (1.911428ms)
+✔ Retour non régularisé suspend la projection (0.393992ms)
+✔ Annulation du reliquat (4.266168ms)
+✔ Projection par ligne après écart de prix et rejet des doublons (0.732948ms)
+✔ Quantité entière et prix de vente arrondi au seuil (8.080832ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 775.075306
+Python / TS: 553 cases, including 23 refusals

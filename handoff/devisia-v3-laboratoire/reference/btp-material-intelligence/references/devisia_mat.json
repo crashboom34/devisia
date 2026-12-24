@@ -1,0 +1,59 @@
+{
+  "items": [
+    {
+      "id": "A",
+      "org": "DEMO",
+      "family": "bloc",
+      "unit": "u",
+      "size": 1,
+      "maker": "Fab",
+      "mpn": "X",
+      "gtin": "4006381333931",
+      "spec": {
+        "length_mm": 500,
+        "width_mm": 200,
+        "height_mm": 200,
+        "strength": "B40",
+        "type": "creux"
+      },
+      "pack_ht": "1.35"
+    },
+    {
+      "id": "B",
+      "org": "DEMO",
+      "family": "bloc",
+      "unit": "u",
+      "size": 1,
+      "maker": "Fab",
+      "mpn": "X",
+      "gtin": "4006381333931",
+      "spec": {
+        "length_mm": 500,
+        "width_mm": 200,
+        "height_mm": 200,
+        "strength": "B40",
+        "type": "creux"
+      },
+      "pack_ht": "1.35"
+    },
+    {
+      "id": "C",
+      "org": "DEMO",
+      "family": "bloc",
+      "unit": "u",
+      "size": 60,
+      "maker": "Fab",
+      "mpn": "X",
+      "gtin": null,
+      "spec": {
+        "length_mm": 500,
+        "width_mm": 200,
+        "height_mm": 200,
+        "strength": "B40",
+        "type": "creux"
+      },
+      "pack_ht": 81
+    }
+  ],
+  "org": "DEMO"
+}

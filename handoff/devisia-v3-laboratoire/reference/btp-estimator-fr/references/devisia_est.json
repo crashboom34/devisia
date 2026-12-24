@@ -1,0 +1,122 @@
+{
+  "assembly": "mur",
+  "unit": "m2",
+  "context": "simple",
+  "quantity": 72,
+  "coverage_confirmed": true,
+  "lines": [
+    {
+      "id": "L0",
+      "org": "DEMO",
+      "lot": "mur",
+      "source": "simulation0",
+      "mode": "variable",
+      "kind": "material",
+      "qty": 10,
+      "unit_cost": "1.35",
+      "unit": "u",
+      "loss_pct": 5,
+      "pack": 1,
+      "round_pack": true
+    },
+    {
+      "id": "L1",
+      "org": "DEMO",
+      "lot": "mur",
+      "source": "simulation1",
+      "mode": "fixed",
+      "kind": "material",
+      "qty": 1,
+      "unit_cost": 270,
+      "unit": "lot",
+      "loss_pct": 0,
+      "pack": 1,
+      "round_pack": false
+    },
+    {
+      "id": "L2",
+      "org": "DEMO",
+      "lot": "mur",
+      "source": "simulation2",
+      "mode": "fixed",
+      "kind": "labor",
+      "qty": 48,
+      "unit_cost": 32,
+      "unit": "h",
+      "loss_pct": 0,
+      "pack": 1,
+      "round_pack": false
+    },
+    {
+      "id": "L3",
+      "org": "DEMO",
+      "lot": "mur",
+      "source": "simulation3",
+      "mode": "fixed",
+      "kind": "transport",
+      "qty": 1,
+      "unit_cost": 180,
+      "unit": "lot",
+      "loss_pct": 0,
+      "pack": 1,
+      "round_pack": false
+    },
+    {
+      "id": "L4",
+      "org": "DEMO",
+      "lot": "mur",
+      "source": "simulation4",
+      "mode": "fixed",
+      "kind": "machine",
+      "qty": 1,
+      "unit_cost": 120,
+      "unit": "lot",
+      "loss_pct": 0,
+      "pack": 1,
+      "round_pack": false
+    }
+  ],
+  "machines": [
+    {
+      "id": "M",
+      "org": "DEMO",
+      "purchase": 50000,
+      "resale": 10000,
+      "life_years": 5,
+      "annual_fixed": 2000,
+      "annual_hours": 500,
+      "variable_hour": 10,
+      "hours": 4,
+      "mobilization": 0,
+      "rental_all_in": 150
+    }
+  ],
+  "history": [
+    {
+      "id": "H",
+      "org": "DEMO",
+      "assembly": "mur",
+      "unit": "m2",
+      "context": "simple",
+      "hours": 48,
+      "quantity": 72,
+      "approved": true
+    }
+  ],
+  "targets": {
+    "competitive": 12,
+    "balanced": 20,
+    "protected": 25
+  },
+  "stress": [
+    {
+      "id": "retard",
+      "org": "DEMO",
+      "days": 1,
+      "daily_delay_cost": 120,
+      "material_pct": 10,
+      "labor_pct": 20
+    }
+  ],
+  "org": "DEMO"
+}

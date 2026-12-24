@@ -1,0 +1,1925 @@
+MISSION CODEX — DEVISIA BTP SUITE V3.0
+INTÉGRATION DES CINQ MOTEURS MÉTIER
+DÉVELOPPEMENT, INTERCONNEXION, TESTS ET QUALIFICATION LOCALE
+
+============================================================
+0. RÔLE, OBJECTIF ET MODE DE TRAVAIL
+============================================================
+
+Tu reprends le développement de Devisia, logiciel SaaS français
+destiné aux entreprises du bâtiment tous corps d'état.
+
+Tu interviens comme :
+
+- architecte logiciel senior ;
+- développeur full-stack senior ;
+- expert Next.js, TypeScript et React ;
+- expert PostgreSQL et Supabase ;
+- spécialiste de la sécurité SaaS multi-entreprises ;
+- expert en conception de moteurs déterministes ;
+- économiste de la construction tous corps d'état ;
+- responsable achats et approvisionnement BTP ;
+- spécialiste du contrôle de gestion chantier ;
+- expert en ergonomie des logiciels professionnels ;
+- responsable assurance qualité.
+
+Ta mission consiste à intégrer réellement cinq moteurs métier
+dans Devisia et à les faire fonctionner ensemble.
+
+Je souhaite obtenir un produit cohérent, utilisable, testé,
+maintenable et évolutif.
+
+Tu dois développer les fonctionnalités et les qualifier.
+
+Ne te limite pas à une analyse, un plan, une documentation,
+des maquettes ou des composants déconnectés.
+
+Travaille de manière autonome dans le périmètre autorisé.
+
+Tu peux organiser ton travail en sous-missions et utiliser
+des sous-agents spécialisés lorsque cette fonctionnalité
+est disponible et pertinente.
+
+Tu restes responsable de l'intégration finale, de la cohérence
+du code et de la vérification des résultats.
+
+Ne demande pas de confirmation pour les opérations locales,
+réversibles et déjà autorisées dans ce mandat.
+
+Poursuis les travaux tant qu'il existe une action utile,
+autorisée et réalisable.
+
+Si une difficulté bloque un lot, traite les autres lots
+indépendants puis reviens sur le problème.
+
+Ne présente jamais un travail partiellement réalisé comme
+terminé.
+
+============================================================
+1. POINT DE DÉPART OBLIGATOIRE
+============================================================
+
+Projet :
+
+Devisia
+
+Dépôt GitHub :
+
+https://github.com/crashboom34/devisia
+
+Dossier de développement de référence :
+
+D:\Devisia-Connect-v22
+
+Branche de référence :
+
+experiment/devisia-connect-v22
+
+Commit de référence :
+
+fd469ef1bd1dd5cf793e6b8579073ae2f87353a8
+
+Dossier de qualification précédent :
+
+D:\Devisia-Connect-QA-V22
+
+Dossier précédent V2.1 :
+
+D:\Devisia-Connect-v21
+
+Branche de consolidation V2.6 :
+
+integration/v26-consolidation-qualification
+
+Dernier SHA de consolidation mentionné dans le rapport :
+
+abfb2131915c1a5464da391d4937d3eae1548336
+
+PR GitHub existante :
+
+https://github.com/crashboom34/devisia/pull/55
+
+Attention :
+
+Les travaux Connect V2.2 ont été réalisés localement.
+
+Ne suppose pas que GitHub contient la dernière version
+de l'application.
+
+Ne repars pas de main.
+
+Ne repars pas de la PR #55.
+
+Ne repars pas d'une ancienne version de Connect lorsque
+le travail V2.2 est accessible.
+
+Commence par vérifier :
+
+- le dossier courant ;
+- le dépôt Git ;
+- les branches locales ;
+- les worktrees ;
+- les derniers commits ;
+- les modifications non commitées ;
+- les sauvegardes ;
+- les éventuels travaux plus récents ;
+- les dépendances disponibles ;
+- les instructions AGENTS.md applicables.
+
+Lis en priorité :
+
+- AGENTS.md
+- HANDOFF.md
+- GOALS.md
+- PLANS.md
+- PROGRESS.md
+- DECISIONS.md
+- docs/operations/V22-BILAN.md
+- docs/operations/V22-SECURITE.md
+- docs/operations/V22-STOCKAGE.md
+- docs/operations/V22-AUTH.md
+- docs/operations/V22-SESSION.md
+- docs/operations/V22-POSTGRES.md
+- docs/operations/V22-PERFORMANCE.md
+- docs/operations/V22-CHAUSSON.md
+- documentation BTP Estimator FR ;
+- documentation BTP Observator ;
+- documentation Devisia Connect ;
+- cahier maître du projet ;
+- contrats métier déjà présents.
+
+Adapte les chemins aux fichiers réellement disponibles.
+
+Ne relis pas inutilement l'intégralité du dépôt.
+
+Si plusieurs versions existent, identifie leurs différences
+et conserve les travaux les plus récents pertinents.
+
+Avant toute modification, restitue brièvement ton diagnostic
+du point de départ puis commence le développement.
+
+Si des fichiers sont en cours de modification par une autre
+session, préserve-les et isole ton intervention.
+
+============================================================
+2. CRÉATION D'UN ENVIRONNEMENT INDÉPENDANT
+============================================================
+
+Crée un nouveau worktree local à partir de la dernière
+référence Connect V2.2 vérifiée.
+
+Branche proposée :
+
+experiment/devisia-btp-suite-v3
+
+Dossier proposé :
+
+D:\Devisia-BTP-Suite-v3
+
+Dossier de qualification proposé :
+
+D:\Devisia-BTP-Suite-QA-V3
+
+Si ces noms existent déjà, vérifie s'il s'agit d'une mission
+précédemment commencée avant de créer un doublon.
+
+Conserve toutes les branches existantes.
+
+Ne supprime aucune modification utilisateur.
+
+Ne modifie pas les autres worktrees.
+
+Préserve notamment les modifications préexistantes de
+AGENTS.md dans la consolidation V2.6.
+
+Ne réalise aucune opération Git destructive.
+
+Ne fais pas de reset --hard, clean forcé ou force-push.
+
+Crée des commits locaux cohérents par lot terminé.
+
+Chaque lot doit pouvoir être identifié, testé et repris
+indépendamment.
+
+============================================================
+3. PRÉCAUTIONS CONCERNANT LE STOCKAGE WINDOWS
+============================================================
+
+Le dernier rapport Connect V2.2 signale un événement
+contrôleur Windows 129 et des latences inhabituelles.
+
+La cause n'est pas établie.
+
+Avant les opérations lourdes :
+
+- vérifier en lecture seule les informations disponibles
+  concernant les supports ;
+- examiner les événements Windows pertinents ;
+- vérifier l'espace disponible ;
+- contrôler les sauvegardes existantes ;
+- vérifier les empreintes des archives pertinentes ;
+- vérifier la présence du témoin STOP-BENCH ;
+- respecter les consignes de qualification précédentes.
+
+Ne supprime pas STOP-BENCH.
+
+Ne lance aucun benchmark intensif sur le support concerné
+tant que les risques ne sont pas clarifiés.
+
+N'effectue aucune réparation destructive du stockage.
+
+Ne considère pas une sauvegarde sur le même disque physique
+comme une sauvegarde indépendante.
+
+En cas de doute, poursuis les travaux indépendants compatibles
+avec les conditions de sécurité disponibles.
+
+Si un emplacement local plus adapté est disponible, tu peux
+l'utiliser sans déplacer ni supprimer les dossiers existants.
+
+Documente clairement les limitations rencontrées.
+
+============================================================
+4. RÉCUPÉRATION DES CINQ SKILLS SUR GITHUB
+============================================================
+
+Cinq skills métier ont été créés ou mis à niveau par ChatGPT.
+
+Ils ont été publiés sur une branche GitHub indépendante.
+
+Dépôt :
+
+https://github.com/crashboom34/devisia
+
+Branche de distribution :
+
+handoff/btp-suite-v1
+
+Commit exact :
+
+11bc5442c5574fe367a844df20aa389e094b91b3
+
+Répertoire :
+
+handoff/btp-suite-v1/
+
+Lien direct :
+
+https://github.com/crashboom34/devisia/tree/handoff/btp-suite-v1/handoff/btp-suite-v1
+
+Documentation :
+
+https://github.com/crashboom34/devisia/blob/handoff/btp-suite-v1/handoff/btp-suite-v1/README.md
+
+Je t'autorise explicitement à récupérer cette branche
+en lecture seule depuis GitHub.
+
+Utilise git fetch puis une extraction ciblée des fichiers
+au SHA indiqué ou une méthode équivalente vérifiable.
+
+Ne fusionne pas cette branche de distribution dans la
+branche applicative.
+
+Ne remplace pas le worktree Connect V2.2 par cette branche.
+
+Vérifie :
+
+- l'identité du dépôt ;
+- le SHA du commit ;
+- README.md ;
+- SHA256SUMS ;
+- les cinq fichiers SKILL.md ;
+- les scripts Python ;
+- les exemples JSON ;
+- les tests automatisés ;
+- verify.py.
+
+Contrôle les empreintes sur les octets Git originaux afin
+d'éviter les erreurs liées aux conversions CRLF Windows.
+
+La livraison contient 23 fichiers.
+
+Les cinq dossiers sont :
+
+1. btp-material-intelligence
+2. btp-quote-auditor
+3. btp-estimator-fr
+4. btp-observator
+5. btp-profit-pilot
+
+Exécute depuis le répertoire extrait :
+
+python -B verify.py
+
+Python 3.10 minimum.
+
+Résultats de référence :
+
+- 53 nouveaux tests unitaires ;
+- 5 comparaisons entre CLI et fonctions Python ;
+- 7 contrôles croisés.
+
+Analyse précisément tout écart.
+
+Inspecte les scripts avant leur exécution.
+
+Conserve une copie de référence intacte pour les futures
+comparaisons de parité.
+
+============================================================
+5. INSTALLATION DES SKILLS DANS CODEX
+============================================================
+
+Utilise le système de skills réellement disponible dans
+ton environnement Codex.
+
+Commence par identifier :
+
+- les skills déjà installés ;
+- les répertoires de découverte des skills ;
+- les conventions du projet ;
+- les outils d'installation et de validation disponibles ;
+- les éventuelles instructions spécifiques à Codex.
+
+Privilégie une installation au niveau du projet lorsque
+celle-ci est prise en charge.
+
+Vérifie notamment l'utilisation possible du répertoire :
+
+.agents/skills/
+
+Respecte les conventions réellement reconnues par la version
+de Codex utilisée.
+
+Ne suppose pas que les skills installés dans Claude sont
+automatiquement disponibles dans Codex.
+
+Installe les trois nouveaux skills :
+
+- BTP Material Intelligence V1.0
+- BTP Quote Auditor V1.0
+- BTP Profit Pilot V1.0
+
+Mets à niveau les deux skills existants :
+
+- BTP Estimator FR 1.3.0 vers 2.0
+- BTP Observator 2.1 vers 3.0
+
+ATTENTION IMPORTANTE
+
+Les dossiers GitHub Estimator et Observator contiennent
+les extensions des nouvelles versions.
+
+Ils ne remplacent pas les versions complètes précédentes.
+
+Conserve impérativement :
+
+- les anciens moteurs ;
+- les scripts ;
+- les références ;
+- les règles métier ;
+- les exemples ;
+- les tests ;
+- les interfaces ;
+- les connecteurs ;
+- la couverture TCE ;
+- les protections de Devisia Connect V2.2.
+
+Fusionne proprement les instructions SKILL.md lorsqu'une
+ancienne version est présente.
+
+Conserve une seule en-tête YAML valide par skill.
+
+Évite les doublons et les collisions de noms.
+
+Si les bases historiques sont absentes, recherche-les dans
+les dossiers et branches de référence accessibles.
+
+Références antérieures connues :
+
+BTP Estimator FR TCE 1.3.0 :
+
+Branche :
+handoff/btp-tce-1.3.0
+
+Commit :
+defdc0a704b2c908395007c34a9aab42f7be94a2
+
+Fichier :
+patches/Devisia-BTP-TCE-1.3.0.patch
+
+BTP Observator V2.1 :
+
+Branche :
+handoff/btp-observator-v2.1
+
+Commit :
+496cd67d9494b8caa6e8e0cab3a440c0192b7df7
+
+Vérifie avant toute application que les modifications
+n'ont pas déjà été intégrées dans le produit.
+
+N'applique jamais deux fois un même patch.
+
+Je t'autorise à lire ces références GitHub si nécessaire.
+
+Si l'installation exige un redémarrage de Codex, documente
+cette nécessité et utilise directement les instructions
+SKILL.md dans la session en cours lorsque cela est possible.
+
+Ne bloque pas inutilement le développement.
+
+============================================================
+6. SKILLS COMPLÉMENTAIRES À MOBILISER
+============================================================
+
+Recherche et utilise les compétences pertinentes réellement
+disponibles dans l'environnement Codex.
+
+En priorité :
+
+- development-orchestrator ;
+- architecture logicielle ;
+- brainstorming ;
+- planification de développement ;
+- développement piloté par les tests ;
+- systematic debugging ;
+- verification before completion ;
+- code review ;
+- sécurité applicative ;
+- OWASP ;
+- Supabase ;
+- PostgreSQL best practices ;
+- TypeScript ;
+- React ;
+- Next.js ;
+- Cloudflare Workers ;
+- SQLite ;
+- Playwright ;
+- tests de bout en bout ;
+- UI/UX Pro Max ;
+- DesignPilot ;
+- accessibilité ;
+- optimisation des performances ;
+- documentation technique ;
+- gestion des migrations ;
+- Git worktrees.
+
+Utilise les équivalents disponibles lorsque les noms exacts
+diffèrent.
+
+Ne télécharge aucun skill tiers inconnu sans vérifier
+sa provenance, son contenu et sa pertinence.
+
+Ne rends pas obligatoire un skill absent lorsqu'une tâche
+peut être effectuée directement.
+
+Produis un inventaire comprenant :
+
+- nom ;
+- version ;
+- emplacement ;
+- statut ;
+- rôle dans la mission ;
+- utilisation effective ;
+- éventuelle indisponibilité.
+
+Ne prétends jamais avoir utilisé un skill inaccessible.
+
+============================================================
+7. OBJECTIF STRATÉGIQUE DE LA SUITE BTP V3
+============================================================
+
+Devisia doit progressivement devenir un assistant de gestion
+intelligent pour les entreprises du bâtiment.
+
+La chaîne métier cible est la suivante :
+
+Devisia Connect
+→ récupération des tarifs autorisés
+→ BTP Material Intelligence
+→ identification des matériaux
+→ BTP Observator
+→ comparaison et optimisation des achats
+→ BTP Estimator FR
+→ chiffrage personnalisé
+→ BTP Quote Auditor
+→ audit du devis
+→ validation du devis
+→ chantier
+→ suivi des coûts
+→ BTP Profit Pilot
+→ rentabilité prévisionnelle et réelle
+→ amélioration des futurs chiffrages.
+
+Chaque moteur doit pouvoir fonctionner indépendamment
+et communiquer avec les autres selon des contrats explicites.
+
+Les données propres à chaque entreprise doivent rester
+séparées, confidentielles et traçables.
+
+Aucune mutualisation des prix négociés entre entreprises.
+
+============================================================
+8. ARCHITECTURE TECHNIQUE COMMUNE
+============================================================
+
+Les moteurs Python récupérés constituent des références
+de calcul déterministes.
+
+Analyse leur code, leurs contrats et leurs limites.
+
+Ne considère pas automatiquement tous les choix du prototype
+comme définitifs.
+
+Porte les fonctionnalités nécessaires dans l'architecture
+TypeScript existante de Devisia.
+
+Évite un serveur Python permanent supplémentaire lorsque
+les calculs peuvent fonctionner dans l'architecture actuelle.
+
+Conserve les moteurs Python comme références de tests.
+
+Avant développement, cartographie les éléments existants :
+
+- modèles de données ;
+- tables ;
+- relations ;
+- vues ;
+- fonctions SQL ;
+- RPC ;
+- RLS ;
+- Edge Functions ;
+- composants React ;
+- services TypeScript ;
+- calculs de prix ;
+- calculs de marges ;
+- logique de devis ;
+- systèmes de permissions ;
+- feature flags ;
+- historique ;
+- journaux d'audit.
+
+Réutilise les structures existantes dès que cela est pertinent.
+
+Évite les doubles sources de vérité.
+
+Définis des contrats versionnés entre les moteurs.
+
+Chaque donnée métier importante doit pouvoir conserver :
+
+- entreprise ;
+- identifiant ;
+- version ;
+- source ;
+- date d'observation ;
+- date d'effet ;
+- validité ;
+- unité ;
+- statut ;
+- utilisateur ayant validé ;
+- date de validation ;
+- niveau de confiance ;
+- historique des modifications.
+
+Principes obligatoires :
+
+- calculs décimaux fiables ;
+- règles d'arrondi documentées ;
+- séparation HT, TVA et TTC ;
+- distinction taux de marge et taux de marque ;
+- séparation coûts fixes et variables ;
+- séparation coûts connus, inconnus et nuls ;
+- séparation gains potentiels et réalisés ;
+- isolation stricte entre entreprises ;
+- droits contrôlés côté serveur ;
+- idempotence ;
+- gestion de la concurrence ;
+- provenance des données ;
+- simulations indépendantes des données validées ;
+- conservation des documents contractuels ;
+- absence de données internes dans les PDF clients.
+
+L'IA intervient pour comprendre, suggérer et expliquer.
+
+Les calculs financiers importants doivent rester déterministes
+et reproductibles.
+
+Les champs org, approved ou technical_ok des exemples
+ne constituent jamais une preuve d'autorisation.
+
+============================================================
+9. LOT 1 — BTP MATERIAL INTELLIGENCE V1.0
+============================================================
+
+Objectif :
+
+Identifier et normaliser les matériaux provenant de plusieurs
+fournisseurs.
+
+Développer ou compléter :
+
+- référentiel canonique des matériaux ;
+- identification GTIN et EAN ;
+- références fabricants ;
+- références fournisseurs ;
+- marques et gammes ;
+- familles et sous-familles ;
+- propriétés techniques ;
+- dimensions normalisées ;
+- unités de base ;
+- conditionnements ;
+- correspondances fournisseurs ;
+- détection des doublons ;
+- historique des rapprochements ;
+- propositions de substitution ;
+- niveaux de confiance expliqués ;
+- validation humaine ;
+- refus et annulation de correspondance.
+
+Prévoir des propriétés adaptées aux familles :
+
+- blocs béton ;
+- briques ;
+- ciment ;
+- mortier ;
+- béton ;
+- granulats ;
+- aciers ;
+- bois ;
+- isolation ;
+- plaques de plâtre ;
+- couverture ;
+- étanchéité ;
+- carrelage ;
+- plomberie ;
+- électricité ;
+- tubes et réseaux ;
+- peinture ;
+- menuiseries.
+
+Créer un système extensible permettant d'ajouter de nouvelles
+familles sans réécriture du moteur.
+
+Gérer notamment les conversions :
+
+- unité et palette ;
+- unité et carton ;
+- kilogramme et tonne ;
+- gramme et kilogramme ;
+- litre et mètre cube ;
+- millimètre, centimètre et mètre ;
+- m² et contenu d'un paquet ;
+- rouleau et longueur exploitable.
+
+Interdire les conversions physiquement injustifiées.
+
+Une conversion entre masse et volume nécessite une donnée
+de densité appropriée, documentée et validée.
+
+Ne jamais déclarer deux matériaux techniquement équivalents
+sur la seule similarité de leurs libellés.
+
+Une contradiction technique doit être visible, même lorsque
+les identifiants commerciaux correspondent.
+
+Prévoir les statuts :
+
+- correspondance exacte proposée ;
+- doublon probable ;
+- conditionnement différent ;
+- alternative potentielle ;
+- informations insuffisantes ;
+- incompatibilité ;
+- validation humaine requise ;
+- correspondance validée ;
+- correspondance rejetée.
+
+Créer dans Achats une interface de rapprochement avec :
+
+- article de référence ;
+- candidats ;
+- propriétés comparées ;
+- différences ;
+- conditionnements ;
+- prix normalisés ;
+- preuves ;
+- niveau de confiance ;
+- validation ;
+- refus ;
+- annulation.
+
+Aucune substitution automatique sans validation métier.
+
+============================================================
+10. LOT 2 — BTP OBSERVATOR V3.0
+============================================================
+
+Conserver tous les modules précédemment développés,
+y compris Devisia Connect V2.2.
+
+A. DÉTECTION DES HAUSSES MASQUÉES
+
+Identifier :
+
+- réduction du contenu d'un sac ;
+- modification du nombre d'unités par palette ;
+- réduction d'une remise ;
+- augmentation du tarif brut ;
+- augmentation des frais de livraison ;
+- modification de l'éco-participation ;
+- suppression d'un avantage commercial ;
+- modification des seuils de franco ;
+- changement de minimum de commande.
+
+Comparer les prix à unité constante et à conditions
+commerciales comparables.
+
+Exemple obligatoire :
+
+Ancien sac de 35 kg à 8,90 € HT.
+Nouveau sac de 30 kg à 8,50 € HT.
+
+Résultat attendu :
+
+Hausse réelle au kilogramme de 11,42 % environ.
+
+B. HISTORIQUE ET TENDANCES
+
+Prévoir des analyses sur :
+
+- 7 jours ;
+- 30 jours ;
+- 90 jours ;
+- 180 jours ;
+- 365 jours.
+
+Distinguer historique réellement disponible et période
+insuffisamment documentée.
+
+Afficher :
+
+- hausses ;
+- baisses ;
+- tendances ;
+- volumes concernés ;
+- dernières observations ;
+- fraîcheur des données ;
+- fournisseurs concernés ;
+- ouvrages impactés ;
+- devis potentiellement concernés ;
+- impact sur la marge.
+
+C. CONTRÔLE DES ACHATS FOURNISSEURS
+
+Mettre en place les fondations nécessaires au rapprochement
+des documents suivants :
+
+- tarif négocié ;
+- offre fournisseur ;
+- bon de commande ;
+- bon de livraison ;
+- facture ;
+- avoir.
+
+Identifier les écarts de prix, de quantités et de conditions.
+
+Gérer :
+
+- livraisons partielles ;
+- factures fractionnées ;
+- annulations ;
+- retours ;
+- avoirs partiels ;
+- documents en doublon ;
+- factures portant sur plusieurs commandes ;
+- reliquats.
+
+Éviter tout double comptage.
+
+Exemple obligatoire :
+
+4 200 unités commandées à 1,32 € HT.
+4 200 unités facturées à 1,41 € HT.
+
+Écart attendu de 378 € HT avant avoir.
+
+Si un avoir de 100 € est enregistré, l'écart résiduel
+potentiel doit être de 278 €.
+
+D. ASSISTANT DE NÉGOCIATION
+
+Préparer pour chaque fournisseur :
+
+- volumes d'achat ;
+- évolution des prix ;
+- écarts avec les offres comparables ;
+- économies potentielles ;
+- prix cible ;
+- références prioritaires à négocier ;
+- historique des difficultés documentées ;
+- projet de demande de remise ;
+- projet de demande d'avoir.
+
+Aucun message ne doit être envoyé automatiquement.
+
+E. OPTIMISATION DES ACHATS
+
+Comparer les paniers complets avec :
+
+- coût rendu chantier ;
+- transport ;
+- conditionnements ;
+- minimums de commande ;
+- franco ;
+- disponibilité lorsqu'elle est vérifiée ;
+- délais ;
+- surplus ;
+- nombre de fournisseurs mobilisés.
+
+Ne jamais additionner plusieurs économies alternatives
+portant sur le même besoin.
+
+Distinguer économies :
+
+- détectées ;
+- proposées ;
+- validées ;
+- engagées ;
+- effectivement réalisées.
+
+F. CONSERVATION DE DEVISIA CONNECT
+
+Préserver :
+
+- agent Windows ;
+- extension Chrome ;
+- extension Edge ;
+- surveillance des dossiers ;
+- import CSV, XLSX et JSON ;
+- gestion des doublons ;
+- coffre local ;
+- approbation humaine ;
+- association des appareils ;
+- révocation ;
+- reprise après interruption.
+
+Conserver les capacités de synchronisation autorisées
+déjà présentes.
+
+Aucune connexion réelle à un fournisseur pendant cette mission.
+
+============================================================
+11. LOT 3 — BTP ESTIMATOR FR V2.0
+============================================================
+
+Conserver l'intégralité du moteur TCE existant.
+
+Développer le chiffrage personnalisé par entreprise.
+
+Chaque ouvrage doit pouvoir contenir :
+
+- matériaux ;
+- consommables ;
+- main-d'œuvre ;
+- temps de préparation ;
+- engins ;
+- petit matériel ;
+- transport ;
+- manutention ;
+- évacuation ;
+- sous-traitance ;
+- pertes ;
+- frais de chantier ;
+- frais généraux ;
+- provisions explicites ;
+- marge cible.
+
+Permettre plusieurs types de coûts :
+
+- fixe par intervention ;
+- fixe par chantier ;
+- variable par unité ;
+- variable par heure ;
+- variable par journée ;
+- variable selon le conditionnement réellement acheté.
+
+Corriger la limite historique concernant les coûts fixes
+qui augmentent automatiquement avec la quantité.
+
+Ne réalise aucune migration silencieuse d'une ancienne
+règle de coût.
+
+A. BIBLIOTHÈQUE INTELLIGENTE D'OUVRAGES
+
+Créer des compositions versionnées avec provenance des prix,
+rendements, unités et hypothèses.
+
+Les données validées de l'entreprise sont prioritaires.
+
+Éviter les coefficients universels appliqués indistinctement
+à toutes les entreprises.
+
+Préserver les ouvrages historiques et les devis acceptés.
+
+B. RENDEMENTS HISTORIQUES
+
+Préparer et exploiter les historiques validés de chantier.
+
+Mesurer notamment :
+
+- heures par unité ;
+- unités par heure ;
+- composition d'équipe ;
+- type d'ouvrage ;
+- contexte du chantier ;
+- difficulté ;
+- dispersion ;
+- nombre d'observations ;
+- date des observations.
+
+Ne comparer que des travaux réellement comparables.
+
+Présenter les propositions de mise à jour des rendements
+avec leurs preuves.
+
+Détecter les observations aberrantes sans les supprimer
+silencieusement.
+
+Aucune modification automatique des rendements de référence.
+
+C. CALCUL ÉCONOMIQUE DES ENGINS
+
+Prendre en compte lorsque les données sont disponibles :
+
+- coût d'acquisition ;
+- valeur résiduelle ;
+- durée économique ;
+- coût de financement ;
+- assurance ;
+- entretien ;
+- réparations ;
+- carburant ;
+- consommables ;
+- heures productives ;
+- transport ;
+- mobilisation ;
+- conducteur.
+
+Éviter les doubles comptes avec la main-d'œuvre et les frais
+déjà intégrés.
+
+Comparer possession et location sur un besoin équivalent.
+
+D. SCÉNARIOS DE CHIFFRAGE
+
+Afficher au minimum :
+
+1. Prix compétitif.
+2. Prix équilibré.
+3. Prix sécurisé.
+
+Afficher également le seuil de couverture des coûts.
+
+Les objectifs de rentabilité doivent être paramétrables
+par entreprise et éventuellement par famille d'ouvrages.
+
+Distinguer explicitement :
+
+Taux de marge =
+marge / coût de revient.
+
+Taux de marque =
+marge / prix de vente HT.
+
+Pour un taux de marque cible t :
+
+Prix de vente HT =
+coût de revient / (1 - t).
+
+E. SENSIBILITÉ
+
+Permettre de simuler :
+
+- matériaux +5 %, +10 %, +15 % ;
+- main-d'œuvre +10 %, +20 % ;
+- retard de chantier ;
+- modification du prix d'un fournisseur ;
+- baisse de rendement ;
+- hausse des frais logistiques ;
+- combinaison de plusieurs événements.
+
+Afficher le coût supplémentaire et la marge résiduelle.
+
+Scénario obligatoire :
+
+Mur de 40 mètres de longueur et 1,80 mètre de hauteur.
+
+72 m².
+
+756 blocs à 1,35 €.
+Mortier 270 €.
+48 heures à 32 €.
+Transport 180 €.
+Matériel 120 €.
+
+Coût partiel attendu de 3 126,60 € HT.
+
+Cette simulation ne constitue pas un dimensionnement
+structurel et exclut les prestations non renseignées.
+
+Scénario de stress :
+
+Matériaux +10 %.
+Main-d'œuvre +20 %.
+Un jour supplémentaire à 120 €.
+
+Surcoût attendu de 556,26 € HT.
+
+Vérifier que le mortier est bien inclus dans la hausse
+des matériaux.
+
+============================================================
+12. LOT 4 — BTP QUOTE AUDITOR V1.0
+============================================================
+
+Faire évoluer le radar anti-oubli déjà développé dans Devisia.
+
+Éviter de créer deux radars concurrents.
+
+Créer un véritable contrôle avant envoi du devis.
+
+Contrôler notamment :
+
+- prestations manquantes ;
+- préparation du chantier ;
+- protections ;
+- accès ;
+- manutention ;
+- transport ;
+- évacuation ;
+- nettoyage ;
+- consommables ;
+- main-d'œuvre ;
+- engins ;
+- pertes ;
+- finitions ;
+- interfaces entre corps d'état ;
+- quantités incohérentes ;
+- unités incompatibles ;
+- doublons ;
+- prix périmés ;
+- coût inconnu ;
+- marge insuffisante ;
+- vente sous le coût de revient ;
+- pièces manquantes ;
+- réserves ;
+- TVA à vérifier ;
+- incohérences entre documents et devis.
+
+Créer des règles métier explicables par famille de travaux.
+
+Prévoir des contrôles adaptés au contexte du chantier.
+
+Distinguer :
+
+- anomalie certaine ;
+- anomalie probable ;
+- donnée manquante ;
+- conseil d'optimisation ;
+- validation professionnelle requise.
+
+Pour chaque alerte, afficher :
+
+- numéro de ligne ;
+- catégorie ;
+- explication ;
+- origine ;
+- gravité ;
+- montant potentiellement concerné ;
+- proposition de correction ;
+- justification éventuelle de l'utilisateur.
+
+Ne pas additionner artificiellement des risques qui se
+recouvrent.
+
+Ne jamais inventer un coût pour produire une marge.
+
+Un devis dont les coûts sont incomplets doit conserver
+un indicateur de rentabilité non calculable.
+
+Créer une interface d'audit utilisable avant envoi et
+avant acceptation.
+
+Prévoir une politique de blocage configurable et traçable.
+
+Prévoir la possibilité de marquer une prestation comme
+volontairement exclue avec justification.
+
+Toute question fiscale ou réglementaire doit rester soumise
+à une validation appropriée.
+
+Ne modifie pas implicitement les règles TVA/remises
+du travail existant.
+
+Ne certifie jamais la conformité technique d'un ouvrage
+à partir d'informations insuffisantes.
+
+============================================================
+13. LOT 5 — BTP PROFIT PILOT V1.0
+============================================================
+
+Créer un moteur de pilotage de la rentabilité prévisionnelle
+et réelle.
+
+Le dirigeant doit pouvoir comprendre à tout moment :
+
+- combien il pensait gagner ;
+- combien il pense encore gagner ;
+- quelles dépenses provoquent les écarts ;
+- quelles décisions peuvent préserver la marge.
+
+A. RENTABILITÉ CHANTIER
+
+Afficher :
+
+- vente contractuelle HT ;
+- avenants validés ;
+- budget initial ;
+- coûts réellement constatés ;
+- engagements restant ouverts ;
+- coûts restant à engager ;
+- coût prévisionnel à terminaison ;
+- marge initiale ;
+- marge prévisionnelle ;
+- marge dégradée selon les risques ;
+- écart au budget ;
+- taux de marque ;
+- dérive par poste et par tâche.
+
+Formule de référence :
+
+Coût à terminaison =
+coûts constatés
++ engagements ouverts
++ reste à engager hors engagements.
+
+Une commande déjà facturée partiellement ne doit jamais
+être intégralement ajoutée au réalisé.
+
+Conserver séparément les risques supplémentaires
+et les coûts prévisionnels déjà inclus.
+
+B. ALERTES INTELLIGENTES
+
+Détecter :
+
+- dépassement de budget ;
+- consommation excessive de matériaux ;
+- dérive des heures ;
+- hausse fournisseur ;
+- baisse de marge ;
+- retard ;
+- tâches non budgétées ;
+- engagement supérieur au budget disponible ;
+- données insuffisantes pour une prévision fiable.
+
+Les seuils sont paramétrables.
+
+C. SIMULATEUR COMMERCIAL
+
+Permettre de simuler :
+
+- remise client ;
+- contre-offre ;
+- réduction du coût d'achat ;
+- amélioration du rendement ;
+- modification du périmètre ;
+- variation des quantités ;
+- modification du coût d'un engin ;
+- combinaison de plusieurs hypothèses.
+
+Calculer la remise maximale compatible avec la marge cible.
+
+Ne jamais confondre une économie hypothétique avec une
+économie obtenue.
+
+Exemple obligatoire :
+
+Prix de vente initial 85 000 € HT.
+Coût initial 68 000 € HT.
+Marge initiale 17 000 €.
+
+Remise de 8 %.
+
+Vente attendue 78 200 €.
+Marge attendue 10 200 €.
+
+Avec optimisation hypothétique des achats de 3 500 € :
+
+Coût attendu 64 500 €.
+Marge attendue 13 700 €.
+
+Contre-offre avec remise de 4 % et même optimisation :
+
+Vente attendue 81 600 €.
+Marge attendue 17 100 €.
+
+D. LIMITES ACTUELLES
+
+Si les fonctions de pointage, tâches, factures ou engagements
+ne sont pas entièrement disponibles, créer les contrats
+d'intégration et les interfaces nécessaires au moteur.
+
+Développer les fondations indispensables avec des données
+synthétiques.
+
+Ne prétends jamais calculer une rentabilité réelle complète
+à partir de données inexistantes.
+
+Ne développe pas en parallèle un ERP comptable complet.
+
+============================================================
+14. INTERCONNEXION DES CINQ MOTEURS
+============================================================
+
+Réalise un parcours métier réellement cohérent :
+
+1. Réception d'un fichier tarifaire dans Connect.
+2. Contrôle de sa provenance.
+3. Validation de l'import.
+4. Reconnaissance des matériaux.
+5. Validation des correspondances.
+6. Comparaison des fournisseurs.
+7. Calcul du prix rendu chantier.
+8. Détection d'une hausse.
+9. Identification des ouvrages concernés.
+10. Proposition d'un nouveau coût.
+11. Validation par l'utilisateur.
+12. Création d'un devis personnalisé.
+13. Calcul des trois scénarios commerciaux.
+14. Audit du devis.
+15. Correction d'une anomalie.
+16. Simulation d'une remise.
+17. Calcul de la marge résiduelle.
+18. Génération du PDF client.
+19. Acceptation simulée.
+20. Création du budget chantier.
+21. Enregistrement d'une commande fictive.
+22. Livraison partielle.
+23. Facturation partielle.
+24. Détection d'un écart.
+25. Simulation d'un avoir.
+26. Enregistrement d'heures fictives.
+27. Recalcul du coût à terminaison.
+28. Détection d'une dérive.
+29. Proposition d'une action corrective.
+30. Préparation d'un rendement historique à valider.
+31. Vérification du devis accepté inchangé.
+32. Vérification de l'isolation d'une deuxième entreprise.
+33. Modification du prix d'un matériau.
+34. Vérification des ouvrages concernés.
+35. Simulation sur un nouveau devis.
+36. Refus d'une modification rétroactive.
+37. Déconnexion puis reconnexion.
+38. Vérification de la persistance des données.
+39. Vérification des permissions d'un salarié.
+40. Vérification des permissions du dirigeant.
+
+Réaliser si possible l'intégralité de ce parcours au cours
+d'une même session avec un vrai navigateur, une application
+locale et PostgreSQL local.
+
+Si certaines étapes doivent être testées séparément,
+le préciser clairement.
+
+Identifier explicitement :
+
+- étapes réellement exécutées ;
+- étapes simulées ;
+- étapes vérifiées uniquement par tests unitaires ;
+- étapes indisponibles ;
+- dépendances restantes.
+
+Ne pas utiliser de données professionnelles réelles.
+
+============================================================
+15. EXPÉRIENCE UTILISATEUR ET DESIGN
+============================================================
+
+Je souhaite une interface professionnelle, moderne, fluide,
+simple à utiliser pour un artisan et adaptée au mobile.
+
+Réutilise le design system existant.
+
+Analyse les écrans actuels avant d'ajouter des composants.
+
+Évite de multiplier les onglets et les écrans inutiles.
+
+Privilégie une intégration dans les espaces existants :
+
+- Achats ;
+- Bibliothèque ;
+- Devis ;
+- Chantiers ;
+- Rentabilité.
+
+Proposer notamment :
+
+- tableau de bord des alertes ;
+- comparaison fournisseurs ;
+- rapprochement des matériaux ;
+- historique des prix ;
+- décomposition d'un ouvrage ;
+- simulateur de prix de vente ;
+- audit avant envoi ;
+- simulateur de remise ;
+- tableau de rentabilité chantier ;
+- prévision de marge finale.
+
+Pour chaque indicateur financier, permettre de comprendre
+le calcul et de retrouver les données sources.
+
+Limiter les informations visibles selon le rôle.
+
+Éviter les tableaux illisibles sur smartphone.
+
+Prévoir :
+
+- états vides ;
+- chargements ;
+- messages d'erreur compréhensibles ;
+- confirmations ;
+- historique ;
+- filtres ;
+- recherche ;
+- navigation clavier ;
+- accessibilité ;
+- interactions tactiles ;
+- prévention des doubles clics ;
+- conservation des saisies après erreur.
+
+Tester les largeurs :
+
+- 360 px ;
+- 390 px ;
+- 768 px ;
+- 1 440 px.
+
+Contrôler les débordements horizontaux, les fenêtres modales,
+les champs numériques et les zones tactiles.
+
+Fournir des captures réelles des écrans développés.
+
+============================================================
+16. SÉCURITÉ ET CONFIDENTIALITÉ
+============================================================
+
+Conserver et renforcer les protections existantes.
+
+Ne jamais exposer les données suivantes à un utilisateur
+non autorisé :
+
+- prix d'achat ;
+- coûts internes ;
+- marges ;
+- rendements confidentiels ;
+- coût du personnel ;
+- négociations fournisseurs ;
+- simulations commerciales internes.
+
+Vérifier :
+
+- RLS ;
+- RPC ;
+- API ;
+- fonctions serveur ;
+- réponses réseau ;
+- exports ;
+- PDF ;
+- journaux ;
+- caches ;
+- historique ;
+- vues SQL ;
+- accès entre entreprises.
+
+Tester les rôles existants, notamment :
+
+- dirigeant ;
+- administrateur ;
+- membre ;
+- personne nommément autorisée ;
+- utilisateur d'une autre entreprise ;
+- utilisateur non authentifié.
+
+Les données de rentabilité restent réservées aux personnes
+autorisées conformément au modèle existant.
+
+Les devis acceptés et documents clients doivent rester
+immuables.
+
+Ne jamais modifier automatiquement un devis accepté lors
+d'une évolution tarifaire.
+
+Les nouvelles simulations doivent être séparées des
+documents contractuels.
+
+Conserver les protections Connect V2.2 :
+
+- coffre local ;
+- approbation humaine ;
+- identité du poste ;
+- association ;
+- révocation ;
+- contrôle des transferts ;
+- protections contre les doublons.
+
+Ne dégrade aucune de ces protections pour faciliter
+l'intégration des nouveaux moteurs.
+
+Vérifier également la sécurité des imports :
+
+- fichiers malformés ;
+- taille excessive ;
+- colonnes manquantes ;
+- contenu inattendu ;
+- données incohérentes ;
+- formules de tableur non fiables ;
+- doublons ;
+- absence de provenance.
+
+Ne jamais écrire de secret ou de donnée professionnelle
+dans les fixtures, captures ou journaux.
+
+============================================================
+17. BASE DE DONNÉES ET MIGRATIONS
+============================================================
+
+Analyser les migrations existantes avant d'en créer.
+
+Le dernier rapport indique une répétition locale allant
+de 72 à 84 migrations.
+
+Vérifier cette information dans le dépôt et dans la base
+jetable locale.
+
+Ne jamais supposer que le registre distant est identique.
+
+Créer uniquement les migrations nécessaires.
+
+Garantir :
+
+- compatibilité ascendante ;
+- stratégie de repli ;
+- conservation des données historiques ;
+- gestion des valeurs inconnues ;
+- contraintes relationnelles ;
+- séparation des entreprises ;
+- absence de recalcul rétroactif ;
+- performances raisonnables ;
+- gestion des doublons ;
+- index pertinents ;
+- intégrité transactionnelle.
+
+Ne réécris pas les migrations historiques déjà appliquées.
+
+Tester les migrations sur PostgreSQL local jetable.
+
+Tester la restauration puis la réapplication.
+
+Vérifier le comportement de la version précédente
+de l'application face au nouveau schéma lorsque cela
+est pertinent.
+
+Aucune migration distante autorisée.
+
+============================================================
+18. TESTS ET QUALIFICATION
+============================================================
+
+Rejouer les tests existants pertinents.
+
+Résultats historiques de référence Connect V2.2 :
+
+- 29 tests Python Observator ;
+- 3 tests du relais Node ;
+- 771 cas de parité Python et TypeScript ;
+- 19 divergences intentionnelles documentées ;
+- 37 tests du kit extrait ;
+- 1 498 tests Vitest ;
+- 6 tests PostgreSQL complémentaires ;
+- 166 contrôles SQL dont 78 Observator ;
+- compilation Next.js ;
+- TypeScript ;
+- lint avec quatre avertissements préexistants.
+
+Vérifie les résultats réellement disponibles dans la branche.
+
+Ajouter les nouveaux tests des cinq moteurs.
+
+Créer une suite de parité entre les moteurs Python
+et leurs implémentations TypeScript.
+
+Couvrir les cas nominaux, limites et erreurs :
+
+- montants décimaux ;
+- arrondis ;
+- quantités nulles ;
+- coûts inconnus ;
+- taux invalides ;
+- données manquantes ;
+- références contradictoires ;
+- unités incompatibles ;
+- conditionnements modifiés ;
+- changements de prix ;
+- coûts fixes ;
+- frais partagés ;
+- avoirs partiels ;
+- livraisons fractionnées ;
+- remises importantes ;
+- marges négatives ;
+- double comptage ;
+- données historiques insuffisantes ;
+- accès entre entreprises ;
+- opérations répétées ;
+- modifications concurrentes ;
+- devis acceptés ;
+- refus d'accès ;
+- erreurs réseau et reprise.
+
+Ajouter des tests de propriétés lorsque cela est pertinent.
+
+Vérifier notamment :
+
+- une augmentation de coût ne doit pas améliorer la marge
+  à vente constante ;
+- une réduction de prix de vente ne doit pas augmenter
+  la marge en euros à coût constant ;
+- une facture partielle ne doit pas doubler un engagement ;
+- un coût inconnu ne doit pas devenir zéro ;
+- un coût fixe ne doit pas être multiplié par la quantité ;
+- une même économie ne doit pas être comptée deux fois ;
+- un devis accepté ne doit pas être modifié ;
+- une entreprise ne doit jamais recevoir les données
+  d'une autre entreprise.
+
+Ne modifie pas les résultats attendus uniquement pour faire
+passer les tests.
+
+Justifie chaque correction des contrats de référence.
+
+Réalise une revue finale du code et de l'architecture.
+
+Corrige les anomalies identifiées puis rejoue les tests
+concernés et la régression globale sur le code final.
+
+Ne présente pas les tests ignorés comme réussis.
+
+Aucun benchmark intensif avant résolution des limitations
+de stockage mentionnées précédemment.
+
+============================================================
+19. REVUE INDÉPENDANTE ET CONTRÔLE QUALITÉ
+============================================================
+
+Lorsque les capacités de Codex le permettent, organise
+des revues spécialisées indépendantes.
+
+Revue 1 :
+
+Architecture, dette technique, duplication et maintenabilité.
+
+Revue 2 :
+
+Calculs financiers, arrondis, coûts, marges et engagements.
+
+Revue 3 :
+
+Isolation multi-entreprises, permissions et confidentialité.
+
+Revue 4 :
+
+Expérience utilisateur, mobile et accessibilité.
+
+Revue 5 :
+
+Régressions, migrations, compatibilité et stratégie de repli.
+
+Les revues peuvent être effectuées par des sous-agents
+ou directement dans une passe de contrôle distincte.
+
+Classe les problèmes selon leur gravité.
+
+Corrige les problèmes critiques et majeurs relevant du mandat.
+
+Rejoue les tests après correction.
+
+Documente les problèmes résiduels.
+
+============================================================
+20. AUTONOMIE ET GESTION DES INTERRUPTIONS
+============================================================
+
+Cette mission peut nécessiter plusieurs heures et plusieurs
+fenêtres de contexte.
+
+Découpe le développement en étapes vérifiables.
+
+Maintiens un fichier local de suivi de mission, par exemple :
+
+docs/operations/BTP-SUITE-V3-EXECUTION.md
+
+Ce fichier doit contenir :
+
+- objectif ;
+- référence Git de départ ;
+- branche courante ;
+- lots terminés ;
+- lots en cours ;
+- décisions prises ;
+- fichiers modifiés ;
+- tests exécutés ;
+- résultats ;
+- limitations ;
+- prochains travaux ;
+- commandes utiles de reprise.
+
+Actualise ce fichier après chaque lot significatif.
+
+Utilise des commits locaux réguliers et cohérents.
+
+En cas de réduction de contexte, reprends depuis les fichiers
+de suivi et les derniers commits.
+
+Ne recommence pas inutilement les étapes déjà vérifiées.
+
+Ne t'arrête pas après avoir uniquement installé les skills.
+
+Ne t'arrête pas après avoir uniquement effectué l'audit.
+
+Ne t'arrête pas après avoir uniquement rédigé le plan.
+
+Ne t'arrête pas après le premier moteur.
+
+Poursuis jusqu'à la réalisation et à la qualification
+de tous les lots réalisables dans le périmètre autorisé.
+
+Si un blocage externe subsiste, termine tous les travaux
+indépendants avant de me présenter ce blocage.
+
+============================================================
+21. AUTORISATIONS ACCORDÉES
+============================================================
+
+Je t'autorise explicitement à :
+
+- lire le dépôt et les documents projet ;
+- lire les branches GitHub de distribution indiquées ;
+- récupérer les fichiers des skills ;
+- installer les cinq skills dans le projet Codex ;
+- mettre à niveau les skills existants sans perte ;
+- utiliser les skills disponibles ;
+- créer une branche expérimentale locale ;
+- créer un worktree indépendant ;
+- développer les fonctionnalités ;
+- modifier le code de ce nouveau worktree ;
+- créer les migrations locales nécessaires ;
+- utiliser PostgreSQL local jetable ;
+- utiliser les dépendances existantes ;
+- installer localement les dépendances nécessaires,
+  compatibles et vérifiées, sans modifier globalement
+  l'environnement de la machine ;
+- générer des données synthétiques ;
+- réaliser les tests locaux ;
+- utiliser les navigateurs de qualification ;
+- créer des captures et rapports locaux ;
+- créer des sauvegardes locales vérifiées ;
+- effectuer des commits locaux cohérents ;
+- utiliser des sous-agents de développement et de revue
+  dans les limites du présent mandat.
+
+Tu peux avancer de manière autonome dans ce périmètre.
+
+Ne me demande pas une validation entre chaque lot lorsque
+les décisions sont réversibles et compatibles avec les
+règles précédentes.
+
+============================================================
+22. ACTIONS NON AUTORISÉES
+============================================================
+
+Aucun :
+
+- push de la branche applicative ;
+- merge ;
+- déploiement ;
+- changement de production ;
+- accès à une base distante ;
+- migration distante ;
+- modification de clé ;
+- appel externe payant à un modèle IA depuis l'application ;
+- achat ;
+- commande fournisseur ;
+- contact fournisseur ;
+- connexion à un compte fournisseur réel ;
+- récupération de cookies professionnels ;
+- utilisation de documents professionnels réels ;
+- transmission de données personnelles ;
+- signature logicielle ;
+- installation de service permanent ;
+- activation commerciale.
+
+Le scanner et le lot B restent hors périmètre.
+
+Ne modifie pas la PR #55.
+
+Ne fusionne pas les branches expérimentales entre elles
+sans autorisation supplémentaire.
+
+Ne commence pas d'autres grandes fonctionnalités pendant
+cette mission.
+
+Ne désactive aucune protection de sécurité de l'ordinateur.
+
+============================================================
+23. LIVRABLES OBLIGATOIRES
+============================================================
+
+À la fin de la mission, fournis :
+
+1. Résumé exécutif compréhensible par le dirigeant.
+
+2. Inventaire des cinq skills et versions installées.
+
+3. Inventaire des skills complémentaires utilisés.
+
+4. Architecture finale des moteurs.
+
+5. Liste des fonctionnalités réellement opérationnelles.
+
+6. Liste des fonctionnalités partielles ou simulées.
+
+7. Liste des fichiers créés et modifiés.
+
+8. Liste et contenu fonctionnel des migrations.
+
+9. Résultats détaillés des tests.
+
+10. Résultats de parité Python et TypeScript.
+
+11. Rapport de sécurité multi-entreprises.
+
+12. Rapport de contrôle des calculs financiers.
+
+13. Captures des interfaces ordinateur et mobile.
+
+14. Démonstration du parcours métier complet.
+
+15. Exemple de devis client PDF sans données internes.
+
+16. Exemple de tableau de rentabilité interne.
+
+17. Exemple de dossier de négociation fournisseur.
+
+18. Exemple de rapprochement de facture et d'avoir.
+
+19. Guide de test manuel pour le propriétaire.
+
+20. Procédure de sauvegarde et de repli.
+
+21. Impacts estimés sur les coûts d'infrastructure,
+avec hypothèses explicites.
+
+22. Liste des décisions métier restant à prendre.
+
+23. Branche et SHA exacts des commits locaux.
+
+24. Prochain ordre de développement recommandé.
+
+Créer un rapport HTML local facile à ouvrir avec un index
+et des liens vers les captures, démonstrations et pièces
+de qualification.
+
+Dossier proposé :
+
+D:\Devisia-BTP-Suite-QA-V3
+
+Fichier d'entrée :
+
+OUVRIR.html
+
+Le rapport doit être compréhensible sans connaissance
+technique approfondie.
+
+Mettre à jour :
+
+- HANDOFF.md
+- GOALS.md
+- PLANS.md
+- PROGRESS.md
+- DECISIONS.md
+
+Documenter précisément les références permettant à un
+autre agent Codex ou Claude de reprendre les travaux.
+
+============================================================
+24. DÉCISIONS GO / NO GO
+============================================================
+
+Donne une décision distincte pour chaque domaine :
+
+- installation des cinq skills dans Codex ;
+- BTP Material Intelligence V1.0 ;
+- BTP Observator V3.0 ;
+- BTP Estimator FR V2.0 ;
+- BTP Quote Auditor V1.0 ;
+- BTP Profit Pilot V1.0 ;
+- interconnexion des moteurs ;
+- conservation de Connect V2.2 ;
+- fiabilité des calculs ;
+- sécurité des données ;
+- expérience utilisateur ;
+- qualification locale ;
+- sauvegarde indépendante ;
+- qualification privée distante ;
+- essai avec un véritable fournisseur ;
+- production ;
+- ouverture commerciale.
+
+Utilise les statuts :
+
+GO
+GO SOUS CONDITIONS
+NO GO
+NON TESTÉ
+
+Justifie chaque décision par des preuves vérifiables.
+
+Ne confonds jamais réussite des tests synthétiques et
+validation en conditions professionnelles.
+
+Ne donne aucun GO commercial sur la seule base des tests
+locaux.
+
+============================================================
+25. OBJECTIF FINAL
+============================================================
+
+Je souhaite que Devisia devienne progressivement un logiciel
+capable d'accompagner une entreprise du bâtiment depuis
+l'identification du coût d'un matériau jusqu'à la connaissance
+de sa rentabilité réelle en fin de chantier.
+
+Le logiciel doit pouvoir répondre de façon justifiée aux
+questions suivantes :
+
+Quel fournisseur est réellement le plus intéressant ?
+
+Quel matériau est réellement comparable ?
+
+Mon fournisseur a-t-il augmenté ses prix discrètement ?
+
+Quel est mon véritable coût de revient ?
+
+Combien dois-je vendre cet ouvrage ?
+
+Qu'ai-je oublié dans mon devis ?
+
+Quelle remise puis-je accorder ?
+
+Quel fournisseur me facture davantage que prévu ?
+
+Quel chantier commence à perdre de l'argent ?
+
+Combien vais-je réellement gagner à la fin du chantier ?
+
+Quelles actions peuvent préserver ma marge ?
+
+Comment améliorer mes prochains devis avec mes propres
+résultats de chantier ?
+
+Toutes les réponses chiffrées doivent être explicables,
+traçables et fondées sur des données disponibles.
+
+Je privilégie la qualité, la fiabilité, la sécurité,
+la simplicité d'utilisation et la cohérence globale du produit.
+
+Commence immédiatement par :
+
+1. La lecture du handoff et des instructions AGENTS.md.
+2. Le contrôle de l'état réel du dépôt.
+3. La vérification des contraintes de stockage.
+4. La sécurisation du point de départ.
+5. La récupération des cinq skills sur GitHub.
+6. Leur installation et leur validation dans Codex.
+7. La cartographie de l'architecture existante.
+8. Le développement des cinq lots.
+9. Leur interconnexion.
+10. Les tests et la qualification finale.
+
+Poursuis l'intégralité des travaux locaux autorisés jusqu'à
+leur achèvement ou jusqu'à un blocage externe réel.
+
+Ne t'arrête pas à la rédaction d'un plan.
+
+Tu peux commencer maintenant.

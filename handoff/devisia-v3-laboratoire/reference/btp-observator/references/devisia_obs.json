@@ -1,0 +1,81 @@
+{
+  "article": "C",
+  "unit": "kg",
+  "supplier": "A",
+  "agency": "34",
+  "prices": [
+    {
+      "id": "P",
+      "org": "DEMO",
+      "article": "C",
+      "unit": "kg",
+      "supplier": "A",
+      "agency": "34",
+      "approved": true,
+      "list_ht": "8.90",
+      "discount_pct": 0,
+      "freight": 0,
+      "eco": 0,
+      "content": 35,
+      "date": "2026-01-01"
+    },
+    {
+      "id": "Q",
+      "org": "DEMO",
+      "article": "C",
+      "unit": "kg",
+      "supplier": "A",
+      "agency": "34",
+      "approved": true,
+      "list_ht": "8.50",
+      "discount_pct": 0,
+      "freight": 0,
+      "eco": 0,
+      "content": 30,
+      "date": "2026-02-01"
+    }
+  ],
+  "purchases": [
+    {
+      "id": "F",
+      "org": "DEMO",
+      "article": "C",
+      "unit": "kg",
+      "supplier": "A",
+      "agency": "34",
+      "tariff": "1.40",
+      "offer": "1.32",
+      "order": "1.32",
+      "invoice": "1.41",
+      "ordered": 4200,
+      "delivered": 4200,
+      "billed": 4200,
+      "credit": 0
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "Y",
+      "org": "DEMO",
+      "article": "C",
+      "unit": "kg",
+      "supplier": "B",
+      "approved": true,
+      "need": "N",
+      "current_delivered": 980,
+      "alternative_delivered": 815
+    },
+    {
+      "id": "Z",
+      "org": "DEMO",
+      "article": "C",
+      "unit": "kg",
+      "supplier": "D",
+      "approved": true,
+      "need": "N",
+      "current_delivered": 980,
+      "alternative_delivered": 825
+    }
+  ],
+  "org": "DEMO"
+}
